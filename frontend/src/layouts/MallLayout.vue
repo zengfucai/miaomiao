@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox, ElNotification } from 'element-plus'
-import { Search, ShoppingCart } from '@element-plus/icons-vue'
+import { Grid, House, Search, ShoppingCart, User } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import { useCartStore } from '../stores/cart'
 import { operationApi, chatApi } from '../api'
@@ -37,6 +37,22 @@ const navItems = computed(() => {
   }
   return items
 })
+
+const mobileTabs = computed(() => [
+  { label: '首页', path: '/', icon: House },
+  { label: '商品', path: '/products', icon: Grid },
+  { label: '购物车', path: '/cart', icon: ShoppingCart },
+  { label: '我的', path: store.isLogin ? '/account' : '/login', icon: User }
+])
+
+function isMobileActive (tab) {
+  if (tab.label === '首页') return route.path === '/'
+  if (tab.label === '商品') return route.path === '/products' || route.path.startsWith('/products/')
+  if (tab.label === '购物车') return route.path === '/cart'
+  if (!store.isLogin) return route.path === '/login' || route.path === '/register'
+  return ['/account', '/orders', '/notifications', '/chat', '/coupons', '/addresses', '/aftersales', '/merchant']
+    .some((p) => route.path === p || route.path.startsWith(p + '/'))
+}
 
 const badgeCount = computed(() => {
   const n = Number(cartStore.count || 0)
@@ -194,6 +210,20 @@ onUnmounted(() => {
       <div class="footer-brand">🐱 喵喵购物 MiaoMiao Shopping · 多商家综合电商平台</div>
       <div class="footer-sub">平台自营 + 第三方商家 · 实体商品与虚拟商品统一购物车</div>
     </footer>
+
+    <nav class="mobile-tabbar" aria-label="移动端主导航">
+      <router-link
+        v-for="tab in mobileTabs"
+        :key="tab.label"
+        :to="tab.path"
+        class="mt-item"
+        :class="{ active: isMobileActive(tab) }"
+      >
+        <el-icon><component :is="tab.icon" /></el-icon>
+        <span>{{ tab.label }}</span>
+        <span v-if="tab.path === '/cart' && cartStore.count" class="mt-badge">{{ badgeCount }}</span>
+      </router-link>
+    </nav>
   </div>
 </template>
 
@@ -208,9 +238,10 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--mm-border);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(233, 236, 241, 0.9);
+  box-shadow: 0 2px 12px rgba(16, 24, 40, 0.03);
 }
 
 .header-inner {
@@ -228,7 +259,15 @@ onUnmounted(() => {
 }
 
 .cat-logo {
-  font-size: 24px;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: linear-gradient(135deg, #fff4ed, #ffe2d3);
+  box-shadow: inset 0 0 0 1px rgba(255, 107, 53, 0.08);
 }
 
 .search-box {
@@ -346,6 +385,10 @@ onUnmounted(() => {
   margin-bottom: 6px;
 }
 
+.mobile-tabbar {
+  display: none;
+}
+
 @media (max-width: 1024px) {
   .brand-text {
     display: none;
@@ -361,6 +404,10 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
+  .mall-header {
+    position: static;
+  }
+
   .header-inner {
     height: auto;
     padding: 10px 12px;
@@ -374,12 +421,24 @@ onUnmounted(() => {
 
   .brand-text {
     display: inline;
-    font-size: 18px;
+    font-size: 17px;
+  }
+
+  .cat-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    font-size: 20px;
   }
 
   .header-right {
     order: 2;
     margin-left: auto;
+    gap: 4px;
+  }
+
+  .cart-link {
+    padding: 5px 7px;
   }
 
   .search-box {
@@ -388,18 +447,42 @@ onUnmounted(() => {
     max-width: none;
   }
 
+  .search-box :deep(.el-input__wrapper) {
+    height: 40px;
+  }
+
+  .search-box :deep(.el-input-group__append .el-button) {
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
   .nav {
     order: 4;
     flex: 0 0 100%;
-    margin-left: 0;
+    margin: 0 -12px;
+    padding: 0 12px 2px;
+    gap: 6px;
     overflow-x: auto;
     white-space: nowrap;
-    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
   }
 
   .nav-item {
-    padding: 6px 10px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: #f6f7f9;
     font-size: 13px;
+  }
+
+  .nav-item.active {
+    background: var(--mm-primary-soft);
   }
 
   .username,
@@ -408,7 +491,72 @@ onUnmounted(() => {
   }
 
   .register-btn {
-    padding: 6px 12px;
+    min-height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 13px;
+    box-shadow: none !important;
+  }
+
+  .mall-footer {
+    padding: 22px 16px calc(84px + env(safe-area-inset-bottom));
+    font-size: 12px;
+  }
+
+  .mobile-tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    gap: 4px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--mm-border);
+    box-shadow: 0 -6px 22px rgba(16, 24, 40, 0.07);
+  }
+
+  .mt-item {
+    position: relative;
+    flex: 1;
+    height: 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 12px;
+    color: #8a9099;
+    font-size: 11px;
+    font-weight: 500;
+    transition: color 0.18s ease, background-color 0.18s ease;
+  }
+
+  .mt-item .el-icon {
+    font-size: 21px;
+  }
+
+  .mt-item.active {
+    color: var(--mm-primary);
+    background: var(--mm-primary-soft);
+    font-weight: 700;
+  }
+
+  .mt-badge {
+    position: absolute;
+    top: 3px;
+    left: calc(50% + 6px);
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--mm-primary);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
   }
 }
 </style>

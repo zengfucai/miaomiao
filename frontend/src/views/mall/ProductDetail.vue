@@ -927,12 +927,40 @@ onMounted(load)
 }
 
 @media (max-width: 768px) {
+  .detail-page {
+    padding-top: 8px;
+  }
+
+  .detail-main {
+    padding: 14px;
+    border-radius: 14px;
+  }
+
   .p-name {
     font-size: 20px;
   }
 
   .price-now {
     font-size: 26px;
+  }
+
+  .spec-option {
+    min-height: 36px;
+    padding: 7px 14px;
+  }
+
+  .actions {
+    gap: 10px;
+  }
+
+  .actions :deep(.el-button) {
+    flex: 1 1 calc(50% - 5px);
+    min-width: 0;
+    min-height: 44px;
+    margin-left: 0;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 14px;
   }
 
   .back-row :deep(.el-breadcrumb) {

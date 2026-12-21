@@ -3,7 +3,7 @@ import { resolveFileUrl } from '../../config'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, CopyDocument, Clock, Location, Wallet, BankCard } from '@element-plus/icons-vue'
+import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
 import { orderApi, paymentApi } from '../../api'
 
 const route = useRoute()

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { userApi } from '../../api'
 import { useUserStore } from '../../stores/user'
@@ -9,6 +9,24 @@ const profileRef = ref()
 const pwdRef = ref()
 const savingProfile = ref(false)
 const savingPwd = ref(false)
+
+const quickLinks = computed(() => {
+  const items = [
+    { label: '我的订单', desc: '查看订单与售后', icon: '📦', to: '/orders' },
+    { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
+    { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
+    { label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' },
+    { label: '收货地址', desc: '管理常用地址', icon: '📍', to: '/addresses' },
+    { label: '售后记录', desc: '退款退货进度', icon: '🛠️', to: '/aftersales' }
+  ]
+  if (store.isMerchant) {
+    items.push({ label: '商家工作台', desc: '店铺与商品管理', icon: '🏪', to: '/merchant/shops' })
+  }
+  if (store.hasPermission('admin:overview:view')) {
+    items.push({ label: '平台后台', desc: '运营与审核管理', icon: '⚙️', to: '/admin' })
+  }
+  return items
+})
 
 const profile = reactive({ nickname: '', phone: '', email: '' })
 const pwd = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
@@ -76,6 +94,20 @@ onMounted(async () => {
       </div>
 
       <div>
+        <div class="mm-card quick-card">
+          <h2 class="mm-title">我的服务</h2>
+          <div class="quick-links">
+            <router-link v-for="link in quickLinks" :key="link.to" :to="link.to" class="quick-link">
+              <span class="ql-icon">{{ link.icon }}</span>
+              <span class="ql-text">
+                <b>{{ link.label }}</b>
+                <small>{{ link.desc }}</small>
+              </span>
+              <span class="ql-arrow">›</span>
+            </router-link>
+          </div>
+        </div>
+
         <div class="mm-card">
           <h2 class="mm-title">个人资料</h2>
           <el-form :model="profile" label-width="80px" class="narrow-form">
@@ -158,9 +190,104 @@ onMounted(async () => {
   max-width: 460px;
 }
 
+.quick-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.quick-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--mm-border);
+  border-radius: 12px;
+  background: #fbfcfd;
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.quick-link:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 107, 53, 0.25);
+  background: var(--mm-primary-soft);
+}
+
+.ql-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 19px;
+  background: #fff;
+  box-shadow: var(--mm-shadow-sm);
+}
+
+.ql-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.ql-text b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ql-text small {
+  color: var(--mm-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ql-arrow {
+  color: #a0a7b3;
+  font-size: 20px;
+  line-height: 1;
+}
+
 @media (max-width: 768px) {
   .account-grid {
     grid-template-columns: 1fr;
+  }
+
+  .side-card {
+    padding: 20px 16px;
+  }
+
+  .quick-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .quick-link {
+    padding: 10px 8px;
+    gap: 8px;
+  }
+
+  .ql-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 17px;
+  }
+
+  .ql-text b {
+    font-size: 13px;
+  }
+
+  .ql-text small {
+    display: none;
+  }
+
+  .ql-arrow {
+    display: none;
   }
 }
 </style>

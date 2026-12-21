@@ -50,13 +50,18 @@ async function handleLogout () {
 }
 
 .console-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   height: 60px;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--mm-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
+  box-shadow: 0 2px 12px rgba(16, 24, 40, 0.03);
 }
 
 .brand {
@@ -121,6 +126,29 @@ async function handleLogout () {
 }
 
 @media (max-width: 768px) {
+  .console-header {
+    height: 56px;
+    padding: 0 12px;
+  }
+
+  .brand .mm-tag-brand {
+    font-size: 17px;
+  }
+
+  .badge {
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+
+  .right {
+    gap: 2px;
+    font-size: 13px;
+  }
+
+  .right .user {
+    display: none;
+  }
+
   .console-body {
     flex-direction: column;
   }
@@ -128,11 +156,29 @@ async function handleLogout () {
   .sidebar {
     width: 100%;
     flex-direction: row;
+    gap: 6px;
     padding: 10px 12px;
+    overflow-x: auto;
+    background: #fff;
+    border-bottom: 1px solid var(--mm-border);
+    scrollbar-width: none;
+  }
+
+  .sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .side-item {
+    flex-shrink: 0;
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: #f6f7f9;
+    font-size: 13px;
+    white-space: nowrap;
   }
 
   .content {
-    padding: 12px;
+    padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
   }
 }
 </style>

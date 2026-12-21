@@ -420,13 +420,20 @@ onMounted(async () => {
   .mobile-cats {
     display: flex;
     gap: 8px;
+    margin: 0 -12px;
+    padding: 12px 12px 2px;
     overflow-x: auto;
     white-space: nowrap;
-    padding: 12px 2px 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .mobile-cats::-webkit-scrollbar {
+    display: none;
   }
 
   .mc-item {
-    padding: 6px 14px;
+    padding: 7px 14px;
     border-radius: 999px;
     background: #fff;
     font-size: 13px;
@@ -434,6 +441,7 @@ onMounted(async () => {
     cursor: pointer;
     flex-shrink: 0;
     border: 1px solid var(--mm-border);
+    transition: all 0.18s ease;
   }
 
   .mc-item.active {
@@ -449,14 +457,33 @@ onMounted(async () => {
     flex-direction: column;
   }
 
+  .filter-card {
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .sort-bar {
+    gap: 6px;
+  }
+
+  .sort-item {
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+
   .price-filter {
     margin-left: 0;
+    margin-top: 2px;
     width: 100%;
   }
 
   .price-input {
     flex: 1;
     width: auto;
+  }
+
+  .result-info {
+    margin: 12px 2px 8px;
   }
 
   .product-grid {

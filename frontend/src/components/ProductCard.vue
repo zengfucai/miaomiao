@@ -55,18 +55,26 @@ function goDetail () {
 <style scoped>
 .product-card {
   background: #fff;
-  border-radius: 14px;
+  border: 1px solid rgba(233, 236, 241, 0.75);
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 1px 4px rgba(31, 35, 41, 0.06);
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.05);
   cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   display: flex;
   flex-direction: column;
 }
 
-.product-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 10px 24px rgba(255, 107, 53, 0.14);
+@media (hover: hover) {
+  .product-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(255, 107, 53, 0.2);
+    box-shadow: 0 12px 28px rgba(255, 107, 53, 0.14);
+  }
+}
+
+.product-card:active {
+  transform: scale(0.99);
 }
 
 .pc-cover {
@@ -141,13 +149,15 @@ function goDetail () {
 
 .pc-price {
   color: var(--mm-primary);
-  font-weight: 700;
+  font-weight: 800;
   font-size: 18px;
+  white-space: nowrap;
 }
 
 .pc-sales {
   font-size: 12px;
   color: var(--mm-text-secondary);
+  white-space: nowrap;
 }
 
 .pc-shop {
@@ -156,5 +166,34 @@ function goDetail () {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .product-card {
+    border-radius: 14px;
+  }
+
+  .pc-body {
+    padding: 10px 10px 12px;
+    gap: 4px;
+  }
+
+  .pc-name {
+    font-size: 13px;
+    min-height: 38px;
+    line-height: 1.45;
+  }
+
+  .pc-price {
+    font-size: 16px;
+  }
+
+  .pc-sales {
+    font-size: 11px;
+  }
+
+  .pc-shop {
+    font-size: 11px;
+  }
 }
 </style>

@@ -78,9 +78,10 @@ async function submit () {
   width: 100%;
   max-width: 400px;
   background: #fff;
-  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 20px;
   padding: 36px 32px;
-  box-shadow: 0 16px 48px rgba(255, 107, 53, 0.1);
+  box-shadow: 0 18px 50px rgba(255, 107, 53, 0.12);
 }
 
 .brand {
@@ -106,7 +107,11 @@ async function submit () {
 
 .submit {
   width: 100%;
+  height: 46px;
   margin-top: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 12px;
 }
 
 .foot {
@@ -119,5 +124,25 @@ async function submit () {
 .link {
   color: var(--mm-primary);
   font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .auth-page {
+    align-items: flex-start;
+    padding: 12vh 16px 24px;
+  }
+
+  .auth-card {
+    padding: 28px 22px;
+    border-radius: 18px;
+  }
+
+  .logo {
+    font-size: 36px;
+  }
+
+  .name {
+    font-size: 20px;
+  }
 }
 </style>
