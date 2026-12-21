@@ -211,6 +211,32 @@ img {
   border-radius: var(--mm-radius-sm);
 }
 
+/* 表单输入控件保持可见边框，避免浅色边框在白底上“消失” */
+.el-input__wrapper,
+.el-select__wrapper {
+  box-shadow: 0 0 0 1px var(--mm-border-strong) inset;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--mm-text-3) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused,
+.el-input__wrapper:focus-within,
+.el-select__wrapper:focus-within {
+  box-shadow: 0 0 0 1px var(--mm-color-primary) inset !important;
+}
+
+.el-textarea__inner {
+  box-shadow: 0 0 0 1px var(--mm-border-strong) inset;
+}
+
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--mm-color-primary) inset;
+}
+
 .el-input__inner::placeholder,
 .el-textarea__inner::placeholder {
   color: var(--mm-text-3);

@@ -132,6 +132,11 @@
   --el-border-color-light: var(--mm-border);
   --el-border-color-lighter: var(--mm-border);
   --el-border-color-extra-light: var(--mm-bg-subtle);
+  --el-input-border-color: var(--mm-border-strong);
+  --el-input-hover-border-color: var(--mm-text-3);
+  --el-input-focus-border-color: var(--mm-color-primary);
+  --el-input-text-color: var(--mm-text-1);
+  --el-input-placeholder-color: var(--mm-text-3);
   --el-fill-color-blank: var(--mm-bg-card);
   --el-fill-color-light: var(--mm-bg-subtle);
   --el-fill-color-lighter: var(--mm-bg-page);
