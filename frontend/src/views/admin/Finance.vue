@@ -6,6 +6,7 @@ import { adminApi, adminCatalogApi, adminFinanceApi } from '../../api'
 const overview = ref({})
 const activeTab = ref('settlements')
 const loading = ref(false)
+const exporting = ref('')
 
 const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
 const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
@@ -199,6 +200,41 @@ async function openReconDetail (row) {
   detailVisible.value = true
 }
 
+
+async function exportFinance (type, params) {
+  exporting.value = type
+  try {
+    const blob = await adminFinanceApi.exportCsv(type, params)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `miaomiao-finance-${type}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success('导出成功')
+  } catch (e) {
+    ElMessage.error(e?.message || '导出失败')
+  } finally {
+    exporting.value = ''
+  }
+}
+
+function exportReconDetail () {
+  if (!reconDetail.value) return
+  const rows = [['店铺', '子订单数', '订单净额', '净佣金', '已生成结算', '未结算', '差异']]
+  for (const r of (reconDetail.value.detail || [])) {
+    rows.push([r.shopName, r.subCount, Number(r.orderAmount || 0).toFixed(2), Number(r.commissionAmount || 0).toFixed(2), Number(r.settlementAmount || 0).toFixed(2), Number(r.unsettledAmount || 0).toFixed(2), Number(r.diff || 0).toFixed(2)])
+  }
+  const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `miaomiao-recon-${reconDetail.value.reconNo || reconDetail.value.id}.csv`
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
+}
 async function loadAll () {
   loading.value = true
   try {
@@ -267,6 +303,7 @@ onMounted(loadAll)
             </el-select>
             <el-input v-model="settlements.keyword" clearable placeholder="订单号 / 子订单号 / 店铺名" style="width: 240px" @keyup.enter="settlements.page = 1; loadSettlements()" @clear="settlements.page = 1; loadSettlements()" />
             <el-button type="primary" @click="settlements.page = 1; loadSettlements()">查询</el-button>
+            <el-button :loading="exporting === 'settlements'" @click="exportFinance('settlements', { status: settlements.status || undefined, keyword: settlements.keyword || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="settlements.list" size="small">
             <el-table-column prop="settlementNo" label="结算单号" min-width="180" />
@@ -311,6 +348,7 @@ onMounted(loadAll)
               <el-option label="已打款" value="PAID" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
+            <el-button :loading="exporting === 'withdrawals'" @click="exportFinance('withdrawals', { status: withdrawals.status || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="withdrawals.list" size="small">
             <el-table-column prop="withdrawalNo" label="提现单号" min-width="180" />
@@ -383,6 +421,7 @@ onMounted(loadAll)
             </el-select>
             <el-input v-model="commissions.keyword" clearable placeholder="订单号 / 商品 / 店铺" style="width: 230px" @keyup.enter="commissions.page = 1; loadCommissions()" @clear="commissions.page = 1; loadCommissions()" />
             <el-button type="primary" @click="commissions.page = 1; loadCommissions()">查询</el-button>
+            <el-button :loading="exporting === 'commissions'" @click="exportFinance('commissions', { status: commissions.status || undefined, keyword: commissions.keyword || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="commissions.list" size="small">
             <el-table-column prop="orderNo" label="订单号" min-width="170" />
@@ -418,6 +457,7 @@ onMounted(loadAll)
             <el-select v-model="ledger.type" clearable placeholder="全部类型" style="width: 160px" @change="ledger.page = 1; loadLedger()">
               <el-option v-for="(label, key) in ledgerTypes" :key="key" :label="label" :value="key" />
             </el-select>
+            <el-button :loading="exporting === 'ledger'" @click="exportFinance('ledger', { ledgerType: ledger.type || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="ledger.list" size="small">
             <el-table-column prop="ledgerNo" label="流水号" min-width="180" />
@@ -455,6 +495,7 @@ onMounted(loadAll)
             <span>至</span>
             <el-date-picker v-model="reconForm.endDate" type="date" value-format="YYYY-MM-DD" placeholder="结束日期" style="width: 150px" />
             <el-button type="primary" :loading="generating" @click="generateRecon">生成对账</el-button>
+            <el-button :loading="exporting === 'reconciliations'" @click="exportFinance('reconciliations')">导出对账列表</el-button>
             <span class="mm-muted tip">核对所选区间支付、退款、佣金、结算与未结算资金；状态为「账平」表示差异为 0</span>
           </div>
           <el-table :data="reconciliations.list" size="small">
@@ -548,6 +589,7 @@ onMounted(loadAll)
             <template #title>{{ reconDetail.status === 'BALANCED' ? '账平：资金核对无差异' : `存在差异：${money(reconDetail.checkDiff)}` }}</template>
           </el-alert>
         </div>
+        <div style="text-align: right; margin: 8px 0"><el-button size="small" @click="exportReconDetail">导出本对账单</el-button></div>
         <el-table :data="reconDetail.detail || []" size="small">
           <el-table-column prop="shopName" label="店铺" min-width="130" />
           <el-table-column prop="subCount" label="子订单数" width="90" />

@@ -6,8 +6,14 @@ import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.RequirePermission;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -116,4 +122,69 @@ public class AdminFinanceController {
     public ApiResponse<Map<String, Object>> reconciliation(@PathVariable Long id) {
         return ApiResponse.ok(financeService.findReconciliation(id));
     }
-}
+
+    // ---------------- CSV 导出 ----------------
+
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(@RequestParam String type,
+                                         @RequestParam(required = false) String status,
+                                         @RequestParam(required = false) Long shopId,
+                                         @RequestParam(required = false) String keyword,
+                                         @RequestParam(required = false) String ledgerType) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        Map<String, String> headers = new LinkedHashMap<>();
+        switch (type) {
+            case "settlements" -> {
+                rows = financeService.listSettlements(status, shopId, keyword, 1, 50000).getList();
+                put(headers, "settlementNo", "结算单号", "shopName", "店铺", "orderNo", "订单号", "subOrderNo", "子订单号",
+                        "goodsAmount", "货款", "freightAmount", "运费", "refundedAmount", "退款", "commissionAmount", "佣金",
+                        "settleAmount", "应结金额", "status", "状态", "createdAt", "创建时间");
+            }
+            case "withdrawals" -> {
+                rows = financeService.listWithdrawals(status, shopId, 1, 50000).getList();
+                put(headers, "withdrawalNo", "提现单号", "shopName", "店铺", "amount", "金额", "accountName", "收款户名",
+                        "bankName", "开户行", "accountNo", "收款账号", "status", "状态", "rejectReason", "驳回原因", "createdAt", "申请时间");
+            }
+            case "commissions" -> {
+                rows = financeService.listCommissions(status, keyword, shopId, 1, 50000).getList();
+                put(headers, "orderNo", "订单号", "shopName", "店铺", "spuName", "商品", "ruleName", "规则快照", "rate", "费率",
+                        "baseAmount", "基数", "commissionAmount", "佣金", "refundedCommissionAmount", "退款佣金", "netCommission", "净佣金",
+                        "status", "状态", "createdAt", "创建时间");
+            }
+            case "ledger" -> {
+                rows = financeService.listLedger(shopId, ledgerType, 1, 50000).getList();
+                put(headers, "ledgerNo", "流水号", "shopName", "店铺", "type", "类型", "amount", "金额",
+                        "availableChange", "可用变动", "frozenChange", "冻结变动", "availableAfter", "变动后可用", "remark", "备注", "createdAt", "时间");
+            }
+            case "reconciliations" -> {
+                rows = financeService.listReconciliations(1, 50000).getList();
+                put(headers, "reconNo", "对账单号", "periodStart", "开始日期", "periodEnd", "结束日期", "paidAmount", "收款",
+                        "refundedAmount", "退款", "netCollected", "净收款", "commissionAmount", "佣金", "settlementTotal", "结算总额",
+                        "unsettledAmount", "未结算", "checkDiff", "差异", "status", "状态", "createdAt", "生成时间");
+            }
+            default -> throw new com.miaomiao.common.BusinessException("不支持的导出类型");
+        }
+        StringBuilder sb = new StringBuilder("\uFEFF");
+        sb.append(String.join(",", headers.values())).append("\r\n");
+        for (Map<String, Object> row : rows) {
+            boolean first = true;
+            for (String key : headers.keySet()) {
+                if (!first) sb.append(',');
+                first = false;
+                Object v = row.get(key);
+                String s = v == null ? "" : String.valueOf(v).replace("\"", "\"\"");
+                if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) s = "\"" + s + "\"";
+                sb.append(s);
+            }
+            sb.append("\r\n");
+        }
+        String filename = "miaomiao-finance-" + type + ".csv";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void put(Map<String, String> headers, String... kv) {
+        for (int i = 0; i + 1 < kv.length; i += 2) headers.put(kv[i], kv[i + 1]);
+    }}

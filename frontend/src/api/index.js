@@ -508,6 +508,9 @@ export const adminFinanceApi = {
   overview () {
     return http.get('/admin/finance/overview')
   },
+  exportCsv (type, params) {
+    return http.get('/admin/finance/export', { params: { type, ...(params || {}) }, responseType: 'blob' })
+  },
   rules () {
     return http.get('/admin/finance/commission-rules')
   },
