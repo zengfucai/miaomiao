@@ -10,23 +10,14 @@ const pwdRef = ref()
 const savingProfile = ref(false)
 const savingPwd = ref(false)
 
-const quickLinks = computed(() => {
-  const items = [
-    { label: '我的订单', desc: '查看订单与售后', icon: '📦', to: '/orders' },
-    { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
-    { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
-    { label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' },
-    { label: '收货地址', desc: '管理常用地址', icon: '📍', to: '/addresses' },
-    { label: '售后记录', desc: '退款退货进度', icon: '🛠️', to: '/aftersales' }
-  ]
-  if (store.isMerchant) {
-    items.push({ label: '商家工作台', desc: '店铺与商品管理', icon: '🏪', to: '/merchant/shops' })
-  }
-  if (store.hasPermission('admin:overview:view')) {
-    items.push({ label: '平台后台', desc: '运营与审核管理', icon: '⚙️', to: '/admin' })
-  }
-  return items
-})
+const quickLinks = computed(() => [
+  { label: '我的订单', desc: '查看订单与售后', icon: '📦', to: '/orders' },
+  { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
+  { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
+  { label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' },
+  { label: '收货地址', desc: '管理常用地址', icon: '📍', to: '/addresses' },
+  { label: '售后记录', desc: '退款退货进度', icon: '🛠️', to: '/aftersales' }
+])
 
 const profile = reactive({ nickname: '', phone: '', email: '' })
 const pwd = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })

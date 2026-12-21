@@ -29,11 +29,6 @@ const navItems = computed(() => {
     items.push({ label: `消息${notifyUnread.value ? ' (' + notifyUnread.value + ')' : ''}`, path: '/notifications' })
     items.push({ label: `聊天${chatUnread.value ? ' (' + chatUnread.value + ')' : ''}`, path: '/chat' })
     items.push({ label: '优惠券', path: '/coupons' })
-    items.push({ label: '商家入驻', path: '/merchant/apply' })
-    items.push({ label: '商家工作台', path: '/merchant/shops' })
-  }
-  if (store.isPlatformUser) {
-    items.push({ label: '平台后台', path: '/admin' })
   }
   return items
 })
@@ -211,6 +206,11 @@ onUnmounted(() => {
     <footer class="mall-footer">
       <div class="footer-brand">🐱 喵喵购物 MiaoMiao Shopping · 多商家综合电商平台</div>
       <div class="footer-sub">平台自营 + 第三方商家 · 实体商品与虚拟商品统一购物车</div>
+      <div class="footer-links">
+        <router-link v-if="!store.isMerchant && !store.isPlatformUser" to="/merchant/apply">商家入驻</router-link>
+        <router-link v-if="store.isMerchant" to="/merchant/shops">进入商家工作台</router-link>
+        <router-link v-if="store.isPlatformUser" to="/admin">进入平台后台</router-link>
+      </div>
     </footer>
 
     <nav v-if="showTabbar" class="mobile-tabbar" aria-label="移动端主导航">
@@ -385,6 +385,23 @@ onUnmounted(() => {
   font-weight: 600;
   color: var(--mm-text);
   margin-bottom: 6px;
+}
+
+.footer-links {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.footer-links a {
+  color: var(--mm-text-secondary);
+  text-decoration: none;
+}
+
+.footer-links a:hover {
+  color: var(--mm-primary);
 }
 
 .mobile-tabbar {
