@@ -42,6 +42,7 @@ public class OperationService {
     private final ShopAccessService shopAccess;
     private final ShopMapper shopMapper;
     private final ObjectMapper objectMapper;
+    private final com.miaomiao.chat.ws.ChatWebSocketHandler chatWebSocketHandler;
 
     public void verifyShopManage(Long userId, Long shopId) {
         shopAccess.requireShopPermission(userId, shopId, "shop:setting:manage");
@@ -438,6 +439,13 @@ public class OperationService {
                 INSERT INTO notification(user_id, type, title, content, biz_type, biz_id)
                 VALUES(?, ?, ?, ?, ?, ?)
                 """, userId, type, title, content, bizType, bizId);
+        Map<String, Object> push = new LinkedHashMap<>();
+        push.put("type", type);
+        push.put("title", title);
+        push.put("content", content);
+        push.put("bizType", bizType);
+        push.put("bizId", bizId);
+        chatWebSocketHandler.pushNotification(userId, push);
     }
 
     public PageResult<Map<String, Object>> listNotifications(Long userId, int page, int size) {

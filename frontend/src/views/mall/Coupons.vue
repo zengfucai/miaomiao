@@ -76,12 +76,12 @@ function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '-' }
 
 async function loadAvailable () {
   loading.value = true
-  try { available.value = (await operationApi.availableCoupons()).data.data || [] }
+  try { available.value = (await operationApi.availableCoupons()) || [] }
   finally { loading.value = false }
 }
 async function loadMine () {
   loading.value = true
-  try { mine.value = (await operationApi.myCoupons(statusFilter.value)).data.data || [] }
+  try { mine.value = (await operationApi.myCoupons(statusFilter.value)) || [] }
   finally { loading.value = false }
 }
 async function claim (c) {

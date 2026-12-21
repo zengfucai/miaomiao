@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { authApi, merchantApi } from '../api'
+import { connectChatSocket, disconnectChatSocket } from '../utils/chatSocket'
 
 export const useUserStore = defineStore('user', {
   state: () => ({
@@ -28,6 +29,7 @@ export const useUserStore = defineStore('user', {
       this.roles = data.roles || []
       this.permissions = data.permissions || []
       this.loaded = true
+      connectChatSocket(this.user.userId)
     },
     async fetchMe (force = false) {
       if (this.loaded && !force) {
@@ -75,6 +77,7 @@ export const useUserStore = defineStore('user', {
       return this.permissions.includes(code)
     },
     clear () {
+      disconnectChatSocket()
       this.user = null
       this.roles = []
       this.permissions = []

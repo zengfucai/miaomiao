@@ -72,8 +72,8 @@ async function load () {
   loading.value = true
   try {
     const res = await shopOperationApi.reviews(props.id, { page: page.value, size })
-    list.value = res.data.data.list || []
-    total.value = res.data.data.total || 0
+    list.value = res.list || []
+    total.value = res.total || 0
   } catch (e) { ElMessage.error(e.message || '加载失败') }
   finally { loading.value = false }
 }

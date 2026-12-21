@@ -21,7 +21,8 @@ const routes = [
       { path: 'merchant/apply', name: 'merchantApply', component: () => import('../views/mall/MerchantApply.vue') },
       { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') },
       { path: 'coupons', name: 'coupons', component: () => import('../views/mall/Coupons.vue') },
-      { path: 'notifications', name: 'notifications', component: () => import('../views/mall/Notifications.vue') }
+      { path: 'notifications', name: 'notifications', component: () => import('../views/mall/Notifications.vue') },
+      { path: 'chat', name: 'chat', component: () => import('../views/mall/Chat.vue') }
     ]
   },
   {

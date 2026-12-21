@@ -4,7 +4,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ShoppingCart, Van } from '@element-plus/icons-vue'
-import { mallApi, freightApi, cartApi } from '../../api'
+import { mallApi, freightApi, cartApi, chatApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 
@@ -12,6 +12,19 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const cartStore = useCartStore()
+
+async function contactShop () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再联系客服')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (!shop.value?.id) return
+  try {
+    const c = await chatApi.shopContact(shop.value.id)
+    router.push({ path: '/chat', query: { peerId: c.userId, name: c.nickname, shopId: shop.value.id } })
+  } catch (e) { ElMessage.error(e.message || '暂时无法联系客服') }
+}
 
 const loading = ref(true)
 const notFound = ref(false)
@@ -340,6 +353,15 @@ onMounted(load)
               @click="router.push('/cart')"
             >
               去购物车
+            </el-button>
+            <el-button
+              size="large"
+              round
+              plain
+              :disabled="!shop.id"
+              @click="contactShop"
+            >
+              联系客服
             </el-button>
           </div>
           <div class="action-tip">

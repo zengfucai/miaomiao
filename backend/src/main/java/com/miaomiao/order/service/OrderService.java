@@ -162,6 +162,7 @@ public class OrderService {
             BigDecimal subPayable = g.goodsAmount.add(g.freightAmount).subtract(subDiscount).setScale(2, RoundingMode.HALF_UP);
             if (subPayable.compareTo(new BigDecimal("0.01")) < 0) subPayable = new BigDecimal("0.01");
             sub.setPayableAmount(subPayable);
+            sub.setCouponAmount(subDiscount.setScale(2, RoundingMode.HALF_UP));
             sub.setReceiverName(address.getReceiverName());
             sub.setReceiverPhone(address.getPhone());
             sub.setReceiverRegion(region);

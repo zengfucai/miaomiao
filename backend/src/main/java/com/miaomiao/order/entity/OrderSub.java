@@ -20,6 +20,7 @@ public class OrderSub {
     private BigDecimal freightAmount;
     private BigDecimal payableAmount;
     private BigDecimal refundedAmount;
+    private BigDecimal couponAmount;
     private LocalDateTime shippedAt;
     private LocalDateTime completedAt;
     private String receiverName;

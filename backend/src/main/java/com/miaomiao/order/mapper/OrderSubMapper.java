@@ -10,10 +10,10 @@ public interface OrderSubMapper {
 
     @Insert("""
             INSERT INTO order_sub(order_id, order_no, sub_order_no, shop_id, shop_name, user_id, status,
-                                  goods_amount, freight_amount, payable_amount,
+                                  goods_amount, freight_amount, payable_amount, coupon_amount,
                                   receiver_name, receiver_phone, receiver_region, receiver_address, buyer_remark)
             VALUES(#{orderId}, #{orderNo}, #{subOrderNo}, #{shopId}, #{shopName}, #{userId}, #{status},
-                   #{goodsAmount}, #{freightAmount}, #{payableAmount},
+                   #{goodsAmount}, #{freightAmount}, #{payableAmount}, #{couponAmount},
                    #{receiverName}, #{receiverPhone}, #{receiverRegion}, #{receiverAddress}, #{buyerRemark})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")

@@ -46,10 +46,10 @@ async function load () {
   loading.value = true
   try {
     const res = await operationApi.notifications({ page: page.value, size })
-    list.value = res.data.data.list || []
-    total.value = res.data.data.total || 0
+    list.value = res.list || []
+    total.value = res.total || 0
     const u = await operationApi.unreadCount()
-    unread.value = u.data.data.count || 0
+    unread.value = u.count || 0
   } finally { loading.value = false }
 }
 async function open (n) {

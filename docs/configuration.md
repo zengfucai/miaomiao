@@ -24,6 +24,7 @@
 | `DB_USERNAME` / `DB_PASSWORD` | 数据库账号密码 | 本地开发默认值 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Redis 连接 | `localhost` / `6379` / 本地默认 |
 | `CORS_ALLOWED_ORIGIN_PATTERNS` | 允许跨域的前端来源，英文逗号分隔 | 本机与现有站点域名 |
+| `WS_ALLOWED_ORIGIN_PATTERNS` | WebSocket 允许的 Origin，英文逗号分隔 | `*` |
 | `SESSION_COOKIE_SAME_SITE` / `SESSION_COOKIE_SECURE` | 会话 Cookie 策略 | `lax` / `false` |
 | `MM_ADMIN_USERNAME` / `MM_ADMIN_PASSWORD` | 首次初始化超级管理员 | 本地开发默认 |
 
@@ -53,7 +54,7 @@ export CORS_ALLOWED_ORIGIN_PATTERNS='https://your-domain.example'
 | 变量 | 说明 | 默认 |
 |---|---|---|
 | `VITE_API_BASE_URL` | API 基础地址；同域部署用 `/api` | `/api` |
-| `VITE_WS_BASE_URL` | WebSocket 基础地址；留空自动按当前站点推导 | 空 |
+| `VITE_WS_BASE_URL` | WebSocket 基础地址；留空时按 `VITE_API_BASE_URL` 自动推导（相对 `/api` 时连接同域 `/api/ws/chat`，复用既有反向代理） | 空 |
 | `VITE_FILE_BASE_URL` | 文件/CDN 基础地址；留空按同域相对路径 | 空 |
 | `VITE_APP_BASE_PATH` | 站点部署基础路径（子目录部署用） | `/` |
 | `VITE_APP_TITLE` | 应用标题 | `喵喵购物` |
@@ -65,6 +66,7 @@ export CORS_ALLOWED_ORIGIN_PATTERNS='https://your-domain.example'
 - 本地个人覆盖使用 `.env.local` 或 `.env.*.local`（已被 `.gitignore` 忽略）。
 - 模板见 `frontend/.env.example`。
 - 图片等文件资源统一通过 `resolveFileUrl()` 处理；WebSocket 地址通过 `resolveWsUrl()` 生成。
+- 后端同时注册 `/ws/chat` 与 `/api/ws/chat`：使用独立 WS 域名/路径时在 Nginx 为 `/ws/` 增加 `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`；复用 `/api` 代理时需将上述 Upgrade 头加入 `/api/` location。若反向代理暂不支持 Upgrade，前端聊天页与未读角标会自动降级为 HTTP 轮询，不影响基本收发。
 
 ## 3. 冒烟脚本
 

@@ -554,3 +554,28 @@ export const shopOperationApi = {
     return http.post(`/shops/${shopId}/reviews/${reviewId}/reply`, { reply })
   }
 }
+
+// ================= 阶段 7 二期：实时聊天 =================
+export const chatApi = {
+  conversations () {
+    return http.get('/chat/conversations')
+  },
+  messages (peerId, params = {}) {
+    return http.get('/chat/messages', { params: { peerId, ...params } })
+  },
+  sendMessage (data) {
+    return http.post('/chat/messages', data)
+  },
+  markRead (peerId) {
+    return http.post('/chat/read', { peerId })
+  },
+  unreadCount () {
+    return http.get('/chat/unread-count')
+  },
+  contacts () {
+    return http.get('/chat/contacts')
+  },
+  shopContact (shopId) {
+    return http.get('/chat/shop-contact', { params: { shopId } })
+  }
+}

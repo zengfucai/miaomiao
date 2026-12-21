@@ -89,7 +89,7 @@ function defEnd () { const d = new Date(Date.now() + 30 * 86400000); return `${d
 
 async function load () {
   loading.value = true
-  try { list.value = (await shopOperationApi.coupons(props.id)).data.data || [] }
+  try { list.value = (await shopOperationApi.coupons(props.id)) || [] }
   catch (e) { ElMessage.error(e.message || '加载失败') }
   finally { loading.value = false }
 }

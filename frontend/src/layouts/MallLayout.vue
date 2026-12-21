@@ -1,10 +1,12 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, ElNotification } from 'element-plus'
 import { Search, ShoppingCart } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import { useCartStore } from '../stores/cart'
+import { operationApi, chatApi } from '../api'
+import { onSocketMessage, socketState } from '../utils/chatSocket'
 
 const store = useUserStore()
 const cartStore = useCartStore()
@@ -12,6 +14,10 @@ const router = useRouter()
 const route = useRoute()
 
 const keyword = ref('')
+const notifyUnread = ref(0)
+const chatUnread = ref(0)
+let offSocket = null
+let unreadTimer = null
 
 const navItems = computed(() => {
   const items = [
@@ -20,6 +26,9 @@ const navItems = computed(() => {
   ]
   if (store.isLogin) {
     items.push({ label: '我的订单', path: '/orders' })
+    items.push({ label: `消息${notifyUnread.value ? ' (' + notifyUnread.value + ')' : ''}`, path: '/notifications' })
+    items.push({ label: `聊天${chatUnread.value ? ' (' + chatUnread.value + ')' : ''}`, path: '/chat' })
+    items.push({ label: '优惠券', path: '/coupons' })
     items.push({ label: '商家入驻', path: '/merchant/apply' })
     items.push({ label: '商家工作台', path: '/merchant/shops' })
   }
@@ -62,14 +71,59 @@ watch(
 watch(
   () => store.isLogin,
   (val) => {
-    if (val) cartStore.refreshCount()
-    else cartStore.clearLocal()
+    if (val) {
+      cartStore.refreshCount()
+      refreshUnread()
+    } else {
+      cartStore.clearLocal()
+      notifyUnread.value = 0
+      chatUnread.value = 0
+    }
   }
 )
 
+async function refreshUnread () {
+  if (!store.isLogin) return
+  try {
+    const [n, c] = await Promise.all([operationApi.unreadCount(), chatApi.unreadCount()])
+    notifyUnread.value = Number(n?.count || 0)
+    chatUnread.value = Number(c?.count || 0)
+  } catch (e) { /* 忽略未读数刷新失败 */ }
+}
+
+function handleSocketMessage (payload) {
+  if (!payload) return
+  if (payload.type === 'NOTIFICATION') {
+    refreshUnread()
+    const d = payload.data || {}
+    ElNotification({
+      title: d.title || '新消息',
+      message: d.content || '',
+      type: 'info',
+      duration: 4500,
+      onClick: () => router.push('/notifications')
+    })
+  } else if (payload.type === 'CHAT' || payload.type === 'ACK' || payload.type === 'CONNECTED') {
+    refreshUnread()
+  }
+}
+
 onMounted(async () => {
   await store.fetchMe()
-  if (store.isLogin) cartStore.refreshCount()
+  if (store.isLogin) {
+    cartStore.refreshCount()
+    refreshUnread()
+  }
+  offSocket = onSocketMessage(handleSocketMessage)
+  // WebSocket 断开时通过轮询兜底刷新未读角标
+  unreadTimer = setInterval(() => {
+    if (store.isLogin && socketState.value !== 'connected') refreshUnread()
+  }, 10000)
+})
+
+onUnmounted(() => {
+  if (offSocket) offSocket()
+  if (unreadTimer) { clearInterval(unreadTimer); unreadTimer = null }
 })
 </script>
 

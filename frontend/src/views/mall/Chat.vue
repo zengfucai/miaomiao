@@ -1,0 +1,377 @@
+<template>
+  <div class="chat-page">
+    <div class="chat-shell">
+      <!-- 左侧会话 -->
+      <aside class="sidebar">
+        <div class="side-head">
+          <div class="side-title">消息聊天</div>
+          <el-button size="small" round @click="openContacts">发起对话</el-button>
+        </div>
+        <div class="conn-state" :class="socketState">
+          <span class="dot" />
+          {{ socketState === 'connected' ? '实时连接中' : socketState === 'connecting' ? '连接中…' : '离线（自动重连）' }}
+        </div>
+        <el-empty v-if="!conversations.length" :image-size="70" description="暂无会话，点击右上角发起对话" />
+        <div v-else class="conv-list">
+          <div
+            v-for="c in conversations"
+            :key="c.peerId"
+            class="conv-item"
+            :class="{ active: activePeer === c.peerId }"
+            @click="openPeer(c.peerId, c.peerName, c.shopId)"
+          >
+            <el-badge :value="c.unreadCount" :hidden="!c.unreadCount" :max="99" class="conv-badge">
+              <el-avatar :size="40" class="conv-avatar">{{ (c.peerName || '喵').slice(0, 1) }}</el-avatar>
+            </el-badge>
+            <div class="conv-main">
+              <div class="conv-top">
+                <span class="conv-name">
+                  {{ c.peerName }}
+                  <span v-if="c.peerOnline" class="online-dot" title="在线" />
+                </span>
+                <span class="conv-time">{{ shortTime(c.createdAt) }}</span>
+              </div>
+              <div class="conv-last">
+                <span v-if="c.shopName" class="shop-tag">{{ c.shopName }}</span>
+                {{ c.isMine ? '我：' : '' }}{{ c.content }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧聊天窗口 -->
+      <section class="main">
+        <template v-if="activePeer">
+          <div class="chat-head">
+            <div>
+              <div class="peer-name">
+                {{ activePeerName || ('用户' + activePeer) }}
+                <span v-if="peerOnline" class="online-tag">在线</span>
+                <span v-else class="offline-tag">离线</span>
+              </div>
+              <div v-if="activeShopId" class="shop-line">咨询店铺 #{{ activeShopId }}</div>
+            </div>
+          </div>
+
+          <div ref="msgBox" class="msg-area" v-loading="loadingMsgs">
+            <div v-if="!messages.length && !loadingMsgs" class="empty-tip">还没有聊天记录，打个招呼吧～</div>
+            <div
+              v-for="m in messages"
+              :key="m.id"
+              class="msg-row"
+              :class="{ mine: m.isMine }"
+            >
+              <el-avatar :size="34" class="msg-avatar">{{ (m.senderName || '喵').slice(0, 1) }}</el-avatar>
+              <div class="msg-body">
+                <div class="msg-meta">
+                  <span>{{ m.isMine ? '我' : (m.senderName || activePeerName) }}</span>
+                  <span v-if="m.shopName" class="shop-tag">{{ m.shopName }}</span>
+                  <span class="msg-time">{{ shortTime(m.createdAt) }}</span>
+                </div>
+                <div class="msg-bubble">{{ m.content }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer">
+            <el-input
+              v-model="input"
+              type="textarea"
+              :rows="3"
+              resize="none"
+              maxlength="1000"
+              show-word-limit
+              placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+              @keydown.enter.exact.prevent="send"
+            />
+            <div class="composer-foot">
+              <span class="tip">{{ socketState === 'connected' ? '将通过 WebSocket 实时发送' : '离线状态将自动走接口发送' }}</span>
+              <el-button type="primary" round :loading="sending" :disabled="!input.trim()" @click="send">发送</el-button>
+            </div>
+          </div>
+        </template>
+        <div v-else class="placeholder">
+          <div class="placeholder-icon">💬</div>
+          <div class="placeholder-title">选择一个会话开始聊天</div>
+          <div class="placeholder-sub">支持买家与商家实时沟通，消息通过 WebSocket 即时送达</div>
+          <el-button type="primary" round @click="openContacts">发起新对话</el-button>
+        </div>
+      </section>
+    </div>
+
+    <!-- 选择联系人 -->
+    <el-dialog v-model="contactsVisible" title="发起对话" width="440px">
+      <el-input v-model="contactKw" placeholder="搜索用户名 / 昵称" clearable style="margin-bottom: 10px" />
+      <div class="contact-list">
+        <div v-if="!filteredContacts.length" class="empty-tip" style="padding: 20px 0">未找到联系人</div>
+        <div v-for="u in filteredContacts" :key="u.userId" class="contact-item" @click="pickContact(u)">
+          <el-avatar :size="34">{{ (u.nickname || u.username || '喵').slice(0, 1) }}</el-avatar>
+          <div>
+            <div class="contact-name">{{ u.nickname || u.username }}</div>
+            <div class="contact-sub">@{{ u.username }} · ID {{ u.userId }}</div>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { chatApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+import {
+  socketState, isSocketConnected, sendSocketPayload, onSocketMessage
+} from '../../utils/chatSocket'
+
+const route = useRoute()
+const router = useRouter()
+const store = useUserStore()
+
+const conversations = ref([])
+const messages = ref([])
+const activePeer = ref(null)
+const activePeerName = ref('')
+const activeShopId = ref(null)
+const peerOnline = ref(false)
+const input = ref('')
+const sending = ref(false)
+const loadingMsgs = ref(false)
+const msgBox = ref(null)
+const contactsVisible = ref(false)
+const contacts = ref([])
+const contactKw = ref('')
+let unsubscribe = null
+let pollTimer = null
+
+const filteredContacts = computed(() => {
+  const kw = contactKw.value.trim().toLowerCase()
+  if (!kw) return contacts.value
+  return contacts.value.filter((u) =>
+    (u.username || '').toLowerCase().includes(kw) || (u.nickname || '').toLowerCase().includes(kw))
+})
+
+function shortTime (v) {
+  if (!v) return ''
+  const s = String(v).replace('T', ' ')
+  const d = new Date(s.replace(/-/g, '/'))
+  if (Number.isNaN(d.getTime())) return s.slice(5, 16)
+  const now = new Date()
+  const sameDay = d.toDateString() === now.toDateString()
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  if (sameDay) return hm
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${hm}`
+}
+
+function scrollToBottom () {
+  nextTick(() => {
+    if (msgBox.value) msgBox.value.scrollTop = msgBox.value.scrollHeight
+  })
+}
+
+function appendMessage (m) {
+  if (!m || m.id == null) return
+  if (messages.value.some((x) => x.id === m.id)) return
+  messages.value.push(m)
+  messages.value.sort((a, b) => a.id - b.id)
+  scrollToBottom()
+}
+
+async function loadConversations () {
+  try {
+    conversations.value = (await chatApi.conversations()) || []
+  } catch (e) { /* 登录失效等由拦截器处理 */ }
+}
+
+async function loadMessages (peerId) {
+  loadingMsgs.value = true
+  try {
+    const res = await chatApi.messages(peerId, { page: 1, size: 100 })
+    messages.value = (res.list || []).map((m) => ({ ...m, isMine: Number(m.senderId) === Number(store.user?.userId) }))
+    if (res.peer) activePeerName.value = res.peer.peerName || res.peer.nickname || activePeerName.value
+    peerOnline.value = !!res.peerOnline
+    scrollToBottom()
+  } catch (e) { ElMessage.error(e.message || '加载聊天记录失败') }
+  finally { loadingMsgs.value = false }
+}
+
+async function openPeer (peerId, peerName, shopId) {
+  const pid = Number(peerId)
+  if (!pid) return
+  activePeer.value = pid
+  activePeerName.value = peerName || `用户${pid}`
+  activeShopId.value = shopId || null
+  messages.value = []
+  await loadMessages(pid)
+  await loadConversations()
+  if (String(route.query.peerId || '') !== String(pid)) {
+    router.replace({ path: '/chat', query: { peerId: pid, ...(shopId ? { shopId } : {}) } })
+  }
+}
+
+async function send () {
+  const text = input.value.trim()
+  if (!text || !activePeer.value || sending.value) return
+  sending.value = true
+  const payload = { type: 'CHAT', toUserId: activePeer.value, content: text, shopId: activeShopId.value || undefined }
+  try {
+    if (sendSocketPayload(payload)) {
+      // 已通过 WebSocket 发送，等待服务端 ACK 回填消息；先清空输入框
+      input.value = ''
+      setTimeout(() => { loadConversations() }, 400)
+    } else {
+      const saved = await chatApi.sendMessage({
+        toUserId: activePeer.value, content: text, shopId: activeShopId.value || undefined
+      })
+      appendMessage({ ...saved, isMine: true })
+      input.value = ''
+      loadConversations()
+    }
+  } catch (e) {
+    ElMessage.error(e.message || '发送失败')
+  } finally {
+    sending.value = false
+  }
+}
+
+async function onSocketEvent (payload) {
+  if (!payload) return
+  if (payload.type === 'ACK' && payload.data) {
+    if (Number(payload.data.receiverId) === Number(activePeer.value)) {
+      appendMessage({ ...payload.data, isMine: true })
+    }
+    loadConversations()
+    return
+  }
+  if (payload.type === 'CHAT' && payload.data) {
+    const m = payload.data
+    const fromId = Number(m.senderId)
+    if (fromId === Number(activePeer.value)) {
+      appendMessage({ ...m, isMine: false })
+      chatApi.markRead(fromId).catch(() => {})
+      sendSocketPayload({ type: 'READ', peerId: fromId })
+    }
+    loadConversations()
+    return
+  }
+  if (payload.type === 'CONNECTED') {
+    if (activePeer.value) loadMessages(activePeer.value)
+    loadConversations()
+  }
+}
+
+async function openContacts () {
+  contactsVisible.value = true
+  contactKw.value = ''
+  try { contacts.value = (await chatApi.contacts()) || [] } catch (e) { contacts.value = [] }
+}
+
+async function pickContact (u) {
+  contactsVisible.value = false
+  await openPeer(u.userId, u.nickname || u.username, null)
+}
+
+onMounted(async () => {
+  if (!store.user) await store.fetchMe()
+  unsubscribe = onSocketMessage(onSocketEvent)
+  // WebSocket 不可用（如反向代理未放行 Upgrade）时自动降级轮询，保证消息仍可送达
+  pollTimer = setInterval(() => {
+    if (socketState.value === 'connected') return
+    if (activePeer.value) loadMessages(activePeer.value)
+    loadConversations()
+  }, 5000)
+  await loadConversations()
+  const qPeer = route.query.peerId
+  if (qPeer) {
+    const pid = Number(qPeer)
+    const found = conversations.value.find((c) => Number(c.peerId) === pid)
+    let name = route.query.name || found?.peerName || ''
+    let shopId = route.query.shopId || found?.shopId || null
+    if (!name) {
+      try {
+        const res = await chatApi.messages(pid, { page: 1, size: 1 })
+        name = res.peer?.peerName || `用户${pid}`
+        shopId = shopId || null
+        messages.value = (res.list || []).map((m) => ({ ...m, isMine: Number(m.senderId) === Number(store.user?.userId) }))
+        activePeer.value = pid
+        activePeerName.value = name
+        activeShopId.value = shopId
+        peerOnline.value = !!res.peerOnline
+        scrollToBottom()
+        await loadConversations()
+        return
+      } catch (e) { /* fall through */ }
+    }
+    await openPeer(pid, name, shopId)
+  }
+})
+
+onUnmounted(() => {
+  if (unsubscribe) unsubscribe()
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+})
+</script>
+
+<style scoped>
+.chat-page { max-width: 1120px; margin: 0 auto; padding: 20px 16px 40px; }
+.chat-shell { display: flex; height: 640px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 6px 28px rgba(15, 23, 42, .08); border: 1px solid #eef2f7; }
+.sidebar { width: 300px; flex: none; border-right: 1px solid #eef2f7; display: flex; flex-direction: column; background: #fbfcfe; }
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 14px 8px; }
+.side-title { font-size: 17px; font-weight: 700; color: #1f2937; }
+.conn-state { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; padding: 0 16px 10px; }
+.conn-state .dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; }
+.conn-state.connected .dot { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .18); }
+.conn-state.connecting .dot { background: #f59e0b; }
+.conv-list { flex: 1; overflow-y: auto; padding: 4px 8px 10px; }
+.conv-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; cursor: pointer; transition: background .15s; }
+.conv-item:hover { background: #eef4ff; }
+.conv-item.active { background: #e0ecff; }
+.conv-badge { flex: none; }
+.conv-avatar { background: linear-gradient(135deg, #ff9a76, #ff6b6b); color: #fff; font-weight: 600; }
+.conv-main { flex: 1; min-width: 0; }
+.conv-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.conv-name { font-size: 14px; font-weight: 600; color: #1f2937; display: inline-flex; align-items: center; gap: 5px; }
+.online-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; display: inline-block; }
+.conv-time { font-size: 11px; color: #94a3b8; flex: none; }
+.conv-last { font-size: 12px; color: #64748b; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-tag { display: inline-block; font-size: 11px; color: #ea580c; background: #fff1e6; border-radius: 4px; padding: 1px 4px; margin-right: 4px; }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: #f8fafc; }
+.chat-head { padding: 14px 18px; background: #fff; border-bottom: 1px solid #eef2f7; display: flex; align-items: center; }
+.peer-name { font-size: 16px; font-weight: 700; color: #1f2937; display: flex; align-items: center; gap: 8px; }
+.online-tag { font-size: 11px; font-weight: 500; color: #15803d; background: #dcfce7; border-radius: 10px; padding: 1px 8px; }
+.offline-tag { font-size: 11px; font-weight: 500; color: #64748b; background: #f1f5f9; border-radius: 10px; padding: 1px 8px; }
+.shop-line { font-size: 12px; color: #94a3b8; margin-top: 3px; }
+.msg-area { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.empty-tip { color: #94a3b8; font-size: 13px; text-align: center; margin: auto; }
+.msg-row { display: flex; gap: 8px; align-items: flex-start; max-width: 78%; }
+.msg-row.mine { flex-direction: row-reverse; align-self: flex-end; }
+.msg-avatar { flex: none; background: #cbd5e1; color: #fff; font-size: 13px; }
+.msg-row.mine .msg-avatar { background: linear-gradient(135deg, #ff9a76, #ff6b6b); }
+.msg-body { min-width: 0; }
+.msg-row.mine .msg-body { text-align: right; }
+.msg-meta { font-size: 11px; color: #94a3b8; margin-bottom: 4px; display: flex; gap: 6px; align-items: center; }
+.msg-row.mine .msg-meta { justify-content: flex-end; }
+.msg-bubble { display: inline-block; text-align: left; padding: 9px 13px; border-radius: 14px; background: #fff; color: #1f2937; font-size: 14px; line-height: 1.55; box-shadow: 0 1px 4px rgba(15, 23, 42, .06); white-space: pre-wrap; word-break: break-word; }
+.msg-row.mine .msg-bubble { background: linear-gradient(135deg, #ff9a76, #ff6b6b); color: #fff; }
+.composer { padding: 12px 14px 14px; background: #fff; border-top: 1px solid #eef2f7; }
+.composer-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.tip { font-size: 12px; color: #94a3b8; }
+.placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #64748b; }
+.placeholder-icon { font-size: 44px; }
+.placeholder-title { font-size: 17px; font-weight: 600; color: #334155; }
+.placeholder-sub { font-size: 13px; color: #94a3b8; margin-bottom: 8px; }
+.contact-list { max-height: 320px; overflow-y: auto; }
+.contact-item { display: flex; align-items: center; gap: 10px; padding: 9px 6px; border-radius: 10px; cursor: pointer; }
+.contact-item:hover { background: #f1f5f9; }
+.contact-name { font-size: 14px; font-weight: 600; color: #1f2937; }
+.contact-sub { font-size: 12px; color: #94a3b8; }
+@media (max-width: 760px) {
+  .chat-shell { height: 74vh; }
+  .sidebar { width: 118px; }
+  .conv-last, .conv-time, .conn-state { display: none; }
+  .side-head { flex-direction: column; gap: 8px; }
+}
+</style>

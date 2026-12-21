@@ -1,7 +1,7 @@
-# 阶段 7 交付报告（运营一期）
+# 阶段 7 交付报告（运营一期 + 二期 WebSocket）
 
-> 范围：平台/店铺优惠券与下单分摊、商品评价与商家回复、站内通知、营销活动、首页装修、运营统计。
-> 说明：阶段 7 规划中的 **WebSocket 实时聊天 / 实时推送** 未包含在本期，列为后续二期，届时新增 `spring-boot-starter-websocket` 依赖与聊天表。
+> 范围：平台/店铺优惠券与下单分摊、商品评价与商家回复、站内通知、营销活动、首页装修、运营统计（一期）；WebSocket 实时聊天与站内通知实时推送（二期）。
+> 二期新增 `spring-boot-starter-websocket` 依赖与 `chat_message` 表（`database/migrations/V8__chat_websocket.sql`），详见第六节。
 
 ## 一、数据库迁移 `database/migrations/V7__operation_phase1.sql`
 
@@ -69,8 +69,31 @@
 - 前端：`npm run build` 成功，新增页面均正确分包。
 - 冒烟：`scripts/smoke-phase7.ps1`（全链路真实接口：建店上架 → 建平台券 → 领取/限领 → 下单抵扣 180.00 → 取消退券/通知 → 再次下单支付发货收货 → 评价/商家回复 → 活动/首页/统计/越权）真实接口冒烟 **27/27 通过**）。
 
-## 五、后续（阶段 7 二期 / 阶段 8）
+## 五、后续（阶段 8）
 
-- WebSocket 实时聊天与实时消息推送（需新增 `spring-boot-starter-websocket` 依赖及会话/消息表）。
-- 结算与佣金口径中的平台优惠券成本承担规则如需平台承担，可在 `FinanceService` 按 `order_coupon.allocation_json` 做进一步扩展。
 - 阶段 8 上线准备：并发库存、备份恢复、监控告警、部署验证。
+- 生产 Nginx 如启用 WebSocket 直连，需要为 `/ws/` 或 `/api/ws/chat` 增加 Upgrade/Connection 代理头；未配置时前端已自动降级 HTTP 轮询。
+
+## 六、阶段 7 二期：WebSocket 实时聊天与通知推送
+
+### 1. 数据库迁移 `database/migrations/V8__chat_websocket.sql`
+- 新增 `chat_message` 表：`sender_id`、`receiver_id`、`shop_id`、`content`、`msg_type`、`read_flag`、`read_at`、`created_at`，含会话索引 `(sender_id, receiver_id, id)`、接收方未读索引 `(receiver_id, read_flag)`、店铺索引 `shop_id`。
+- `order_sub` 新增 `coupon_amount` 列，记录该子订单分摊的优惠券金额，作为结算/对账口径。
+
+### 2. 后端 `com.miaomiao.chat`
+- `ChatWebSocketHandler` + `ChatHandshakeInterceptor` + `WebSocketConfig`：基于 HttpSession(`JSESSIONID`) 鉴权握手，未登录返回 401；同时注册 `/ws/chat` 与 `/api/ws/chat`；支持 `PING/PONG`、`CHAT`（落库后推送接收方 `CHAT`、发送方 `ACK`）、`READ/READ_ACK`；在线会话表支持站内通知 `NOTIFICATION` 实时推送。
+- `ChatService`：发送校验、会话列表（最新消息、未读数、对方昵称）、历史消息（拉取即已读）、标记已读、未读总数、联系人列表、店铺客服账号解析（商家负责人，回退管理员）。
+- `ChatController` REST 兜底：`GET /api/chat/conversations`、`GET /api/chat/messages`、`POST /api/chat/messages`、`POST /api/chat/read`、`GET /api/chat/unread-count`、`GET /api/chat/contacts`、`GET /api/chat/shop-contact`。
+- `OperationService.notify` 落库后调用 WebSocket 实时推送通知；`WS_ALLOWED_ORIGIN_PATTERNS` 支持配置允许的 Origin。
+
+### 3. 前端
+- `utils/chatSocket.js`：统一 WS 客户端，自动重连（指数退避）、心跳、事件订阅；地址由 `resolveWsUrl('/ws/chat')` 生成，无硬编码。
+- `views/mall/Chat.vue`（`/chat`）：会话列表 + 消息窗口、在线状态、ACK 回填、离线自动 REST 兜底、5 秒轮询降级、联系人弹窗与直达参数。
+- `MallLayout.vue`：消息/聊天/优惠券入口、未读角标、WS 通知弹窗与未读数刷新，WS 断开时轮询兜底。
+- `ProductDetail.vue`、`ShopPage.vue` 增加「联系客服」入口。
+- 修复一期页面重复解包 `res.data.data` 导致的空数据问题；结算与对账统一扣减 `order_sub.coupon_amount`（商家承担优惠券口径）。
+
+### 4. 验证
+- `Phase7ChatIntegrationTest`：注册两用户 → 未登录握手 401 → CONNECTED/PING-PONG → WS 实时收发与 ACK/落库 → REST 会话未读与历史已读 → REST 发消息 WS 实时达 → 站内通知实时推送 → 未登录 REST 401 / 自发自 400 / 空消息 ERROR。
+- `mvn -q -f backend/pom.xml test` 全量通过；`npm run build` 成功。
+- 历史订单 `order_sub.coupon_amount` 已按 `order_coupon.allocation_json` 回填；生产部署通过 GitHub Actions 自动执行 V8 迁移。

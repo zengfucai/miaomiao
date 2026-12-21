@@ -2,11 +2,27 @@
 import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { mallApi } from '../../api'
+import { ElMessage } from 'element-plus'
+import { mallApi, chatApi } from '../../api'
+import { useUserStore } from '../../stores/user'
 import ProductCard from '../../components/ProductCard.vue'
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
+
+async function contactShop () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再联系客服')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  try {
+    const c = await chatApi.shopContact(route.params.id)
+    router.push({ path: '/chat', query: { peerId: c.userId, name: c.nickname, shopId: route.params.id } })
+  } catch (e) { ElMessage.error(e.message || '暂时无法联系客服') }
+}
+
 
 const loading = ref(true)
 const notFound = ref(false)
@@ -113,6 +129,7 @@ onMounted(loadShop)
               <span v-if="shop.merchantName">· {{ shop.merchantName }}</span>
             </div>
             <div class="shop-announce" v-if="shop.announcement">📢 {{ shop.announcement }}</div>
+            <el-button type="primary" plain round size="small" style="margin-top: 10px" @click="contactShop">联系客服</el-button>
           </div>
         </div>
       </section>

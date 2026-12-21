@@ -165,25 +165,25 @@ function defEnd (days = 30) { const d = new Date(Date.now() + days * 86400000); 
 
 async function loadStats () {
   loading.stats = true
-  try { stats.value = (await adminOperationApi.stats()).data.data || {} }
+  try { stats.value = (await adminOperationApi.stats()) || {} }
   catch (e) { ElMessage.error(e.message || '加载统计失败') }
   finally { loading.stats = false }
 }
 async function loadCoupons () {
   loading.coupons = true
-  try { coupons.value = (await adminOperationApi.coupons()).data.data || [] }
+  try { coupons.value = (await adminOperationApi.coupons()) || [] }
   catch (e) { ElMessage.error(e.message || '加载优惠券失败') }
   finally { loading.coupons = false }
 }
 async function loadActivities () {
   loading.activities = true
-  try { activities.value = (await adminOperationApi.activities()).data.data || [] }
+  try { activities.value = (await adminOperationApi.activities()) || [] }
   catch (e) { ElMessage.error(e.message || '加载活动失败') }
   finally { loading.activities = false }
 }
 async function loadHome () {
   loading.home = true
-  try { home.value = (await adminOperationApi.homeConfig()).data.data || {} }
+  try { home.value = (await adminOperationApi.homeConfig()) || {} }
   catch (e) { ElMessage.error(e.message || '加载首页配置失败') }
   finally { loading.home = false }
 }

@@ -218,7 +218,7 @@ public class FinanceService {
                 SELECT os.id, os.order_id AS orderId, os.order_no AS orderNo, os.sub_order_no AS subOrderNo,
                        os.shop_id AS shopId, os.shop_name AS shopName, os.status,
                        os.goods_amount AS goodsAmount, os.freight_amount AS freightAmount,
-                       os.refunded_amount AS refundedAmount
+                       os.refunded_amount AS refundedAmount, os.coupon_amount AS couponAmount
                 FROM order_sub os WHERE os.id = ? FOR UPDATE
                 """, subId);
         if (subs.isEmpty()) return null;
@@ -240,8 +240,9 @@ public class FinanceService {
         BigDecimal goods = nz(toBigDecimal(sub.get("goodsAmount")));
         BigDecimal freight = nz(toBigDecimal(sub.get("freightAmount")));
         BigDecimal refunded = nz(toBigDecimal(sub.get("refundedAmount")));
+        BigDecimal couponAmount = nz(toBigDecimal(sub.get("couponAmount")));
         BigDecimal commission = netCommissionBySub(subId);
-        BigDecimal settleAmount = goods.subtract(refunded).add(freight).subtract(commission)
+        BigDecimal settleAmount = goods.subtract(refunded).add(freight).subtract(couponAmount).subtract(commission)
                 .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
         if (existing == null) {
             MerchantSettlement s = new MerchantSettlement();
@@ -723,7 +724,7 @@ public class FinanceService {
         List<Map<String, Object>> subs = jdbcTemplate.queryForList("""
                 SELECT os.shop_id AS shopId, os.shop_name AS shopName, os.id AS subId, os.status,
                        os.goods_amount AS goodsAmount, os.freight_amount AS freightAmount,
-                       os.refunded_amount AS refundedAmount,
+                       os.refunded_amount AS refundedAmount, os.coupon_amount AS couponAmount,
                        (SELECT COALESCE(SUM(oc.commission_amount - oc.refunded_commission_amount), 0)
                           FROM order_commission oc WHERE oc.sub_order_id = os.id) AS commissionNet,
                        (SELECT COALESCE(SUM(CASE WHEN ms.status IN ('PENDING','SETTLED') THEN ms.settle_amount ELSE 0 END), 0)
@@ -745,10 +746,11 @@ public class FinanceService {
             BigDecimal goods = nz(toBigDecimal(row.get("goodsAmount")));
             BigDecimal freight = nz(toBigDecimal(row.get("freightAmount")));
             BigDecimal refund = nz(toBigDecimal(row.get("refundedAmount")));
+            BigDecimal couponAmount = nz(toBigDecimal(row.get("couponAmount")));
             BigDecimal comm = nz(toBigDecimal(row.get("commissionNet")));
             BigDecimal settlementAmt = nz(toBigDecimal(row.get("settlementAmount")));
             String settlementStatus = row.get("settlementStatus") == null ? null : String.valueOf(row.get("settlementStatus"));
-            BigDecimal subNet = goods.subtract(refund).add(freight).max(BigDecimal.ZERO);
+            BigDecimal subNet = goods.subtract(refund).add(freight).subtract(couponAmount).max(BigDecimal.ZERO);
             commissionTotal = commissionTotal.add(comm);
             settlementTotal = settlementTotal.add(settlementAmt);
             BigDecimal expectedSettle = subNet.subtract(comm).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);

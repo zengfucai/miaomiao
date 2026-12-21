@@ -57,7 +57,10 @@ export function resolveWsUrl (path = '/ws') {
   if (appConfig.wsBaseUrl) return joinUrl(appConfig.wsBaseUrl, path)
   const apiUrl = new URL(appConfig.apiBaseUrl, window.location.origin)
   const protocol = apiUrl.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${apiUrl.host}${String(path).startsWith('/') ? path : `/${path}`}`
+  // 相对 API 基础路径（如 /api）作为 WS 前缀，复用同域反向代理；绝对 API 地址则沿用其主机
+  const apiPrefix = appConfig.apiBaseUrl.startsWith('/') ? trimTrailingSlash(apiUrl.pathname) : ''
+  const normalizedPrefix = apiPrefix && apiPrefix !== '/' ? apiPrefix : ''
+  return `${protocol}//${apiUrl.host}${normalizedPrefix}${String(path).startsWith('/') ? path : `/${path}`}`
 }
 
 export default appConfig
