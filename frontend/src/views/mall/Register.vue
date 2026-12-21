@@ -1,14 +1,15 @@
 <script setup>
-import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, reactive, ref } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../../api'
 
 const router = useRouter()
+const route = useRoute()
 const formRef = ref()
 const loading = ref(false)
 const form = reactive({
-  roleType: 'BUYER',
+  roleType: route.query.role === 'MERCHANT' ? 'MERCHANT' : 'BUYER',
   username: '',
   password: '',
   confirmPassword: '',
@@ -43,6 +44,8 @@ const rules = {
   email: [{ type: 'email', message: '邮箱格式不正确', trigger: 'blur' }]
 }
 
+const isMerchantReg = computed(() => form.roleType === 'MERCHANT')
+
 async function submit () {
   await formRef.value.validate()
   loading.value = true
@@ -55,8 +58,8 @@ async function submit () {
       email: form.email,
       roleType: form.roleType
     })
-    ElMessage.success('注册成功，请登录')
-    router.push('/login')
+    ElMessage.success(isMerchantReg.value ? '商家账号注册成功，请登录' : '注册成功，请登录')
+    router.push(isMerchantReg.value ? '/merchant/login' : '/login')
   } finally {
     loading.value = false
   }
@@ -70,7 +73,7 @@ async function submit () {
         <span class="logo">🐱</span>
         <div>
           <div class="name">加入喵喵购物</div>
-          <div class="mm-muted">买家或商家，一个账号搞定</div>
+          <div class="mm-muted">{{ isMerchantReg ? '创建商家账号，入驻审核后开启经营' : '创建买家账号，开启喵喵购物之旅' }}</div>
         </div>
       </div>
 
@@ -104,7 +107,7 @@ async function submit () {
       </el-form>
       <div class="foot">
         已有账号？
-        <router-link to="/login" class="link">去登录</router-link>
+        <router-link :to="isMerchantReg ? '/merchant/login' : '/login'" class="link">去登录</router-link>
       </div>
     </div>
   </div>

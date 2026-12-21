@@ -10,7 +10,7 @@ const route = useRoute()
 async function handleLogout () {
   await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
   await store.logout()
-  router.push('/login')
+  router.push('/merchant/login')
 }
 </script>
 

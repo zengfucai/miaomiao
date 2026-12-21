@@ -2,8 +2,10 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '../stores/user'
 
 const routes = [
-  { path: '/login', name: 'login', component: () => import('../views/mall/Login.vue'), meta: { public: true } },
-  { path: '/register', name: 'register', component: () => import('../views/mall/Register.vue'), meta: { public: true } },
+  { path: '/login', name: 'login', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'mall' } },
+  { path: '/register', name: 'register', component: () => import('../views/mall/Register.vue'), meta: { public: true, portal: 'mall' } },
+  { path: '/merchant/login', name: 'merchantLogin', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'merchant' } },
+  { path: '/admin/login', name: 'adminLogin', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'admin' } },
   {
     path: '/',
     component: () => import('../layouts/MallLayout.vue'),
@@ -79,6 +81,13 @@ router.beforeEach(async (to) => {
     return true
   }
   if (!store.isLogin) {
+    if (to.matched.some((r) => r.meta.requiresMerchant)) {
+      return { path: '/merchant/login', query: { redirect: to.fullPath } }
+    }
+    const adminOnly = to.meta.requiresPermission || to.meta.permission
+    if (adminOnly) {
+      return { path: '/admin/login', query: { redirect: to.fullPath } }
+    }
     return { path: '/login', query: { redirect: to.fullPath } }
   }
   if (to.matched.some((r) => r.meta.requiresMerchant)) {
@@ -91,6 +100,10 @@ router.beforeEach(async (to) => {
   }
   const required = to.meta.requiresPermission || to.meta.permission
   if (required && !store.hasPermission(required)) {
+    if (to.matched.some((r) => r.meta.requiresPermission)) {
+      if (store.hasPermission('admin:overview:view')) return { path: '/admin' }
+      return { path: '/admin/login' }
+    }
     return { path: '/' }
   }
   return true
