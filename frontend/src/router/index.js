@@ -24,7 +24,9 @@ const routes = [
       { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') },
       { path: 'coupons', name: 'coupons', component: () => import('../views/mall/Coupons.vue') },
       { path: 'notifications', name: 'notifications', component: () => import('../views/mall/Notifications.vue') },
-      { path: 'chat', name: 'chat', component: () => import('../views/mall/Chat.vue') }
+      { path: 'chat', name: 'chat', component: () => import('../views/mall/Chat.vue') },
+      { path: 'wallet', name: 'wallet', component: () => import('../views/mall/Wallet.vue') },
+      { path: 'wallet/recharge', name: 'walletRecharge', component: () => import('../views/mall/Recharge.vue') }
     ]
   },
   {
@@ -57,6 +59,7 @@ const routes = [
       { path: 'categories', name: 'adminCategories', component: () => import('../views/admin/Categories.vue'), meta: { permission: 'admin:category:manage' } },
       { path: 'brands', name: 'adminBrands', component: () => import('../views/admin/Brands.vue'), meta: { permission: 'admin:brand:manage' } },
       { path: 'products', name: 'adminProducts', component: () => import('../views/admin/ProductReview.vue'), meta: { permission: 'admin:product:review' } },
+      { path: 'wallet-recharges', name: 'adminWalletRecharges', component: () => import('../views/admin/WalletRecharge.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'payments', name: 'adminPayments', component: () => import('../views/admin/OfflinePayments.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'finance', name: 'adminFinance', component: () => import('../views/admin/Finance.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:overview:view' } },

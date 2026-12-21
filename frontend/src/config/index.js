@@ -63,4 +63,10 @@ export function resolveWsUrl (path = '/ws') {
   return `${protocol}//${apiUrl.host}${normalizedPrefix}${String(path).startsWith('/') ? path : `/${path}`}`
 }
 
+/** 充值收款码图片（放在 frontend/public/images/pay/，上线前直接替换同名文件即可） */
+export const PAY_QR = {
+  WECHAT: '/images/pay/wechat-qr.png',
+  ALIPAY: '/images/pay/alipay-qr.png'
+}
+
 export default appConfig

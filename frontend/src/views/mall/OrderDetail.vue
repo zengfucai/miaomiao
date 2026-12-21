@@ -4,9 +4,10 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
-import { orderApi, paymentApi } from '../../api'
+import { orderApi, paymentApi, walletApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
+import MmButton from '../../components/ui/MmButton.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,73 @@ let timer = null
 let expiredReloaded = false
 
 const offlineDialog = ref(false)
+const walletBalance = ref(0)
+const walletLoaded = ref(false)
+const walletLoading = ref(false)
+
+async function loadWallet () {
+  walletLoading.value = true
+  try {
+    const ov = await walletApi.overview()
+    walletBalance.value = Number(ov?.balance || 0)
+    walletLoaded.value = true
+  } catch (e) {
+    walletLoaded.value = false
+  } finally {
+    walletLoading.value = false
+  }
+}
+
+function notOpenMethod (name) {
+  ElMessage.warning('该支付方式暂未开放，请选择喵币支付')
+}
+
+async function payWallet () {
+  if (paying.value) return
+  if (!walletLoaded.value) await loadWallet()
+  const amount = Number(order.value.payableAmount || 0)
+  if (walletLoaded.value && walletBalance.value < amount) {
+    return guideRechargeWallet()
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认使用喵币支付 ¥${amount.toFixed(2)} 吗？当前余额 ¥${walletBalance.value.toFixed(2)}，支付后余额 ¥${(walletBalance.value - amount).toFixed(2)}。`,
+      '喵币支付',
+      { type: 'info', confirmButtonText: '确认支付', cancelButtonText: '取消' }
+    )
+  } catch (e) {
+    return
+  }
+  paying.value = true
+  try {
+    const data = await orderApi.pay(order.value.id, 'WALLET')
+    applyOrder(data)
+    ElMessage.success('喵币支付成功！')
+    loadWallet()
+  } catch (e) {
+    const msg = e?.message || ''
+    if (/余额不足/.test(msg)) {
+      await guideRechargeWallet()
+    } else if (/已支付|重复/.test(msg)) {
+      reload().catch(() => {})
+    }
+  } finally {
+    paying.value = false
+  }
+}
+
+async function guideRechargeWallet () {
+  const amount = Number(order.value.payableAmount || 0)
+  const short = Math.max(0, amount - walletBalance.value)
+  try {
+    await ElMessageBox.confirm(
+      `喵币余额不足，还需 ¥${short.toFixed(2)}，是否去充值？充值审核到账后回到本订单继续支付。`,
+      '余额不足',
+      { type: 'warning', confirmButtonText: '去充值', cancelButtonText: '再想想' }
+    )
+    router.push({ path: '/wallet/recharge', query: { redirect: `/orders/${order.value.id}` } })
+  } catch (e) {}
+}
 const offlineInfo = ref(null)
 const offlineInfoLoading = ref(false)
 const offlineSubmitting = ref(false)
@@ -287,6 +355,7 @@ async function submitAftersale () {
 
 onMounted(() => {
   load()
+  loadWallet()
   timer = setInterval(tick, 1000)
 })
 onBeforeUnmount(() => {
@@ -343,21 +412,35 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="pay-methods">
-          <div class="pay-method mock" @click="payMock">
-            <div class="pm-icon">⚡</div>
+          <div class="pay-method wallet" @click="payWallet">
+            <div class="pm-icon">🪙</div>
             <div class="pm-info">
-              <div class="pm-name">模拟支付</div>
-              <div class="pm-desc">演示环境即时到账，支付后立即确认库存并发放卡密</div>
+              <div class="pm-name">喵币支付 <span class="pm-badge">推荐</span></div>
+              <div class="pm-desc">
+                1 喵币 = 1 元，直接从账户余额扣款
+                <span v-if="walletLoaded"> · 当前余额 <b class="wallet-bal">¥{{ walletBalance.toFixed(2) }}</b></span>
+                <span v-else-if="walletLoading"> · 余额加载中...</span>
+              </div>
             </div>
-            <el-button type="primary" round :loading="paying" @click.stop="payMock">立即支付</el-button>
+            <MmButton type="primary" round :loading="paying" :disabled="paying" @click.stop="payWallet">
+              {{ paying ? '支付中...' : '立即支付' }}
+            </MmButton>
           </div>
-          <div class="pay-method offline" @click="openOffline">
-            <div class="pm-icon">🏦</div>
+          <div class="pay-method not-open" @click="notOpenMethod('WECHAT')">
+            <div class="pm-icon">💚</div>
             <div class="pm-info">
-              <div class="pm-name">线下转账</div>
-              <div class="pm-desc">向平台收款账户转账后提交回单号，财务审核通过即支付成功</div>
+              <div class="pm-name">微信支付 <span class="pm-tag-soon">暂未开放</span></div>
+              <div class="pm-desc">第三方支付接口暂未接入，敬请期待</div>
             </div>
-            <el-button type="warning" plain round @click.stop="openOffline">提交转账凭证</el-button>
+            <el-button plain round @click.stop="notOpenMethod('WECHAT')">暂未开放</el-button>
+          </div>
+          <div class="pay-method not-open" @click="notOpenMethod('ALIPAY')">
+            <div class="pm-icon">💙</div>
+            <div class="pm-info">
+              <div class="pm-name">支付宝支付 <span class="pm-tag-soon">暂未开放</span></div>
+              <div class="pm-desc">第三方支付接口暂未接入，敬请期待</div>
+            </div>
+            <el-button plain round @click.stop="notOpenMethod('ALIPAY')">暂未开放</el-button>
           </div>
         </div>
         <div class="pay-footer">
@@ -1026,6 +1109,48 @@ onBeforeUnmount(() => {
 }
 .pay-method.offline .pm-icon {
   background: var(--mm-color-warning-soft);
+}
+.pay-method.wallet {
+  border-color: var(--mm-color-primary);
+  background: var(--mm-color-primary-softer);
+}
+.pay-method.not-open {
+  background: var(--mm-bg-subtle);
+  cursor: not-allowed;
+}
+.pay-method.not-open:hover {
+  border-color: var(--mm-border);
+  box-shadow: none;
+}
+.pay-method.not-open .pm-icon {
+  background: var(--mm-bg-card);
+}
+.pay-method.not-open .pm-name,
+.pay-method.not-open .pm-desc {
+  color: var(--mm-text-3);
+}
+.pm-badge {
+  display: inline-block;
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+  color: var(--mm-text-inverse);
+  background: var(--mm-color-primary);
+  border-radius: var(--mm-radius-sm);
+  padding: 0 var(--mm-space-2);
+  vertical-align: middle;
+}
+.pm-tag-soon {
+  display: inline-block;
+  font-size: var(--mm-font-xs);
+  font-weight: 500;
+  color: var(--mm-text-3);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-sm);
+  padding: 0 var(--mm-space-2);
+  vertical-align: middle;
+}
+.wallet-bal {
+  color: var(--mm-color-price);
 }
 .pm-info {
   flex: 1;

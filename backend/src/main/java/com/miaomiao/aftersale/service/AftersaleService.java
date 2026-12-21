@@ -22,6 +22,7 @@ import com.miaomiao.order.mapper.OrderStatusLogMapper;
 import com.miaomiao.order.mapper.OrderSubMapper;
 import com.miaomiao.order.service.OrderService;
 import com.miaomiao.shop.service.ShopAccessService;
+import com.miaomiao.wallet.service.WalletService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +59,7 @@ public class AftersaleService {
     private final InventoryService inventoryService;
     private final ShopAccessService shopAccess;
     private final FinanceService financeService;
+    private final WalletService walletService;
     private final ObjectMapper objectMapper;
 
     // ==================================================================
@@ -417,6 +419,9 @@ public class AftersaleService {
                     || fulfillmentMapper.addMainRefundedAmount(a.getOrderId(), amount) != 1) {
                 throw new BusinessException(409, "订单可退款金额不足，请刷新后重试");
             }
+            // 喵币支付的订单：退款原路退回喵币钱包并记退款流水
+            walletService.refundForOrder(a.getOrderId(), a.getUserId(), amount, rr.getRefundNo(),
+                    "售后退款入账：" + typeText(a.getType()));
         }
         // 实体商品：未发货的仅退款直接回补可售库存；退货退款在商家确认收到退货后回补
         int shippedBefore = nz(item.getShippedQuantity());

@@ -312,6 +312,10 @@ export const orderApi = {
   payMock (id) {
     return http.post(`/orders/${id}/pay/mock`)
   },
+  /** 统一支付：method = WALLET / WECHAT / ALIPAY */
+  pay (id, method) {
+    return http.post(`/orders/${id}/pay`, { method })
+  },
   payOffline (id, data) {
     return http.post(`/orders/${id}/pay/offline`, data)
   },
@@ -386,6 +390,40 @@ export const adminAftersaleApi = {
 export const paymentApi = {
   offlineInfo () {
     return http.get('/payments/offline-info')
+  }
+}
+
+// ================= 喵币钱包 =================
+export const walletApi = {
+  overview () {
+    return http.get('/wallet')
+  },
+  records (params) {
+    return http.get('/wallet/records', { params })
+  },
+  createRecharge (amount) {
+    return http.post('/wallet/recharge-orders', { amount })
+  },
+  rechargeOrders (params) {
+    return http.get('/wallet/recharge-orders', { params })
+  },
+  confirmTransfer (id, data) {
+    return http.post(`/wallet/recharge-orders/${id}/confirm-transfer`, data)
+  },
+  cancelRecharge (id) {
+    return http.post(`/wallet/recharge-orders/${id}/cancel`)
+  }
+}
+
+export const adminWalletApi = {
+  rechargeOrders (params) {
+    return http.get('/admin/wallet/recharge-orders', { params })
+  },
+  approve (id) {
+    return http.post(`/admin/wallet/recharge-orders/${id}/approve`)
+  },
+  reject (id, reason) {
+    return http.post(`/admin/wallet/recharge-orders/${id}/reject`, { reason })
   }
 }
 

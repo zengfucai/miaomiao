@@ -2,9 +2,9 @@
 import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Location, ArrowLeft, Lock } from '@element-plus/icons-vue'
-import { orderApi, addressApi } from '../../api'
+import { orderApi, addressApi, walletApi } from '../../api'
 import { useCartStore } from '../../stores/cart'
 import AddressFormDialog from '../../components/AddressFormDialog.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
@@ -23,6 +23,55 @@ const selectedAddressId = ref(null)
 const preview = ref(null)
 const buyerRemark = ref('')
 const dialogVisible = ref(false)
+
+// 支付方式：喵币支付已开放，微信/支付宝暂未开放
+const payMethod = ref('WALLET')
+const payMethods = [
+  { key: 'WALLET', name: '喵币支付', icon: '🪙', desc: '1 喵币 = 1 元，余额直接抵扣' },
+  { key: 'WECHAT', name: '微信支付', icon: '💚', desc: '暂未开放', disabled: true },
+  { key: 'ALIPAY', name: '支付宝支付', icon: '💙', desc: '暂未开放', disabled: true }
+]
+const walletBalance = ref(0)
+const walletLoading = ref(false)
+const walletLoaded = ref(false)
+const walletError = ref(false)
+
+const payable = computed(() => Number(preview.value?.payableAmount || 0))
+const walletEnough = computed(() => walletLoaded.value && walletBalance.value >= payable.value)
+const walletShort = computed(() => Math.max(0, payable.value - walletBalance.value))
+
+async function fetchWallet () {
+  walletLoading.value = true
+  walletError.value = false
+  try {
+    const ov = await walletApi.overview()
+    walletBalance.value = Number(ov?.balance || 0)
+    walletLoaded.value = true
+  } catch (e) {
+    walletError.value = true
+  } finally {
+    walletLoading.value = false
+  }
+}
+
+function selectPayMethod (m) {
+  if (m.key !== 'WALLET') {
+    ElMessage.warning('该支付方式暂未开放，请选择喵币支付')
+    return
+  }
+  payMethod.value = 'WALLET'
+}
+
+async function guideRecharge (redirect) {
+  try {
+    await ElMessageBox.confirm(
+      `喵币余额不足，还需 ¥${walletShort.value.toFixed(2)}，是否去充值？充值审核到账后即可使用喵币支付。`,
+      '余额不足',
+      { type: 'warning', confirmButtonText: '去充值', cancelButtonText: '再想想' }
+    )
+    router.push({ path: '/wallet/recharge', query: redirect ? { redirect } : {} })
+  } catch (e) {}
+}
 
 const itemIds = computed(() => {
   const raw = route.query.itemIds
@@ -99,6 +148,17 @@ async function submitOrder () {
     ElMessage.warning('没有可结算的商品')
     return
   }
+  if (payMethod.value !== 'WALLET') {
+    ElMessage.warning('该支付方式暂未开放，请选择喵币支付')
+    return
+  }
+  if (!walletLoaded.value) {
+    await fetchWallet()
+  }
+  if (walletLoaded.value && walletBalance.value < payable.value) {
+    await guideRecharge(route.fullPath)
+    return
+  }
   submitting.value = true
   try {
     const payload = {
@@ -108,14 +168,31 @@ async function submitOrder () {
     if (itemIds.value.length) payload.itemIds = itemIds.value
     const order = await orderApi.create(payload)
     cartStore.refreshCount()
-    ElMessage.success('订单提交成功，请在 30 分钟内完成支付')
-    router.replace(`/orders/${order.id}`)
+    // 喵币支付：订单创建后立即扣款
+    try {
+      await orderApi.pay(order.id, 'WALLET')
+      ElMessage.success('支付成功，喵币已扣款')
+      router.replace(`/orders/${order.id}`)
+    } catch (payErr) {
+      const msg = payErr?.message || ''
+      ElMessage.warning('订单已提交，但喵币支付未完成，可在订单详情继续支付')
+      if (/余额不足/.test(msg)) {
+        await guideRecharge(`/orders/${order.id}`)
+      } else {
+        router.replace(`/orders/${order.id}`)
+      }
+    }
+  } catch (e) {
+    // 拦截器已提示
   } finally {
     submitting.value = false
   }
 }
 
-onMounted(init)
+onMounted(() => {
+  init()
+  fetchWallet()
+})
 </script>
 
 <template>
@@ -218,6 +295,45 @@ onMounted(init)
             </div>
           </div>
         </div>
+      <!-- 支付方式 -->
+        <div class="mm-card section-card pay-method-card">
+          <div class="section-head">
+            <h2>💳 支付方式</h2>
+            <span class="mm-muted">1 喵币 = 1 元</span>
+          </div>
+          <div class="pay-options">
+            <button
+              v-for="m in payMethods"
+              :key="m.key"
+              type="button"
+              class="pay-opt"
+              :class="{ active: payMethod === m.key && !m.disabled, disabled: m.disabled }"
+              @click="selectPayMethod(m)"
+            >
+              <span class="po-icon" aria-hidden="true">{{ m.icon }}</span>
+              <span class="po-main">
+                <b>
+                  {{ m.name }}
+                  <em v-if="m.disabled" class="po-tag">暂未开放</em>
+                </b>
+                <small v-if="m.key === 'WALLET'">
+                  <template v-if="walletLoading">余额加载中...</template>
+                  <template v-else-if="walletError">余额获取失败，请点击下方重试</template>
+                  <template v-else>可用余额 ¥{{ walletBalance.toFixed(2) }}</template>
+                </small>
+                <small v-else>{{ m.desc }}</small>
+              </span>
+              <span v-if="payMethod === m.key && !m.disabled" class="po-check" aria-hidden="true">✓</span>
+            </button>
+          </div>
+          <div v-if="walletError" class="wallet-err">
+            <button type="button" class="wallet-retry" @click="fetchWallet">重试获取余额</button>
+          </div>
+          <div v-if="walletLoaded && preview" class="pay-hint" :class="{ short: !walletEnough }">
+            <template v-if="walletEnough">喵币余额充足，提交订单后将直接扣款 ¥{{ payable.toFixed(2) }}</template>
+            <template v-else>喵币余额不足，还差 ¥{{ walletShort.toFixed(2) }}，提交时将引导你去充值</template>
+          </div>
+        </div>
       </div>
 
       <!-- 结算摘要 -->
@@ -277,6 +393,128 @@ onMounted(init)
 </template>
 
 <style scoped>
+/* 支付方式 */
+.pay-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mm-space-3);
+}
+
+.pay-opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+  text-align: left;
+  padding: var(--mm-space-3);
+  min-height: var(--mm-control-h);
+  border-radius: var(--mm-radius-md);
+  border: 1px solid var(--mm-border-strong);
+  background: var(--mm-bg-card);
+  cursor: pointer;
+  transition: border-color var(--mm-transition), background var(--mm-transition);
+}
+
+.pay-opt:hover {
+  border-color: var(--mm-color-primary);
+}
+
+.pay-opt.active {
+  border-color: var(--mm-color-primary);
+  background: var(--mm-color-primary-softer);
+  box-shadow: 0 0 0 2px var(--mm-primary-glow);
+}
+
+.pay-opt.disabled {
+  background: var(--mm-bg-subtle);
+  border-color: var(--mm-border);
+  cursor: not-allowed;
+}
+
+.po-icon {
+  font-size: var(--mm-font-lg);
+  flex-shrink: 0;
+}
+
+.po-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.po-main b {
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-1);
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-1);
+  flex-wrap: wrap;
+}
+
+.po-main small {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.pay-opt.disabled .po-main b,
+.pay-opt.disabled .po-main small {
+  color: var(--mm-text-3);
+}
+
+.po-tag {
+  font-style: normal;
+  font-size: var(--mm-font-xs);
+  font-weight: 500;
+  padding: 0 var(--mm-space-1);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-card);
+  color: var(--mm-text-3);
+  border: 1px solid var(--mm-border);
+}
+
+.po-check {
+  color: var(--mm-color-primary);
+  font-weight: 700;
+  font-size: var(--mm-font-md);
+  flex-shrink: 0;
+}
+
+.wallet-err {
+  margin-top: var(--mm-space-2);
+}
+
+.wallet-retry {
+  border: none;
+  background: transparent;
+  color: var(--mm-color-primary);
+  font-size: var(--mm-font-xs);
+  cursor: pointer;
+  padding: var(--mm-space-1) 0;
+}
+
+.pay-hint {
+  margin-top: var(--mm-space-3);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-color-success);
+  background: var(--mm-color-success-soft);
+  border-radius: var(--mm-radius-sm);
+  padding: var(--mm-space-2) var(--mm-space-3);
+}
+
+.pay-hint.short {
+  color: var(--mm-color-warning);
+  background: var(--mm-color-warning-soft);
+}
+
+@media (max-width: 767px) {
+  .pay-options {
+    grid-template-columns: 1fr;
+    gap: var(--mm-space-2);
+  }
+}
+
 .state-card { min-height: 260px; }
 .checkout-top {
   display: flex;

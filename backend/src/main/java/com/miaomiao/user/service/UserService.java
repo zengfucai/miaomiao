@@ -15,6 +15,7 @@ import com.miaomiao.user.entity.SysUser;
 import com.miaomiao.user.mapper.LoginLogMapper;
 import com.miaomiao.user.mapper.RoleMapper;
 import com.miaomiao.user.mapper.UserMapper;
+import com.miaomiao.wallet.mapper.WalletMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -37,6 +38,7 @@ public class UserService {
     private final BCryptPasswordEncoder passwordEncoder;
     private final AuditService auditService;
     private final com.miaomiao.security.LoginRateLimiter loginRateLimiter;
+    private final WalletMapper walletMapper;
 
     // ------------------------------------------------------------------
     // 注册 / 登录
@@ -62,6 +64,8 @@ public class UserService {
         user.setEmail(blankToNull(req.getEmail()));
         user.setStatus("NORMAL");
         userMapper.insert(user);
+        // 新注册用户自动创建喵币钱包（余额 0）
+        walletMapper.ensureWallet(user.getId());
 
         grantRole(user.getId(), ROLE_BUYER, "MEMBER");
         if (ROLE_MERCHANT.equals(roleType)) {

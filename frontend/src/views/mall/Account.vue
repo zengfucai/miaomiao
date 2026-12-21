@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { userApi } from '../../api'
+import { userApi, walletApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -15,7 +15,25 @@ const pwdRef = ref()
 const savingProfile = ref(false)
 const savingPwd = ref(false)
 
+const walletLoading = ref(true)
+const walletError = ref(false)
+const walletBalance = ref(0)
+
+async function loadWallet () {
+  walletLoading.value = true
+  walletError.value = false
+  try {
+    const ov = await walletApi.overview()
+    walletBalance.value = Number(ov?.balance || 0)
+  } catch (e) {
+    walletError.value = true
+  } finally {
+    walletLoading.value = false
+  }
+}
+
 const quickLinks = computed(() => [
+  { label: '我的钱包', desc: '喵币余额、充值与流水', icon: '🪙', to: '/wallet' },
   { label: '我的订单', desc: '查看订单与售后', icon: '📦', to: '/orders' },
   { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
   { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
@@ -87,6 +105,7 @@ async function handleLogout () {
 }
 
 onMounted(async () => {
+  loadWallet()
   await store.fetchMe(true)
   if (store.user) {
     profile.nickname = store.user.nickname || ''
@@ -106,6 +125,18 @@ onMounted(async () => {
         <div class="username">@{{ store.user?.username }}</div>
         <div class="tags" v-if="store.roles?.length">
           <el-tag v-for="r in store.roles" :key="r" size="small" effect="plain">{{ r }}</el-tag>
+        </div>
+        <div class="wallet-box">
+          <div class="wb-main">
+            <span class="wb-label">喵币余额（1 喵币 = 1 元）</span>
+            <b v-if="!walletLoading && !walletError" class="wb-num">¥{{ walletBalance.toFixed(2) }}</b>
+            <span v-else-if="walletLoading" class="wb-muted">余额加载中...</span>
+            <button v-else type="button" class="wb-retry" @click="loadWallet">余额获取失败，点击重试</button>
+          </div>
+          <div class="wb-actions">
+            <MmButton type="primary" size="sm" @click="router.push('/wallet/recharge')">充值</MmButton>
+            <MmButton size="sm" @click="router.push('/wallet')">明细</MmButton>
+          </div>
         </div>
         <div class="reg-time">注册时间：{{ store.user?.createdAt || '-' }}</div>
         <div class="user-actions">
@@ -238,6 +269,61 @@ onMounted(async () => {
 .reg-time {
   font-size: var(--mm-font-xs);
   color: var(--mm-text-3);
+}
+
+.wallet-box {
+  width: 100%;
+  margin-top: var(--mm-space-2);
+  padding: var(--mm-space-3);
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-color-primary-softer);
+  border: 1px solid var(--mm-color-primary-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mm-space-2);
+}
+
+.wb-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mm-space-1);
+}
+
+.wb-label {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.wb-num {
+  font-size: var(--mm-font-lg);
+  color: var(--mm-color-price);
+  font-weight: 800;
+}
+
+.wb-muted {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+}
+
+.wb-retry {
+  border: none;
+  background: transparent;
+  color: var(--mm-color-primary);
+  font-size: var(--mm-font-xs);
+  cursor: pointer;
+  padding: var(--mm-space-1) 0;
+}
+
+.wb-actions {
+  display: flex;
+  gap: var(--mm-space-2);
+  width: 100%;
+}
+
+.wb-actions > :deep(.mm-btn) {
+  flex: 1;
 }
 
 .user-actions {

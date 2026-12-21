@@ -21,6 +21,7 @@ import com.miaomiao.order.mapper.*;
 import com.miaomiao.payment.entity.PaymentRecord;
 import com.miaomiao.payment.mapper.PaymentRecordMapper;
 import com.miaomiao.shipping.service.FreightService;
+import com.miaomiao.wallet.service.WalletService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -61,6 +62,7 @@ public class OrderService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final com.miaomiao.operation.service.OperationService operationService;
+    private final WalletService walletService;
 
     // ==================================================================
     // 结算预览
@@ -287,6 +289,11 @@ public class OrderService {
             inventoryService.releaseByRef("ORDER_ITEM", item.getId());
         }
         paymentMapper.cancelPendingByOrder(order.getId());
+        // 喵币支付的订单取消时，已支付喵币原路退回钱包（同一订单只退一次，不退现金）
+        if (order.getPaidAmount() != null && order.getPaidAmount().compareTo(BigDecimal.ZERO) > 0) {
+            walletService.refundForOrder(order.getId(), order.getUserId(), order.getPaidAmount(),
+                    "CANCEL-" + order.getOrderNo(), "订单取消退款入账：" + order.getOrderNo());
+        }
         orderMainMapper.markCancelled(order.getId(), from, LocalDateTime.now(), reason);
         orderSubMapper.forceStatusByOrder(order.getId(), "CANCELLED");
         log(order.getId(), null, from, "CANCELLED", operatorType, operatorId, reason);
@@ -626,7 +633,13 @@ public class OrderService {
             pm.put("id", p.getId());
             pm.put("paymentNo", p.getPaymentNo());
             pm.put("method", p.getMethod());
-            pm.put("methodText", "OFFLINE_TRANSFER".equals(p.getMethod()) ? "线下转账" : "模拟支付");
+            pm.put("methodText", switch (p.getMethod() == null ? "" : p.getMethod()) {
+                case "OFFLINE_TRANSFER" -> "线下转账";
+                case "WALLET" -> "喵币支付";
+                case "WECHAT" -> "微信支付";
+                case "ALIPAY" -> "支付宝支付";
+                default -> "模拟支付";
+            });
             pm.put("amount", p.getAmount());
             pm.put("status", p.getStatus());
             pm.put("statusText", paymentStatusText(p.getStatus()));
@@ -705,7 +718,13 @@ public class OrderService {
         m.put("refundedAmount", o.getRefundedAmount());
         m.put("paymentMethod", o.getPaymentMethod());
         m.put("paymentMethodText", o.getPaymentMethod() == null ? null
-                : ("OFFLINE_TRANSFER".equals(o.getPaymentMethod()) ? "线下转账" : "模拟支付"));
+                : switch (o.getPaymentMethod()) {
+                    case "OFFLINE_TRANSFER" -> "线下转账";
+                    case "WALLET" -> "喵币支付";
+                    case "WECHAT" -> "微信支付";
+                    case "ALIPAY" -> "支付宝支付";
+                    default -> "模拟支付";
+                });
         m.put("buyerRemark", o.getBuyerRemark());
         m.put("payTimeoutAt", o.getPayTimeoutAt());
         m.put("paidAt", o.getPaidAt());

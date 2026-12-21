@@ -52,6 +52,67 @@ public class PaymentService {
     private final FinanceService financeService;
     private final com.miaomiao.operation.service.OperationService operationService;
     private final JdbcTemplate jdbcTemplate;
+    private final List<PayService> payServices;
+
+    // ==================================================================
+    // 统一支付入口：按渠道分发到 PayService 实现（喵币正式 / 微信支付宝暂未开放）
+    // ==================================================================
+
+    @Transactional
+    public Map<String, Object> pay(Long userId, Long orderId, String method) {
+        String m = method == null ? "WALLET" : method.trim().toUpperCase();
+        PayService channel = payServices.stream()
+                .filter(s -> s.method().equalsIgnoreCase(m))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("不支持的支付方式：" + m));
+
+        OrderMain order = lockOwnedOrder(userId, orderId);
+        String status = order.getStatus();
+        if ("PAID".equals(status)) {
+            throw new BusinessException("订单已支付，请勿重复支付");
+        }
+        if ("PAYMENT_REVIEW".equals(status)) {
+            throw new BusinessException("线下转账凭证已提交，正在等待平台审核，暂不能重复支付");
+        }
+        if ("CANCELLED".equals(status)) {
+            throw new BusinessException("订单已取消，无法支付");
+        }
+        if (!"PENDING_PAYMENT".equals(status)) {
+            throw new BusinessException("当前订单状态不可支付");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (order.getPayTimeoutAt() != null && now.isAfter(order.getPayTimeoutAt())) {
+            throw new BusinessException("订单已超时未支付，请重新下单");
+        }
+        // 同一订单若已存在成功支付记录，直接拦截，避免重复扣款
+        List<PaymentRecord> exists = paymentMapper.listByOrderId(order.getId());
+        for (PaymentRecord p : exists) {
+            if ("SUCCESS".equals(p.getStatus())) {
+                throw new BusinessException("订单已支付，请勿重复支付");
+            }
+        }
+
+        String paymentNo = orderService.generatePaymentNo();
+        PayService.PayResult result = channel.pay(new PayService.PayContext(
+                userId, order.getId(), order.getOrderNo(), paymentNo, order.getPayableAmount()));
+
+        PaymentRecord pay = new PaymentRecord();
+        pay.setPaymentNo(paymentNo);
+        pay.setOrderId(order.getId());
+        pay.setOrderNo(order.getOrderNo());
+        pay.setUserId(userId);
+        pay.setMethod(channel.method());
+        pay.setAmount(order.getPayableAmount());
+        pay.setStatus("SUCCESS");
+        pay.setChannelTxnNo(result.channelTxnNo());
+        pay.setRemark(result.remark());
+        pay.setPaidAt(now);
+        paymentMapper.insert(pay);
+
+        completePayment(order, "PENDING_PAYMENT", channel.method(), now, "BUYER", userId,
+                result.remark() != null ? result.remark() : "支付成功");
+        return orderService.detailById(orderId);
+    }
 
     // ==================================================================
     // 模拟支付

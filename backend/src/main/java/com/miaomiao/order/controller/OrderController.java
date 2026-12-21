@@ -54,6 +54,14 @@ public class OrderController {
         return ApiResponse.ok(orderService.cancelMyOrder(AuthContext.currentUserId(), id, reason));
     }
 
+    /** 统一支付入口：method=WALLET 喵币支付 / WECHAT 微信支付 / ALIPAY 支付宝支付 */
+    @PostMapping("/{id}/pay")
+    public ApiResponse<Map<String, Object>> pay(@PathVariable Long id,
+                                                @RequestBody(required = false) Map<String, Object> body) {
+        String method = body == null || body.get("method") == null ? "WALLET" : body.get("method").toString();
+        return ApiResponse.ok(paymentService.pay(AuthContext.currentUserId(), id, method));
+    }
+
     /** 模拟支付：即时成功 */
     @PostMapping("/{id}/pay/mock")
     public ApiResponse<Map<String, Object>> payMock(@PathVariable Long id) {
