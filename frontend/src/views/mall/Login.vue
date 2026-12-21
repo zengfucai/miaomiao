@@ -266,6 +266,7 @@ async function submit () {
   --el-button-hover-border-color: #0c8a7c;
   --el-button-active-bg-color: #0a7669;
   --el-button-active-border-color: #0a7669;
+  box-shadow: 0 10px 22px rgba(15, 159, 143, 0.22) !important;
 }
 
 .portal-admin .submit {
@@ -275,6 +276,7 @@ async function submit () {
   --el-button-hover-border-color: #374151;
   --el-button-active-bg-color: #111827;
   --el-button-active-border-color: #111827;
+  box-shadow: 0 10px 22px rgba(31, 41, 55, 0.28) !important;
 }
 
 .keep-tip {

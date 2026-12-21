@@ -134,11 +134,9 @@ onMounted(async () => {
         <div v-else class="mm-card empty-guide">
           <div class="empty-icon">🛍️</div>
           <div class="empty-title">还没有上架的商品</div>
-          <div class="mm-muted">商家可在工作台上架商品；平台管理员可在自营店铺直接发布商品</div>
+          <div class="mm-muted">好物正在筹备上架中，先去其他分类看看吧</div>
           <div class="empty-actions">
-            <el-button type="primary" round @click="router.push(store.isLogin ? '/merchant/shops' : '/login')">
-              {{ store.isLogin ? '去商家工作台' : '登录后上架商品' }}
-            </el-button>
+            <el-button type="primary" round @click="router.push('/products')">去逛逛全部商品</el-button>
           </div>
         </div>
       </section>
@@ -256,12 +254,14 @@ onMounted(async () => {
   background: #1f2329;
   box-shadow: -1px 0 0 0 #1f2329;
   border: none;
-  padding: 0;
+  padding: 0 !important;
 }
 
 .hero-search :deep(.el-input-group__append .el-button) {
   height: 48px;
-  padding: 0 28px;
+  min-width: 76px;
+  margin: 0 !important;
+  padding: 0 24px;
   color: #fff;
   font-size: 15px;
   font-weight: 600;
