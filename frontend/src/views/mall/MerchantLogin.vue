@@ -78,24 +78,12 @@ async function submit () {
     </header>
 
     <main class="ma-main">
-      <!-- 左侧扫码区，对齐阿里企业购的分栏结构 -->
-      <section class="qr-panel" aria-label="手机扫码登录">
-        <h1>手机扫码登录</h1>
-        <div class="qr-box">
-          <div class="qr-mark" aria-hidden="true">▦</div>
-          <div class="qr-title">扫码登录暂未开放</div>
-          <div class="qr-sub">请使用右侧账号密码登录</div>
-        </div>
-        <p class="qr-help">登录后即可管理店铺、商品、订单履约与财务结算</p>
-        <div class="qr-tags">
-          <span>多店铺经营</span>
-          <span>订单履约</span>
-          <span>财务结算</span>
-        </div>
-      </section>
-
-      <!-- 右侧表单区 -->
+      <!-- 白底单栏登录区 -->
       <section class="form-panel">
+        <div class="form-heading">
+          <h1>商家账号登录</h1>
+          <p>登录喵喵购物商家工作台，管理店铺、商品与订单</p>
+        </div>
         <div class="login-tabs" role="tablist">
           <button
             type="button"
@@ -250,84 +238,36 @@ async function submit () {
 .ma-main {
   flex: 1;
   width: 100%;
-  max-width: 1100px;
   margin: 0 auto;
-  padding: 36px 24px 80px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 72px;
+  padding: 56px 24px 90px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
 }
 
-.qr-panel {
-  text-align: center;
-  padding-top: 22px;
+.form-heading {
+  margin-bottom: 30px;
 }
 
-.qr-panel h1 {
+.form-heading h1 {
   margin: 0;
-  font-size: 26px;
-  font-weight: 500;
+  font-size: 28px;
+  font-weight: 600;
   color: #222;
+  letter-spacing: 0.02em;
 }
 
-.qr-box {
-  width: 230px;
-  height: 230px;
-  margin: 52px auto 18px;
-  padding: 20px;
-  border: 1px solid #ececec;
-  border-radius: 8px;
-  background: #fafafa;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.qr-mark {
-  font-size: 46px;
-  line-height: 1;
-  color: #d0d0d0;
-}
-
-.qr-title {
-  font-size: 16px;
-  color: #333;
-}
-
-.qr-sub {
-  font-size: 13px;
+.form-heading p {
+  margin: 10px 0 0;
   color: #999;
-}
-
-.qr-help {
-  margin: 22px 0 14px;
   font-size: 13px;
-  color: #999;
-}
-
-.qr-tags {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.qr-tags span {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #f6f6f6;
-  color: #888;
-  font-size: 12px;
+  line-height: 1.6;
 }
 
 .form-panel {
   width: 100%;
   max-width: 380px;
   margin: 0 auto;
-  padding-top: 10px;
 }
 
 .login-tabs {
@@ -490,18 +430,11 @@ async function submit () {
 
 @media (max-width: 900px) {
   .ma-main {
-    display: block;
-    max-width: 480px;
-    padding: 16px 20px 48px;
-  }
-
-  .qr-panel {
-    display: none;
+    padding: 20px 20px 48px;
   }
 
   .form-panel {
-    max-width: none;
-    padding-top: 28px;
+    max-width: 420px;
   }
 }
 
@@ -521,11 +454,15 @@ async function submit () {
   }
 
   .ma-main {
-    padding: 12px 20px 40px;
+    padding: 18px 20px 40px;
   }
 
-  .form-panel {
-    padding-top: 20px;
+  .form-heading {
+    margin-bottom: 24px;
+  }
+
+  .form-heading h1 {
+    font-size: 24px;
   }
 
   .login-tabs {
