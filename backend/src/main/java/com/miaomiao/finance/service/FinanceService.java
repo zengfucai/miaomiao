@@ -1,0 +1,965 @@
+package com.miaomiao.finance.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.miaomiao.common.BusinessException;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.finance.entity.*;
+import com.miaomiao.finance.mapper.FinanceMapper;
+import com.miaomiao.order.entity.OrderItem;
+import com.miaomiao.order.entity.OrderMain;
+import com.miaomiao.shop.entity.Shop;
+import com.miaomiao.shop.mapper.ShopMapper;
+import com.miaomiao.shop.service.ShopAccessService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.security.SecureRandom;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/**
+ * 阶段 6 财务：佣金规则与快照、商家结算、提现、资金流水、平台对账。
+ */
+@Service
+@RequiredArgsConstructor
+public class FinanceService {
+
+    private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final BigDecimal DEFAULT_RATE = new BigDecimal("0.0500");
+    private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+    private final FinanceMapper mapper;
+    private final JdbcTemplate jdbcTemplate;
+    private final ShopMapper shopMapper;
+    private final ShopAccessService shopAccess;
+    private final ObjectMapper objectMapper;
+
+    // ==================================================================
+    // 一、佣金规则
+    // ==================================================================
+
+    public List<Map<String, Object>> listRules() {
+        return jdbcTemplate.queryForList("""
+                SELECT r.id, r.name, r.scope_type AS scopeType, r.scope_id AS scopeId,
+                       CASE r.scope_type
+                           WHEN 'GLOBAL' THEN '全平台'
+                           WHEN 'CATEGORY' THEN COALESCE(c.name, CONCAT('类目#', r.scope_id))
+                           WHEN 'SHOP' THEN COALESCE(s.shop_name, CONCAT('店铺#', r.scope_id))
+                           ELSE r.scope_type END AS scopeName,
+                       r.rate, r.priority, r.enabled, r.remark,
+                       r.created_at AS createdAt, r.updated_at AS updatedAt
+                FROM commission_rule r
+                LEFT JOIN product_category c ON r.scope_type = 'CATEGORY' AND c.id = r.scope_id
+                LEFT JOIN shop s ON r.scope_type = 'SHOP' AND s.id = r.scope_id
+                ORDER BY r.priority DESC, r.id DESC
+                """);
+    }
+
+    @Transactional
+    public Map<String, Object> createRule(Long adminId, Map<String, Object> body) {
+        CommissionRule rule = parseRule(body, null);
+        rule.setCreatedBy(adminId);
+        mapper.insertRule(rule);
+        return findRuleView(rule.getId());
+    }
+
+    @Transactional
+    public Map<String, Object> updateRule(Long adminId, Long id, Map<String, Object> body) {
+        CommissionRule existing = mapper.findRuleById(id);
+        if (existing == null) throw new BusinessException(404, "佣金规则不存在");
+        CommissionRule rule = parseRule(body, existing);
+        rule.setId(id);
+        mapper.updateRule(rule);
+        return findRuleView(id);
+    }
+
+    private Map<String, Object> findRuleView(Long id) {
+        for (Map<String, Object> m : listRules()) {
+            if (id.equals(((Number) m.get("id")).longValue())) return m;
+        }
+        throw new BusinessException(404, "佣金规则不存在");
+    }
+
+    private CommissionRule parseRule(Map<String, Object> body, CommissionRule existing) {
+        if (body == null) throw new BusinessException("参数不能为空");
+        String name = trim(body.get("name"));
+        if (name == null || name.length() > 100) throw new BusinessException("请填写不超过 100 个字符的规则名称");
+        String scopeType = trim(body.get("scopeType"));
+        scopeType = scopeType == null ? "GLOBAL" : scopeType.toUpperCase();
+        if (!Set.of("GLOBAL", "CATEGORY", "SHOP").contains(scopeType)) {
+            throw new BusinessException("规则范围只能为 GLOBAL / CATEGORY / SHOP");
+        }
+        Long scopeId = null;
+        if (!"GLOBAL".equals(scopeType)) {
+            scopeId = parseLong(body.get("scopeId"));
+            if (scopeId == null) throw new BusinessException("按类目/按店铺的规则必须指定 scopeId");
+            String table = "CATEGORY".equals(scopeType) ? "product_category" : "shop";
+            Integer cnt = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE id = ?", Integer.class, scopeId);
+            if (cnt == null || cnt == 0) throw new BusinessException("指定的类目或店铺不存在");
+        }
+        BigDecimal rate;
+        try {
+            rate = new BigDecimal(String.valueOf(body.get("rate")).trim());
+        } catch (Exception e) {
+            throw new BusinessException("佣金比例格式不正确，请使用小数（如 0.05 表示 5%）");
+        }
+        if (rate.compareTo(BigDecimal.ZERO) < 0 || rate.compareTo(BigDecimal.ONE) > 0) {
+            throw new BusinessException("佣金比例必须在 0 ~ 1 之间（0.05 表示 5%）");
+        }
+        rate = rate.setScale(4, RoundingMode.HALF_UP);
+        Integer priority = parseInt(body.get("priority"));
+        if (priority == null) priority = existing != null && existing.getPriority() != null ? existing.getPriority() : 0;
+        boolean enabled = body.get("enabled") == null
+                ? (existing == null || !Boolean.FALSE.equals(existing.getEnabled()))
+                : Boolean.parseBoolean(String.valueOf(body.get("enabled")));
+        String remark = trim(body.get("remark"));
+        if (remark != null && remark.length() > 255) throw new BusinessException("备注不能超过 255 个字符");
+
+        CommissionRule rule = new CommissionRule();
+        rule.setName(name);
+        rule.setScopeType(scopeType);
+        rule.setScopeId(scopeId);
+        rule.setRate(rate);
+        rule.setPriority(priority);
+        rule.setEnabled(enabled);
+        rule.setRemark(remark);
+        return rule;
+    }
+
+    /** 规则匹配：店铺规则 > 类目规则 > 全平台规则；同范围内按 priority 降序、id 降序 */
+    private CommissionRule matchRule(Long shopId, Long categoryId) {
+        List<CommissionRule> rules = mapper.listEnabledRules();
+        for (CommissionRule r : rules) {
+            if ("SHOP".equals(r.getScopeType()) && Objects.equals(r.getScopeId(), shopId)) return r;
+        }
+        for (CommissionRule r : rules) {
+            if ("CATEGORY".equals(r.getScopeType()) && Objects.equals(r.getScopeId(), categoryId)) return r;
+        }
+        for (CommissionRule r : rules) {
+            if ("GLOBAL".equals(r.getScopeType())) return r;
+        }
+        return null;
+    }
+
+    // ==================================================================
+    // 二、佣金快照（支付成功时生成）
+    // ==================================================================
+
+    @Transactional
+    public void onOrderPaid(OrderMain order, List<OrderItem> items) {
+        Set<Long> subIds = new LinkedHashSet<>();
+        for (OrderItem item : items) {
+            subIds.add(item.getSubOrderId());
+            if (mapper.findCommissionByItem(item.getId()) != null) continue;
+            Long categoryId = findCategoryId(item.getSpuId());
+            CommissionRule rule = matchRule(item.getShopId(), categoryId);
+            BigDecimal rate = rule != null && rule.getRate() != null ? rule.getRate() : DEFAULT_RATE;
+            BigDecimal base = nz(item.getTotalAmount());
+            BigDecimal commission = base.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+
+            OrderCommission oc = new OrderCommission();
+            oc.setOrderId(order.getId());
+            oc.setSubOrderId(item.getSubOrderId());
+            oc.setShopId(item.getShopId());
+            oc.setOrderItemId(item.getId());
+            oc.setSpuId(item.getSpuId());
+            oc.setCategoryId(categoryId);
+            oc.setRuleId(rule == null ? null : rule.getId());
+            oc.setRuleName(rule == null ? "默认佣金比例" : rule.getName());
+            oc.setRate(rate);
+            oc.setBaseAmount(base);
+            oc.setCommissionAmount(commission);
+            oc.setRefundedBaseAmount(ZERO);
+            oc.setRefundedCommissionAmount(ZERO);
+            oc.setStatus("PENDING");
+            mapper.insertCommission(oc);
+        }
+        // 纯虚拟商品支付后即完成交付，直接生成待结算单
+        for (Long subId : subIds) {
+            if (allVirtual(subId)) {
+                createOrRefreshSettlement(subId, "虚拟商品支付交付后自动生成待结算单");
+            }
+        }
+    }
+
+    private Long findCategoryId(Long spuId) {
+        try {
+            List<Long> rows = jdbcTemplate.queryForList("SELECT category_id FROM product_spu WHERE id = ?", Long.class, spuId);
+            return rows.isEmpty() ? null : rows.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean allVirtual(Long subId) {
+        Integer nonVirtual = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_item WHERE sub_order_id = ? AND product_type <> 'VIRTUAL'", Integer.class, subId);
+        return nonVirtual == null || nonVirtual == 0;
+    }
+
+    // ==================================================================
+    // 三、商家结算
+    // ==================================================================
+
+    @Transactional
+    public void onSubOrderCompleted(Long subId, String operatorType, Long operatorId) {
+        createOrRefreshSettlement(subId, "订单完成自动生成结算单");
+    }
+
+    private MerchantSettlement createOrRefreshSettlement(Long subId, String remark) {
+        List<Map<String, Object>> subs = jdbcTemplate.queryForList("""
+                SELECT os.id, os.order_id AS orderId, os.order_no AS orderNo, os.sub_order_no AS subOrderNo,
+                       os.shop_id AS shopId, os.shop_name AS shopName, os.status,
+                       os.goods_amount AS goodsAmount, os.freight_amount AS freightAmount,
+                       os.refunded_amount AS refundedAmount
+                FROM order_sub os WHERE os.id = ? FOR UPDATE
+                """, subId);
+        if (subs.isEmpty()) return null;
+        Map<String, Object> sub = subs.get(0);
+        String status = String.valueOf(sub.get("status"));
+        MerchantSettlement existing = mapper.findSettlementBySub(subId);
+        boolean virtual = allVirtual(subId);
+        boolean canSettle = "COMPLETED".equals(status)
+                || (virtual && Set.of("PAID", "SHIPPED", "COMPLETED").contains(status));
+        if (!canSettle) {
+            if (existing != null && "PENDING".equals(existing.getStatus())
+                    && Set.of("REFUNDED", "CANCELLED").contains(status)) {
+                mapper.updateSettlementAmounts(existing.getId(), nz(existing.getGoodsAmount()), nz(existing.getFreightAmount()),
+                        nz(existing.getRefundedAmount()), nz(existing.getCommissionAmount()), ZERO,
+                        "CANCELLED", "订单已取消或全部退款，结算单关闭");
+            }
+            return existing;
+        }
+        BigDecimal goods = nz(toBigDecimal(sub.get("goodsAmount")));
+        BigDecimal freight = nz(toBigDecimal(sub.get("freightAmount")));
+        BigDecimal refunded = nz(toBigDecimal(sub.get("refundedAmount")));
+        BigDecimal commission = netCommissionBySub(subId);
+        BigDecimal settleAmount = goods.subtract(refunded).add(freight).subtract(commission)
+                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        if (existing == null) {
+            MerchantSettlement s = new MerchantSettlement();
+            s.setSettlementNo(generateNo("ST"));
+            s.setOrderId(toLong(sub.get("orderId")));
+            s.setOrderNo(String.valueOf(sub.get("orderNo")));
+            s.setSubOrderId(subId);
+            s.setSubOrderNo(String.valueOf(sub.get("subOrderNo")));
+            s.setShopId(toLong(sub.get("shopId")));
+            s.setShopName(String.valueOf(sub.get("shopName")));
+            s.setGoodsAmount(goods);
+            s.setFreightAmount(freight);
+            s.setRefundedAmount(refunded);
+            s.setCommissionAmount(commission);
+            s.setSettleAmount(settleAmount);
+            s.setStatus("PENDING");
+            s.setRemark(remark);
+            mapper.insertSettlement(s);
+            return mapper.findSettlementBySub(subId);
+        }
+        if ("PENDING".equals(existing.getStatus())) {
+            mapper.updateSettlementAmounts(existing.getId(), goods, freight, refunded, commission, settleAmount,
+                    "PENDING", remark == null ? existing.getRemark() : remark);
+        }
+        return mapper.findSettlementBySub(subId);
+    }
+
+    private BigDecimal netCommissionBySub(Long subId) {
+        BigDecimal v = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(commission_amount - refunded_commission_amount), 0)
+                FROM order_commission WHERE sub_order_id = ?
+                """, BigDecimal.class, subId);
+        return nz(v);
+    }
+
+    @Transactional
+    public Map<String, Object> settle(Long adminId, Long settlementId) {
+        MerchantSettlement s = mapper.lockSettlement(settlementId);
+        if (s == null) throw new BusinessException(404, "结算单不存在");
+        if (!"PENDING".equals(s.getStatus())) {
+            throw new BusinessException("该结算单当前状态为「" + settlementStatusText(s.getStatus()) + "」，不可重复结算");
+        }
+        if (mapper.markSettlementSettled(settlementId, adminId, LocalDateTime.now()) != 1) {
+            throw new BusinessException(409, "结算单状态已变更，请刷新重试");
+        }
+        BigDecimal amount = nz(s.getSettleAmount());
+        Shop shop = shopMapper.findById(s.getShopId());
+        String shopName = shop == null ? s.getShopName() : shop.getShopName();
+        mapper.ensureAccount(s.getShopId(), shopName);
+        MerchantAccount account = mapper.lockAccount(s.getShopId());
+        BigDecimal available = nz(account.getAvailableBalance()).add(amount);
+        BigDecimal frozen = nz(account.getFrozenBalance());
+        BigDecimal totalIncome = nz(account.getTotalIncome()).add(amount);
+        BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn());
+        mapper.updateAccount(account.getId(), available, frozen, totalIncome, totalWithdrawn);
+        insertLedger(s.getShopId(), "SETTLEMENT_INCOME", amount, amount, ZERO, available, frozen,
+                "SETTLEMENT", s.getId(), s.getSettlementNo(), "PLATFORM", adminId,
+                "订单结算入账：" + s.getSubOrderNo());
+        mapper.markCommissionStatusBySub(s.getSubOrderId(), "SETTLED");
+        return findSettlementView(settlementId);
+    }
+
+    private Map<String, Object> findSettlementView(Long id) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT id, settlement_no AS settlementNo, order_id AS orderId, order_no AS orderNo,
+                       sub_order_id AS subOrderId, sub_order_no AS subOrderNo, shop_id AS shopId, shop_name AS shopName,
+                       goods_amount AS goodsAmount, freight_amount AS freightAmount, refunded_amount AS refundedAmount,
+                       commission_amount AS commissionAmount, settle_amount AS settleAmount, status,
+                       settled_at AS settledAt, settled_by AS settledBy, remark, created_at AS createdAt, updated_at AS updatedAt
+                FROM merchant_settlement WHERE id = ?
+                """, id);
+        if (rows.isEmpty()) throw new BusinessException(404, "结算单不存在");
+        return rows.get(0);
+    }
+
+    // ==================================================================
+    // 四、退款联动
+    // ==================================================================
+
+    @Transactional
+    public void onOrderItemRefunded(Long subId, Long orderItemId, String operatorType, Long operatorId,
+                                    Long afterSaleId, Long refundId) {
+        OrderCommission oc = mapper.findCommissionByItem(orderItemId);
+        if (oc == null) return;
+        List<Map<String, Object>> items = jdbcTemplate.queryForList(
+                "SELECT total_amount AS totalAmount, refunded_amount AS refundedAmount FROM order_item WHERE id = ?", orderItemId);
+        if (items.isEmpty()) return;
+        BigDecimal total = nz(toBigDecimal(items.get(0).get("totalAmount")));
+        BigDecimal refundedBase = nz(toBigDecimal(items.get(0).get("refundedAmount")));
+        if (refundedBase.compareTo(total) > 0) refundedBase = total;
+        BigDecimal rate = oc.getRate() == null ? BigDecimal.ZERO : oc.getRate();
+        BigDecimal retained = total.subtract(refundedBase).max(BigDecimal.ZERO);
+        BigDecimal newCommission = retained.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal original = nz(oc.getCommissionAmount());
+        BigDecimal refundedCommission = original.subtract(newCommission).max(BigDecimal.ZERO);
+        boolean fullyRefunded = refundedBase.compareTo(total) >= 0;
+        MerchantSettlement settlement = mapper.findSettlementBySub(subId);
+        String newStatus = fullyRefunded ? "WAIVED"
+                : (settlement != null && "SETTLED".equals(settlement.getStatus()) ? "SETTLED" : "PENDING");
+        mapper.updateCommissionRefund(oc.getId(), refundedBase, refundedCommission, newStatus);
+
+        if (settlement == null || "CANCELLED".equals(settlement.getStatus())) return;
+        MerchantSettlement locked = mapper.lockSettlement(settlement.getId());
+        List<Map<String, Object>> subs = jdbcTemplate.queryForList("""
+                SELECT status, goods_amount AS goodsAmount, freight_amount AS freightAmount, refunded_amount AS refundedAmount
+                FROM order_sub WHERE id = ?
+                """, subId);
+        if (subs.isEmpty()) return;
+        Map<String, Object> sub = subs.get(0);
+        String subStatus = String.valueOf(sub.get("status"));
+        BigDecimal goods = nz(toBigDecimal(sub.get("goodsAmount")));
+        BigDecimal freight = nz(toBigDecimal(sub.get("freightAmount")));
+        BigDecimal refunded = nz(toBigDecimal(sub.get("refundedAmount")));
+        BigDecimal commissionNet = netCommissionBySub(subId);
+        boolean cancel = "REFUNDED".equals(subStatus);
+        BigDecimal newSettle = cancel ? ZERO : goods.subtract(refunded).add(freight).subtract(commissionNet)
+                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal oldSettle = nz(locked.getSettleAmount());
+
+        if ("PENDING".equals(locked.getStatus())) {
+            mapper.updateSettlementAmounts(locked.getId(), goods, freight, refunded, commissionNet, newSettle,
+                    cancel ? "CANCELLED" : "PENDING",
+                    cancel ? "子订单全部退款，结算单关闭" : locked.getRemark());
+        } else if ("SETTLED".equals(locked.getStatus())) {
+            BigDecimal delta = newSettle.subtract(oldSettle);
+            if (delta.compareTo(BigDecimal.ZERO) != 0) {
+                mapper.updateSettlementAmounts(locked.getId(), goods, freight, refunded, commissionNet, newSettle,
+                        "SETTLED", (locked.getRemark() == null ? "" : locked.getRemark() + "；") + "售后退款调整结算金额");
+                adjustAccountForRefund(locked.getShopId(), delta, locked.getId(), locked.getSettlementNo(),
+                        operatorType, operatorId, afterSaleId, refundId);
+            }
+        }
+    }
+
+    private void adjustAccountForRefund(Long shopId, BigDecimal delta, Long settlementId, String settlementNo,
+                                        String operatorType, Long operatorId, Long afterSaleId, Long refundId) {
+        Shop shop = shopMapper.findById(shopId);
+        mapper.ensureAccount(shopId, shop == null ? "" : shop.getShopName());
+        MerchantAccount account = mapper.lockAccount(shopId);
+        BigDecimal available = nz(account.getAvailableBalance()).add(delta);
+        BigDecimal frozen = nz(account.getFrozenBalance());
+        BigDecimal totalIncome = nz(account.getTotalIncome()).add(delta);
+        BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn());
+        mapper.updateAccount(account.getId(), available, frozen, totalIncome, totalWithdrawn);
+        insertLedger(shopId, "REFUND_ADJUSTMENT", delta.abs(), delta, ZERO, available, frozen,
+                "AFTERSALE", refundId == null ? afterSaleId : refundId, settlementNo,
+                operatorType == null ? "SYSTEM" : operatorType, operatorId,
+                "售后退款扣减已结算金额（结算单 #" + settlementId + "）");
+    }
+
+    // ==================================================================
+    // 五、提现
+    // ==================================================================
+
+    @Transactional
+    public Map<String, Object> applyWithdrawal(Long userId, Long shopId, Map<String, Object> body) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:operate");
+        Shop shop = shopAccess.requireShop(shopId);
+        if (body == null) throw new BusinessException("参数不能为空");
+        BigDecimal amount;
+        try {
+            amount = new BigDecimal(String.valueOf(body.get("amount")).trim()).setScale(2, RoundingMode.HALF_UP);
+        } catch (Exception e) {
+            throw new BusinessException("提现金额格式不正确");
+        }
+        if (amount.compareTo(new BigDecimal("0.01")) < 0) throw new BusinessException("提现金额必须大于 0");
+        if (amount.compareTo(new BigDecimal("1000000")) > 0) throw new BusinessException("单次提现金额不能超过 1,000,000 元");
+        String accountName = trim(body.get("accountName"));
+        String bankName = trim(body.get("bankName"));
+        String accountNo = trim(body.get("accountNo"));
+        String remark = trim(body.get("remark"));
+        if (accountName == null || accountName.length() < 2 || accountName.length() > 60) {
+            throw new BusinessException("请填写 2~60 个字符的收款户名");
+        }
+        if (bankName == null || bankName.length() < 2 || bankName.length() > 100) {
+            throw new BusinessException("请填写 2~100 个字符的开户行");
+        }
+        if (accountNo == null || accountNo.length() < 4 || accountNo.length() > 60) {
+            throw new BusinessException("请填写 4~60 个字符的收款账号");
+        }
+        if (remark != null && remark.length() > 200) throw new BusinessException("备注不能超过 200 个字符");
+
+        mapper.ensureAccount(shopId, shop.getShopName());
+        MerchantAccount account = mapper.lockAccount(shopId);
+        BigDecimal available = nz(account.getAvailableBalance());
+        if (available.compareTo(amount) < 0) {
+            throw new BusinessException("可用余额不足，当前可提现 ¥" + available.toPlainString());
+        }
+        BigDecimal frozen = nz(account.getFrozenBalance()).add(amount);
+        BigDecimal newAvailable = available.subtract(amount);
+        mapper.updateAccount(account.getId(), newAvailable, frozen, nz(account.getTotalIncome()), nz(account.getTotalWithdrawn()));
+
+        WithdrawalRequest w = new WithdrawalRequest();
+        w.setWithdrawalNo(generateNo("WD"));
+        w.setShopId(shopId);
+        w.setShopName(shop.getShopName());
+        w.setAmount(amount);
+        w.setAccountName(accountName);
+        w.setBankName(bankName);
+        w.setAccountNo(accountNo);
+        w.setStatus("PENDING");
+        w.setAppliedBy(userId);
+        w.setRemark(remark);
+        mapper.insertWithdrawal(w);
+        insertLedger(shopId, "WITHDRAW_FREEZE", amount, amount.negate(), amount, newAvailable, frozen,
+                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "MERCHANT", userId, "提现申请冻结金额");
+        return findWithdrawalView(w.getId());
+    }
+
+    @Transactional
+    public Map<String, Object> approveWithdrawal(Long adminId, Long id) {
+        WithdrawalRequest w = mapper.lockWithdrawal(id);
+        if (w == null) throw new BusinessException(404, "提现申请不存在");
+        if (!"PENDING".equals(w.getStatus())) {
+            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复审核");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (mapper.markWithdrawalPaid(id, adminId, now) != 1) {
+            throw new BusinessException(409, "提现申请状态已变更，请刷新重试");
+        }
+        MerchantAccount account = mapper.lockAccount(w.getShopId());
+        if (account == null) throw new BusinessException(409, "商家账户不存在，无法完成打款");
+        BigDecimal amount = nz(w.getAmount());
+        BigDecimal available = nz(account.getAvailableBalance());
+        BigDecimal frozen = nz(account.getFrozenBalance()).subtract(amount).max(BigDecimal.ZERO);
+        BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn()).add(amount);
+        mapper.updateAccount(account.getId(), available, frozen, nz(account.getTotalIncome()), totalWithdrawn);
+        insertLedger(w.getShopId(), "WITHDRAW_PAID", amount, ZERO, amount.negate(), available, frozen,
+                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId, "平台审核通过并完成打款");
+        return findWithdrawalView(id);
+    }
+
+    @Transactional
+    public Map<String, Object> rejectWithdrawal(Long adminId, Long id, String reason) {
+        String r = reason == null ? "" : reason.trim();
+        if (r.length() < 2 || r.length() > 200) throw new BusinessException("请填写 2~200 个字符的驳回原因");
+        WithdrawalRequest w = mapper.lockWithdrawal(id);
+        if (w == null) throw new BusinessException(404, "提现申请不存在");
+        if (!"PENDING".equals(w.getStatus())) {
+            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复审核");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (mapper.markWithdrawalRejected(id, adminId, r, now) != 1) {
+            throw new BusinessException(409, "提现申请状态已变更，请刷新重试");
+        }
+        MerchantAccount account = mapper.lockAccount(w.getShopId());
+        if (account == null) throw new BusinessException(409, "商家账户不存在，无法退回冻结金额");
+        BigDecimal amount = nz(w.getAmount());
+        BigDecimal available = nz(account.getAvailableBalance()).add(amount);
+        BigDecimal frozen = nz(account.getFrozenBalance()).subtract(amount).max(BigDecimal.ZERO);
+        mapper.updateAccount(account.getId(), available, frozen, nz(account.getTotalIncome()), nz(account.getTotalWithdrawn()));
+        insertLedger(w.getShopId(), "WITHDRAW_REJECT", amount, amount, amount.negate(), available, frozen,
+                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId, "提现驳回并解冻：" + r);
+        return findWithdrawalView(id);
+    }
+
+    private Map<String, Object> findWithdrawalView(Long id) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT id, withdrawal_no AS withdrawalNo, shop_id AS shopId, shop_name AS shopName, amount,
+                       account_name AS accountName, bank_name AS bankName, account_no AS accountNo,
+                       status, reject_reason AS rejectReason, applied_by AS appliedBy,
+                       reviewed_by AS reviewedBy, reviewed_at AS reviewedAt, remark,
+                       created_at AS createdAt, updated_at AS updatedAt
+                FROM withdrawal_request WHERE id = ?
+                """, id);
+        if (rows.isEmpty()) throw new BusinessException(404, "提现申请不存在");
+        return rows.get(0);
+    }
+
+    // ==================================================================
+    // 六、账户与流水查询
+    // ==================================================================
+
+    public Map<String, Object> accountSummary(Long userId, Long shopId) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:view");
+        return buildAccountSummary(shopId);
+    }
+
+    public Map<String, Object> adminAccountSummary(Long shopId) {
+        return buildAccountSummary(shopId);
+    }
+
+    private Map<String, Object> buildAccountSummary(Long shopId) {
+        Shop shop = shopMapper.findById(shopId);
+        if (shop == null) throw new BusinessException(404, "店铺不存在");
+        MerchantAccount a = mapper.findAccount(shopId);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("shopId", shopId);
+        m.put("shopName", shop.getShopName());
+        m.put("availableBalance", a == null ? ZERO : nz(a.getAvailableBalance()));
+        m.put("frozenBalance", a == null ? ZERO : nz(a.getFrozenBalance()));
+        m.put("totalIncome", a == null ? ZERO : nz(a.getTotalIncome()));
+        m.put("totalWithdrawn", a == null ? ZERO : nz(a.getTotalWithdrawn()));
+        BigDecimal totalBalance = nz(a == null ? ZERO : a.getAvailableBalance()).add(nz(a == null ? ZERO : a.getFrozenBalance()));
+        m.put("totalBalance", totalBalance);
+        BigDecimal pending = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(settle_amount), 0) FROM merchant_settlement WHERE shop_id = ? AND status = 'PENDING'",
+                BigDecimal.class, shopId);
+        m.put("pendingSettlementAmount", nz(pending));
+        return m;
+    }
+
+    public PageResult<Map<String, Object>> listCommissions(String status, String keyword, int page, int size) {
+        return listCommissions(status, keyword, null, page, size);
+    }
+
+    public PageResult<Map<String, Object>> listCommissions(String status, String keyword, Long shopId, int page, int size) {
+        int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 100);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        List<Object> args = new ArrayList<>();
+        String st = normalizeFilter(status);
+        if (st != null) { where.append(" AND oc.status = ? "); args.add(st); }
+        if (shopId != null) { where.append(" AND oc.shop_id = ? "); args.add(shopId); }
+        String kw = trim(keyword);
+        if (kw != null) {
+            where.append(" AND (om.order_no LIKE ? OR os.sub_order_no LIKE ? OR oi.spu_name LIKE ? OR s.shop_name LIKE ?) ");
+            String like = "%" + kw + "%";
+            args.addAll(List.of(like, like, like, like));
+        }
+        String from = """
+                FROM order_commission oc
+                JOIN order_main om ON om.id = oc.order_id
+                JOIN order_sub os ON os.id = oc.sub_order_id
+                JOIN order_item oi ON oi.id = oc.order_item_id
+                LEFT JOIN shop s ON s.id = oc.shop_id
+                """ + where;
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) " + from, Long.class, args.toArray());
+        List<Object> listArgs = new ArrayList<>(args);
+        listArgs.add((p - 1) * s);
+        listArgs.add(s);
+        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
+                SELECT oc.id, oc.order_id AS orderId, oc.sub_order_id AS subOrderId, oc.shop_id AS shopId,
+                       s.shop_name AS shopName, om.order_no AS orderNo, os.sub_order_no AS subOrderNo,
+                       oc.order_item_id AS orderItemId, oi.spu_name AS spuName, oc.rule_name AS ruleName,
+                       oc.rate, oc.base_amount AS baseAmount, oc.commission_amount AS commissionAmount,
+                       oc.refunded_base_amount AS refundedBaseAmount,
+                       oc.refunded_commission_amount AS refundedCommissionAmount,
+                       (oc.commission_amount - oc.refunded_commission_amount) AS netCommission,
+                       oc.status, oc.created_at AS createdAt
+                """ + from + " ORDER BY oc.id DESC LIMIT ?, ? ", listArgs.toArray());
+        return new PageResult<>(list, total == null ? 0 : total, p, s);
+    }
+
+    public PageResult<Map<String, Object>> listSettlements(String status, Long shopId, String keyword, int page, int size) {
+        int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 100);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        List<Object> args = new ArrayList<>();
+        String st = normalizeFilter(status);
+        if (st != null) { where.append(" AND ms.status = ? "); args.add(st); }
+        if (shopId != null) { where.append(" AND ms.shop_id = ? "); args.add(shopId); }
+        String kw = trim(keyword);
+        if (kw != null) {
+            where.append(" AND (ms.order_no LIKE ? OR ms.sub_order_no LIKE ? OR ms.shop_name LIKE ?) ");
+            String like = "%" + kw + "%";
+            args.addAll(List.of(like, like, like));
+        }
+        String from = " FROM merchant_settlement ms " + where;
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) " + from, Long.class, args.toArray());
+        List<Object> listArgs = new ArrayList<>(args);
+        listArgs.add((p - 1) * s);
+        listArgs.add(s);
+        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
+                SELECT ms.id, ms.settlement_no AS settlementNo, ms.order_id AS orderId, ms.order_no AS orderNo,
+                       ms.sub_order_id AS subOrderId, ms.sub_order_no AS subOrderNo, ms.shop_id AS shopId,
+                       ms.shop_name AS shopName, ms.goods_amount AS goodsAmount, ms.freight_amount AS freightAmount,
+                       ms.refunded_amount AS refundedAmount, ms.commission_amount AS commissionAmount,
+                       ms.settle_amount AS settleAmount, ms.status, ms.settled_at AS settledAt,
+                       ms.settled_by AS settledBy, ms.remark, ms.created_at AS createdAt, ms.updated_at AS updatedAt
+                """ + from + " ORDER BY ms.id DESC LIMIT ?, ? ", listArgs.toArray());
+        return new PageResult<>(list, total == null ? 0 : total, p, s);
+    }
+
+    public PageResult<Map<String, Object>> listWithdrawals(String status, Long shopId, int page, int size) {
+        int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 100);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        List<Object> args = new ArrayList<>();
+        String st = normalizeFilter(status);
+        if (st != null) { where.append(" AND w.status = ? "); args.add(st); }
+        if (shopId != null) { where.append(" AND w.shop_id = ? "); args.add(shopId); }
+        String from = " FROM withdrawal_request w " + where;
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) " + from, Long.class, args.toArray());
+        List<Object> listArgs = new ArrayList<>(args);
+        listArgs.add((p - 1) * s);
+        listArgs.add(s);
+        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
+                SELECT w.id, w.withdrawal_no AS withdrawalNo, w.shop_id AS shopId, w.shop_name AS shopName,
+                       w.amount, w.account_name AS accountName, w.bank_name AS bankName, w.account_no AS accountNo,
+                       w.status, w.reject_reason AS rejectReason, w.applied_by AS appliedBy,
+                       w.reviewed_by AS reviewedBy, w.reviewed_at AS reviewedAt, w.remark,
+                       w.created_at AS createdAt, w.updated_at AS updatedAt
+                """ + from + " ORDER BY w.id DESC LIMIT ?, ? ", listArgs.toArray());
+        return new PageResult<>(list, total == null ? 0 : total, p, s);
+    }
+
+    public PageResult<Map<String, Object>> listLedger(Long shopId, String type, int page, int size) {
+        int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 100);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        List<Object> args = new ArrayList<>();
+        if (shopId != null) { where.append(" AND fl.shop_id = ? "); args.add(shopId); }
+        String tp = normalizeFilter(type);
+        if (tp != null) { where.append(" AND fl.type = ? "); args.add(tp); }
+        String from = " FROM fund_ledger fl " + where;
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) " + from, Long.class, args.toArray());
+        List<Object> listArgs = new ArrayList<>(args);
+        listArgs.add((p - 1) * s);
+        listArgs.add(s);
+        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
+                SELECT fl.id, fl.ledger_no AS ledgerNo, fl.shop_id AS shopId, s.shop_name AS shopName,
+                       fl.type, fl.amount, fl.available_change AS availableChange, fl.frozen_change AS frozenChange,
+                       fl.available_after AS availableAfter, fl.frozen_after AS frozenAfter,
+                       fl.biz_type AS bizType, fl.biz_id AS bizId, fl.biz_no AS bizNo,
+                       fl.operator_type AS operatorType, fl.operator_id AS operatorId,
+                       fl.remark, fl.created_at AS createdAt
+                FROM fund_ledger fl LEFT JOIN shop s ON s.id = fl.shop_id
+                """ + where + " ORDER BY fl.id DESC LIMIT ?, ? ", listArgs.toArray());
+        return new PageResult<>(list, total == null ? 0 : total, p, s);
+    }
+
+    // 商家端代理方法（统一做店铺权限校验）
+    public PageResult<Map<String, Object>> shopCommissions(Long userId, Long shopId, String status, int page, int size) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:view");
+        return listCommissions(status, null, shopId, page, size);
+    }
+
+    public PageResult<Map<String, Object>> shopSettlements(Long userId, Long shopId, String status, int page, int size) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:view");
+        return listSettlements(status, shopId, null, page, size);
+    }
+
+    public PageResult<Map<String, Object>> shopWithdrawals(Long userId, Long shopId, String status, int page, int size) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:view");
+        return listWithdrawals(status, shopId, page, size);
+    }
+
+    public PageResult<Map<String, Object>> shopLedger(Long userId, Long shopId, String type, int page, int size) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:view");
+        return listLedger(shopId, type, page, size);
+    }
+
+    // ==================================================================
+    // 七、平台财务总览与对账
+    // ==================================================================
+
+    public Map<String, Object> overview() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("pendingSettlementCount", queryLong("SELECT COUNT(*) FROM merchant_settlement WHERE status = 'PENDING'"));
+        m.put("pendingSettlementAmount", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'PENDING'"));
+        m.put("pendingWithdrawalCount", queryLong("SELECT COUNT(*) FROM withdrawal_request WHERE status = 'PENDING'"));
+        m.put("pendingWithdrawalAmount", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PENDING'"));
+        m.put("totalCommission", queryDecimal("SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission"));
+        m.put("totalSettled", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'SETTLED'"));
+        m.put("totalWithdrawn", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PAID'"));
+        m.put("totalAvailableBalance", queryDecimal("SELECT COALESCE(SUM(available_balance),0) FROM merchant_account"));
+        m.put("totalFrozenBalance", queryDecimal("SELECT COALESCE(SUM(frozen_balance),0) FROM merchant_account"));
+        return m;
+    }
+
+    @Transactional
+    public Map<String, Object> generateReconciliation(Long adminId, Map<String, Object> body) {
+        LocalDate start;
+        LocalDate end;
+        try {
+            start = LocalDate.parse(String.valueOf(body.get("startDate")).trim());
+            end = LocalDate.parse(String.valueOf(body.get("endDate")).trim());
+        } catch (Exception e) {
+            throw new BusinessException("请填写正确的对账起止日期（yyyy-MM-dd）");
+        }
+        if (end.isBefore(start)) throw new BusinessException("结束日期不能早于开始日期");
+        if (start.plusDays(366).isBefore(end)) throw new BusinessException("单次对账区间不能超过 366 天");
+        LocalDateTime from = start.atStartOfDay();
+        LocalDateTime toExclusive = end.plusDays(1).atStartOfDay();
+
+        BigDecimal paid = queryDecimal("SELECT COALESCE(SUM(amount),0) FROM payment_record WHERE status = 'SUCCESS' AND paid_at >= ? AND paid_at < ?", from, toExclusive);
+        BigDecimal refunded = queryDecimal("SELECT COALESCE(SUM(amount),0) FROM refund_record WHERE status = 'SUCCESS' AND created_at >= ? AND created_at < ?", from, toExclusive);
+        BigDecimal settledInPeriod = queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'SETTLED' AND settled_at >= ? AND settled_at < ?", from, toExclusive);
+        BigDecimal pendingSettlement = queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'PENDING' AND created_at < ?", toExclusive);
+        BigDecimal withdrawalAmount = queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PAID' AND reviewed_at >= ? AND reviewed_at < ?", from, toExclusive);
+
+        List<Map<String, Object>> subs = jdbcTemplate.queryForList("""
+                SELECT os.shop_id AS shopId, os.shop_name AS shopName, os.id AS subId, os.status,
+                       os.goods_amount AS goodsAmount, os.freight_amount AS freightAmount,
+                       os.refunded_amount AS refundedAmount,
+                       (SELECT COALESCE(SUM(oc.commission_amount - oc.refunded_commission_amount), 0)
+                          FROM order_commission oc WHERE oc.sub_order_id = os.id) AS commissionNet,
+                       (SELECT COALESCE(SUM(CASE WHEN ms.status IN ('PENDING','SETTLED') THEN ms.settle_amount ELSE 0 END), 0)
+                          FROM merchant_settlement ms WHERE ms.sub_order_id = os.id) AS settlementAmount,
+                       (SELECT ms.status FROM merchant_settlement ms WHERE ms.sub_order_id = os.id LIMIT 1) AS settlementStatus
+                FROM order_sub os JOIN order_main om ON om.id = os.order_id
+                WHERE om.paid_at >= ? AND om.paid_at < ? AND om.status <> 'CANCELLED'
+                """, from, toExclusive);
+
+        BigDecimal commissionTotal = ZERO;
+        BigDecimal settlementTotal = ZERO;
+        BigDecimal unsettledTotal = ZERO;
+        BigDecimal formulaDiff = ZERO;
+        Map<Long, Map<String, Object>> byShop = new LinkedHashMap<>();
+        for (Map<String, Object> row : subs) {
+            Long shopId = toLong(row.get("shopId"));
+            String shopName = String.valueOf(row.get("shopName"));
+            String status = String.valueOf(row.get("status"));
+            BigDecimal goods = nz(toBigDecimal(row.get("goodsAmount")));
+            BigDecimal freight = nz(toBigDecimal(row.get("freightAmount")));
+            BigDecimal refund = nz(toBigDecimal(row.get("refundedAmount")));
+            BigDecimal comm = nz(toBigDecimal(row.get("commissionNet")));
+            BigDecimal settlementAmt = nz(toBigDecimal(row.get("settlementAmount")));
+            String settlementStatus = row.get("settlementStatus") == null ? null : String.valueOf(row.get("settlementStatus"));
+            BigDecimal subNet = goods.subtract(refund).add(freight).max(BigDecimal.ZERO);
+            commissionTotal = commissionTotal.add(comm);
+            settlementTotal = settlementTotal.add(settlementAmt);
+            BigDecimal expectedSettle = subNet.subtract(comm).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal subUnsettled = ZERO;
+            BigDecimal subDiff = ZERO;
+            if ("COMPLETED".equals(status) || settlementStatus != null) {
+                subDiff = settlementAmt.subtract(expectedSettle);
+            } else if ("PAID".equals(status) || "SHIPPED".equals(status)) {
+                subUnsettled = expectedSettle;
+                unsettledTotal = unsettledTotal.add(subUnsettled);
+            } else if ("REFUNDED".equals(status)) {
+                subDiff = settlementAmt;
+            }
+            formulaDiff = formulaDiff.add(subDiff);
+            Map<String, Object> shopRow = byShop.computeIfAbsent(shopId, k -> {
+                Map<String, Object> x = new LinkedHashMap<>();
+                x.put("shopId", shopId);
+                x.put("shopName", shopName);
+                x.put("orderAmount", ZERO);
+                x.put("commissionAmount", ZERO);
+                x.put("settlementAmount", ZERO);
+                x.put("unsettledAmount", ZERO);
+                x.put("diff", ZERO);
+                x.put("subCount", 0);
+                return x;
+            });
+            shopRow.put("orderAmount", ((BigDecimal) shopRow.get("orderAmount")).add(subNet));
+            shopRow.put("commissionAmount", ((BigDecimal) shopRow.get("commissionAmount")).add(comm));
+            shopRow.put("settlementAmount", ((BigDecimal) shopRow.get("settlementAmount")).add(settlementAmt));
+            shopRow.put("unsettledAmount", ((BigDecimal) shopRow.get("unsettledAmount")).add(subUnsettled));
+            shopRow.put("diff", ((BigDecimal) shopRow.get("diff")).add(subDiff));
+            shopRow.put("subCount", ((Integer) shopRow.get("subCount")) + 1);
+        }
+
+        BigDecimal orderNet = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(paid_amount - refunded_amount), 0) FROM order_main
+                WHERE paid_at >= ? AND paid_at < ? AND status <> 'CANCELLED'
+                """, BigDecimal.class, from, toExclusive);
+        orderNet = nz(orderNet);
+        BigDecimal formulaCheck = orderNet.subtract(commissionTotal.add(settlementTotal).add(unsettledTotal));
+        BigDecimal checkDiff = formulaCheck.add(formulaDiff).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal netCollected = paid.subtract(refunded).setScale(2, RoundingMode.HALF_UP);
+
+        FinanceReconciliation r = new FinanceReconciliation();
+        r.setReconNo(generateNo("RC"));
+        r.setPeriodStart(start);
+        r.setPeriodEnd(end);
+        r.setPaidAmount(paid.setScale(2, RoundingMode.HALF_UP));
+        r.setRefundedAmount(refunded.setScale(2, RoundingMode.HALF_UP));
+        r.setNetCollected(netCollected);
+        r.setCommissionAmount(commissionTotal.setScale(2, RoundingMode.HALF_UP));
+        r.setSettlementTotal(settlementTotal.setScale(2, RoundingMode.HALF_UP));
+        r.setUnsettledAmount(unsettledTotal.setScale(2, RoundingMode.HALF_UP));
+        r.setSettledAmount(settledInPeriod.setScale(2, RoundingMode.HALF_UP));
+        r.setPendingSettlementAmount(pendingSettlement.setScale(2, RoundingMode.HALF_UP));
+        r.setWithdrawalAmount(withdrawalAmount.setScale(2, RoundingMode.HALF_UP));
+        r.setCheckDiff(checkDiff);
+        r.setStatus(checkDiff.abs().compareTo(new BigDecimal("0.01")) < 0 ? "BALANCED" : "DIFF");
+        try {
+            r.setDetailJson(objectMapper.writeValueAsString(new ArrayList<>(byShop.values())));
+        } catch (Exception e) {
+            r.setDetailJson("[]");
+        }
+        r.setCreatedBy(adminId);
+        mapper.insertReconciliation(r);
+        return findReconciliation(r.getId());
+    }
+
+    public PageResult<Map<String, Object>> listReconciliations(int page, int size) {
+        int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 100);
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM finance_reconciliation", Long.class);
+        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
+                SELECT id, recon_no AS reconNo, DATE_FORMAT(period_start, '%Y-%m-%d') AS periodStart,
+                       DATE_FORMAT(period_end, '%Y-%m-%d') AS periodEnd,
+                       paid_amount AS paidAmount, refunded_amount AS refundedAmount, net_collected AS netCollected,
+                       commission_amount AS commissionAmount, settlement_total AS settlementTotal,
+                       unsettled_amount AS unsettledAmount, settled_amount AS settledAmount,
+                       pending_settlement_amount AS pendingSettlementAmount, withdrawal_amount AS withdrawalAmount,
+                       check_diff AS checkDiff, status, created_by AS createdBy, created_at AS createdAt
+                FROM finance_reconciliation ORDER BY id DESC LIMIT ?, ?
+                """, (p - 1) * s, s);
+        return new PageResult<>(list, total == null ? 0 : total, p, s);
+    }
+
+    public Map<String, Object> findReconciliation(Long id) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT id, recon_no AS reconNo, DATE_FORMAT(period_start, '%Y-%m-%d') AS periodStart,
+                       DATE_FORMAT(period_end, '%Y-%m-%d') AS periodEnd,
+                       paid_amount AS paidAmount, refunded_amount AS refundedAmount, net_collected AS netCollected,
+                       commission_amount AS commissionAmount, settlement_total AS settlementTotal,
+                       unsettled_amount AS unsettledAmount, settled_amount AS settledAmount,
+                       pending_settlement_amount AS pendingSettlementAmount, withdrawal_amount AS withdrawalAmount,
+                       check_diff AS checkDiff, status, detail_json AS detailJson, created_by AS createdBy,
+                       created_at AS createdAt
+                FROM finance_reconciliation WHERE id = ?
+                """, id);
+        if (rows.isEmpty()) throw new BusinessException(404, "对账记录不存在");
+        Map<String, Object> m = new LinkedHashMap<>(rows.get(0));
+        String detail = (String) m.remove("detailJson");
+        try {
+            m.put("detail", detail == null ? List.of() : objectMapper.readValue(detail, List.class));
+        } catch (Exception e) {
+            m.put("detail", List.of());
+        }
+        return m;
+    }
+
+    // ==================================================================
+    // 内部工具
+    // ==================================================================
+
+    private void insertLedger(Long shopId, String type, BigDecimal amount, BigDecimal availableChange,
+                              BigDecimal frozenChange, BigDecimal availableAfter, BigDecimal frozenAfter,
+                              String bizType, Long bizId, String bizNo, String operatorType, Long operatorId,
+                              String remark) {
+        FundLedger l = new FundLedger();
+        l.setLedgerNo(generateNo("FL"));
+        l.setShopId(shopId);
+        l.setType(type);
+        l.setAmount(nz(amount).abs());
+        l.setAvailableChange(nz(availableChange));
+        l.setFrozenChange(nz(frozenChange));
+        l.setAvailableAfter(nz(availableAfter));
+        l.setFrozenAfter(nz(frozenAfter));
+        l.setBizType(bizType);
+        l.setBizId(bizId);
+        l.setBizNo(bizNo);
+        l.setOperatorType(operatorType == null ? "SYSTEM" : operatorType);
+        l.setOperatorId(operatorId);
+        l.setRemark(remark != null && remark.length() > 250 ? remark.substring(0, 250) : remark);
+        mapper.insertLedger(l);
+    }
+
+    private String generateNo(String prefix) {
+        for (int i = 0; i < 5; i++) {
+            String no = prefix + LocalDateTime.now().format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000));
+            boolean exists = switch (prefix) {
+                case "ST" -> jdbcTemplate.queryForObject("SELECT COUNT(*) FROM merchant_settlement WHERE settlement_no = ?", Integer.class, no) > 0;
+                case "WD" -> jdbcTemplate.queryForObject("SELECT COUNT(*) FROM withdrawal_request WHERE withdrawal_no = ?", Integer.class, no) > 0;
+                case "FL" -> jdbcTemplate.queryForObject("SELECT COUNT(*) FROM fund_ledger WHERE ledger_no = ?", Integer.class, no) > 0;
+                case "RC" -> jdbcTemplate.queryForObject("SELECT COUNT(*) FROM finance_reconciliation WHERE recon_no = ?", Integer.class, no) > 0;
+                default -> false;
+            };
+            if (!exists) return no;
+        }
+        throw new BusinessException(500, "单号生成失败，请重试");
+    }
+
+    private long queryLong(String sql, Object... args) {
+        Long v = jdbcTemplate.queryForObject(sql, Long.class, args);
+        return v == null ? 0L : v;
+    }
+
+    private BigDecimal queryDecimal(String sql, Object... args) {
+        BigDecimal v = jdbcTemplate.queryForObject(sql, BigDecimal.class, args);
+        return nz(v);
+    }
+
+    private BigDecimal nz(BigDecimal v) {
+        return v == null ? ZERO : v.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal toBigDecimal(Object v) {
+        if (v == null) return null;
+        if (v instanceof BigDecimal bd) return bd;
+        return new BigDecimal(v.toString());
+    }
+
+    private Long toLong(Object v) {
+        return v == null ? null : ((Number) v).longValue();
+    }
+
+    private String trim(Object v) {
+        if (v == null) return null;
+        String s = v.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private Long parseLong(Object v) {
+        if (v == null || v.toString().isBlank()) return null;
+        try { return Long.valueOf(v.toString().trim()); } catch (Exception e) { throw new BusinessException("ID 格式不正确"); }
+    }
+
+    private Integer parseInt(Object v) {
+        if (v == null || v.toString().isBlank()) return null;
+        try { return Integer.valueOf(v.toString().trim()); } catch (Exception e) { throw new BusinessException("优先级格式不正确"); }
+    }
+
+    private String normalizeFilter(String s) {
+        if (s == null) return null;
+        String v = s.trim().toUpperCase();
+        return v.isEmpty() || "ALL".equals(v) ? null : v;
+    }
+
+    public static String settlementStatusText(String s) {
+        if (s == null) return "";
+        return switch (s) {
+            case "PENDING" -> "待结算";
+            case "SETTLED" -> "已结算";
+            case "CANCELLED" -> "已取消";
+            default -> s;
+        };
+    }
+
+    public static String withdrawalStatusText(String s) {
+        if (s == null) return "";
+        return switch (s) {
+            case "PENDING" -> "待审核";
+            case "PAID" -> "已打款";
+            case "REJECTED" -> "已驳回";
+            default -> s;
+        };
+    }
+}

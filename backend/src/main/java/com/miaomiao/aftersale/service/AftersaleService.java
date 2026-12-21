@@ -8,6 +8,7 @@ import com.miaomiao.aftersale.entity.RefundRecord;
 import com.miaomiao.aftersale.mapper.AftersaleMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.entity.OrderVirtualDelivery;
 import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
 import com.miaomiao.fulfillment.service.FulfillmentService;
@@ -56,6 +57,7 @@ public class AftersaleService {
     private final OrderStatusLogMapper statusLogMapper;
     private final InventoryService inventoryService;
     private final ShopAccessService shopAccess;
+    private final FinanceService financeService;
     private final ObjectMapper objectMapper;
 
     // ==================================================================
@@ -445,6 +447,7 @@ public class AftersaleService {
             }
         }
         fulfillmentService.recomputeMainStatus(a.getOrderId(), operatorType, operatorId, "售后退款完成");
+        financeService.onOrderItemRefunded(a.getSubOrderId(), a.getOrderItemId(), operatorType, operatorId, a.getId(), rr.getId());
     }
 
     // ==================================================================

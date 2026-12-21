@@ -141,6 +141,7 @@ onMounted(load)
           <el-button @click="router.push(`/merchant/shops/${shopId}/freight`)">运费模板</el-button>
           <el-button @click="router.push(`/merchant/shops/${shopId}/orders`)">订单履约</el-button>
           <el-button @click="router.push(`/merchant/shops/${shopId}/aftersales`)">售后处理</el-button>
+          <el-button @click="router.push(`/merchant/shops/${shopId}/finance`)">财务结算</el-button>
           <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
             {{ statusMap[shop.status]?.label || shop.status }}
           </el-tag>

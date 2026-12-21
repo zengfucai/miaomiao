@@ -400,3 +400,69 @@ export const adminPaymentApi = {
     return http.post(`/admin/payments/offline/${paymentId}/reject`, { reason })
   }
 }
+
+export const shopFinanceApi = {
+  account (shopId) {
+    return http.get(`/shops/${shopId}/finance/account`)
+  },
+  commissions (shopId, params) {
+    return http.get(`/shops/${shopId}/finance/commissions`, { params })
+  },
+  settlements (shopId, params) {
+    return http.get(`/shops/${shopId}/finance/settlements`, { params })
+  },
+  withdrawals (shopId, params) {
+    return http.get(`/shops/${shopId}/finance/withdrawals`, { params })
+  },
+  applyWithdrawal (shopId, data) {
+    return http.post(`/shops/${shopId}/finance/withdrawals`, data)
+  },
+  ledger (shopId, params) {
+    return http.get(`/shops/${shopId}/finance/ledger`, { params })
+  }
+}
+
+export const adminFinanceApi = {
+  overview () {
+    return http.get('/admin/finance/overview')
+  },
+  rules () {
+    return http.get('/admin/finance/commission-rules')
+  },
+  createRule (data) {
+    return http.post('/admin/finance/commission-rules', data)
+  },
+  updateRule (id, data) {
+    return http.put(`/admin/finance/commission-rules/${id}`, data)
+  },
+  commissions (params) {
+    return http.get('/admin/finance/commissions', { params })
+  },
+  settlements (params) {
+    return http.get('/admin/finance/settlements', { params })
+  },
+  settle (id) {
+    return http.post(`/admin/finance/settlements/${id}/settle`)
+  },
+  withdrawals (params) {
+    return http.get('/admin/finance/withdrawals', { params })
+  },
+  approveWithdrawal (id) {
+    return http.post(`/admin/finance/withdrawals/${id}/approve`)
+  },
+  rejectWithdrawal (id, reason) {
+    return http.post(`/admin/finance/withdrawals/${id}/reject`, { reason })
+  },
+  ledger (params) {
+    return http.get('/admin/finance/ledger', { params })
+  },
+  reconciliations (params) {
+    return http.get('/admin/finance/reconciliations', { params })
+  },
+  generateReconciliation (data) {
+    return http.post('/admin/finance/reconciliations/generate', data)
+  },
+  reconciliationDetail (id) {
+    return http.get(`/admin/finance/reconciliations/${id}`)
+  }
+}

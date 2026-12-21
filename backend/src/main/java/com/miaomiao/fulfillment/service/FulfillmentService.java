@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.entity.*;
 import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
 import com.miaomiao.order.entity.OrderItem;
@@ -41,6 +42,7 @@ public class FulfillmentService {
     private final OrderStatusLogMapper statusLogMapper;
     private final ShopAccessService shopAccess;
     private final OrderService orderService;
+    private final FinanceService financeService;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -230,6 +232,7 @@ public class FulfillmentService {
                 addTrace(d.getId(), now, "包裹已签收，交易完成（买家确认收货）", null);
             }
             log(orderId, sub.getId(), "SHIPPED", "COMPLETED", "BUYER", userId, "买家已确认收货");
+            financeService.onSubOrderCompleted(sub.getId(), "BUYER", userId);
         }
         recomputeMainStatus(orderId, "BUYER", userId, "确认收货");
         return orderService.detailById(orderId);
@@ -265,6 +268,7 @@ public class FulfillmentService {
             addTrace(d.getId(), now, "发货后已满自动确认期限，系统自动确认收货", null);
         }
         log(sub.getOrderId(), subId, "SHIPPED", "COMPLETED", "SYSTEM", null, "发货后自动确认收货，交易完成");
+        financeService.onSubOrderCompleted(subId, "SYSTEM", null);
         recomputeMainStatus(sub.getOrderId(), "SYSTEM", null, "自动确认收货");
         return true;
     }

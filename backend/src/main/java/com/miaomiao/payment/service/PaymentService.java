@@ -4,6 +4,7 @@ import com.miaomiao.cardkey.entity.CardKey;
 import com.miaomiao.cardkey.service.CardKeyService;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.inventory.service.InventoryService;
 import com.miaomiao.order.entity.OrderCard;
@@ -48,6 +49,7 @@ public class PaymentService {
     private final InventoryService inventoryService;
     private final CardKeyService cardKeyService;
     private final FulfillmentService fulfillmentService;
+    private final FinanceService financeService;
     private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
@@ -317,6 +319,7 @@ public class PaymentService {
             throw new BusinessException(409, "订单状态已变更，请刷新后重试");
         }
         log(order.getId(), fromStatus, "PAID", operatorType, operatorId, remark);
+        financeService.onOrderPaid(order, items);
     }
 
     private void log(Long orderId, String from, String to, String operatorType, Long operatorId, String remark) {

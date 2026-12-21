@@ -1,0 +1,424 @@
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { shopFinanceApi } from '../../api'
+
+const props = defineProps({ id: { type: String, required: true } })
+const shopId = computed(() => Number(props.id))
+
+const loading = ref(false)
+const account = ref({})
+const activeTab = ref('settlements')
+
+const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
+const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
+const commissionStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, WAIVED: { label: '已冲销', type: 'info' } }
+const ledgerTypes = {
+  SETTLEMENT_INCOME: '结算入账',
+  REFUND_ADJUSTMENT: '退款扣减',
+  WITHDRAW_FREEZE: '提现冻结',
+  WITHDRAW_PAID: '提现打款',
+  WITHDRAW_REJECT: '提现驳回解冻'
+}
+
+const settlements = reactive({ list: [], total: 0, page: 1, size: 10, status: '' })
+const commissions = reactive({ list: [], total: 0, page: 1, size: 10, status: '' })
+const ledger = reactive({ list: [], total: 0, page: 1, size: 10, type: '' })
+const withdrawals = reactive({ list: [], total: 0, page: 1, size: 10, status: '' })
+
+const withdrawVisible = ref(false)
+const withdrawing = ref(false)
+const withdrawForm = reactive({ amount: '', accountName: '', bankName: '', accountNo: '', remark: '' })
+
+const money = (v) => `¥${Number(v || 0).toFixed(2)}`
+const percent = (v) => `${(Number(v || 0) * 100).toFixed(2)}%`
+const timeText = (v) => (v ? String(v).replace('T', ' ').slice(0, 19) : '-')
+
+async function loadAccount () {
+  account.value = await shopFinanceApi.account(shopId.value)
+}
+
+async function loadSettlements () {
+  const res = await shopFinanceApi.settlements(shopId.value, { status: settlements.status || undefined, page: settlements.page, size: settlements.size })
+  settlements.list = res.list || []
+  settlements.total = res.total || 0
+}
+
+async function loadCommissions () {
+  const res = await shopFinanceApi.commissions(shopId.value, { status: commissions.status || undefined, page: commissions.page, size: commissions.size })
+  commissions.list = res.list || []
+  commissions.total = res.total || 0
+}
+
+async function loadLedger () {
+  const res = await shopFinanceApi.ledger(shopId.value, { type: ledger.type || undefined, page: ledger.page, size: ledger.size })
+  ledger.list = res.list || []
+  ledger.total = res.total || 0
+}
+
+async function loadWithdrawals () {
+  const res = await shopFinanceApi.withdrawals(shopId.value, { status: withdrawals.status || undefined, page: withdrawals.page, size: withdrawals.size })
+  withdrawals.list = res.list || []
+  withdrawals.total = res.total || 0
+}
+
+async function loadAll () {
+  loading.value = true
+  try {
+    await Promise.all([loadAccount(), loadSettlements(), loadCommissions(), loadLedger(), loadWithdrawals()])
+  } finally {
+    loading.value = false
+  }
+}
+
+function openWithdraw () {
+  Object.assign(withdrawForm, { amount: '', accountName: '', bankName: '', accountNo: '', remark: '' })
+  withdrawVisible.value = true
+}
+
+async function submitWithdraw () {
+  const amount = Number(withdrawForm.amount)
+  const available = Number(account.value.availableBalance || 0)
+  if (!amount || amount <= 0) {
+    ElMessage.warning('请输入正确的提现金额')
+    return
+  }
+  if (amount > available) {
+    ElMessage.warning(`可用余额不足，最多可提现 ${money(available)}`)
+    return
+  }
+  if (!withdrawForm.accountName.trim() || !withdrawForm.bankName.trim() || !withdrawForm.accountNo.trim()) {
+    ElMessage.warning('请完整填写收款户名、开户行和收款账号')
+    return
+  }
+  withdrawing.value = true
+  try {
+    await shopFinanceApi.applyWithdrawal(shopId.value, { ...withdrawForm, amount })
+    ElMessage.success('提现申请已提交，等待平台审核')
+    withdrawVisible.value = false
+    await Promise.all([loadAccount(), loadWithdrawals(), loadLedger()])
+  } finally {
+    withdrawing.value = false
+  }
+}
+
+onMounted(loadAll)
+</script>
+
+<template>
+  <div v-loading="loading">
+    <div class="mm-card">
+      <div class="finance-head">
+        <div>
+          <h2 class="mm-title">{{ account.shopName || '店铺' }} · 财务中心</h2>
+          <div class="mm-muted">订单完成或虚拟商品交付后生成待结算单，平台结算后进入可用余额，可申请提现</div>
+        </div>
+        <div class="head-actions">
+          <el-button @click="$router.push(`/merchant/shops/${shopId}`)">返回店铺</el-button>
+          <el-button type="primary" @click="openWithdraw">申请提现</el-button>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-box primary">
+          <div class="stat-label">可用余额</div>
+          <div class="stat-value">{{ money(account.availableBalance) }}</div>
+          <div class="stat-sub">可申请提现</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">冻结金额</div>
+          <div class="stat-value">{{ money(account.frozenBalance) }}</div>
+          <div class="stat-sub">提现审核中</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">待结算金额</div>
+          <div class="stat-value">{{ money(account.pendingSettlementAmount) }}</div>
+          <div class="stat-sub">等待平台结算</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">累计收入</div>
+          <div class="stat-value">{{ money(account.totalIncome) }}</div>
+          <div class="stat-sub">已结算入账</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">累计提现</div>
+          <div class="stat-value">{{ money(account.totalWithdrawn) }}</div>
+          <div class="stat-sub">已打款金额</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="mm-card">
+      <el-tabs v-model="activeTab">
+        <el-tab-pane label="结算单" name="settlements">
+          <div class="toolbar">
+            <el-select v-model="settlements.status" clearable placeholder="全部状态" style="width: 140px" @change="settlements.page = 1; loadSettlements()">
+              <el-option label="待结算" value="PENDING" />
+              <el-option label="已结算" value="SETTLED" />
+              <el-option label="已取消" value="CANCELLED" />
+            </el-select>
+          </div>
+          <el-table :data="settlements.list" size="small">
+            <el-table-column prop="settlementNo" label="结算单号" min-width="180" />
+            <el-table-column prop="orderNo" label="订单号" min-width="170" />
+            <el-table-column prop="subOrderNo" label="子订单号" min-width="170" />
+            <el-table-column label="货款 / 运费" min-width="130">
+              <template #default="{ row }">{{ money(row.goodsAmount) }} / {{ money(row.freightAmount) }}</template>
+            </el-table-column>
+            <el-table-column label="退款" width="100">
+              <template #default="{ row }">{{ money(row.refundedAmount) }}</template>
+            </el-table-column>
+            <el-table-column label="平台佣金" width="110">
+              <template #default="{ row }">{{ money(row.commissionAmount) }}</template>
+            </el-table-column>
+            <el-table-column label="应结金额" width="120">
+              <template #default="{ row }"><strong>{{ money(row.settleAmount) }}</strong></template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="settlementStatus[row.status]?.type" size="small">{{ settlementStatus[row.status]?.label || row.status }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="生成 / 结算时间" min-width="160">
+              <template #default="{ row }">
+                <div>{{ timeText(row.createdAt) }}</div>
+                <div v-if="row.settledAt" class="mm-muted">已结：{{ timeText(row.settledAt) }}</div>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-model:current-page="settlements.page"
+            :page-size="settlements.size"
+            :total="settlements.total"
+            layout="total, prev, pager, next"
+            class="pager"
+            @current-change="loadSettlements"
+          />
+        </el-tab-pane>
+
+        <el-tab-pane label="佣金明细" name="commissions">
+          <div class="toolbar">
+            <el-select v-model="commissions.status" clearable placeholder="全部状态" style="width: 140px" @change="commissions.page = 1; loadCommissions()">
+              <el-option label="待结算" value="PENDING" />
+              <el-option label="已结算" value="SETTLED" />
+              <el-option label="已冲销" value="WAIVED" />
+            </el-select>
+          </div>
+          <el-table :data="commissions.list" size="small">
+            <el-table-column prop="orderNo" label="订单号" min-width="170" />
+            <el-table-column prop="spuName" label="商品" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="ruleName" label="适用规则" min-width="140" />
+            <el-table-column label="费率" width="90">
+              <template #default="{ row }">{{ percent(row.rate) }}</template>
+            </el-table-column>
+            <el-table-column label="计佣基数" width="110">
+              <template #default="{ row }">{{ money(row.baseAmount) }}</template>
+            </el-table-column>
+            <el-table-column label="佣金 / 已退佣金" min-width="140">
+              <template #default="{ row }">{{ money(row.commissionAmount) }} / {{ money(row.refundedCommissionAmount) }}</template>
+            </el-table-column>
+            <el-table-column label="净佣金" width="110">
+              <template #default="{ row }">{{ money(row.netCommission) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="commissionStatus[row.status]?.type" size="small">{{ commissionStatus[row.status]?.label || row.status }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="时间" width="160">
+              <template #default="{ row }">{{ timeText(row.createdAt) }}</template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-model:current-page="commissions.page"
+            :page-size="commissions.size"
+            :total="commissions.total"
+            layout="total, prev, pager, next"
+            class="pager"
+            @current-change="loadCommissions"
+          />
+        </el-tab-pane>
+
+        <el-tab-pane label="资金流水" name="ledger">
+          <div class="toolbar">
+            <el-select v-model="ledger.type" clearable placeholder="全部类型" style="width: 160px" @change="ledger.page = 1; loadLedger()">
+              <el-option v-for="(label, key) in ledgerTypes" :key="key" :label="label" :value="key" />
+            </el-select>
+          </div>
+          <el-table :data="ledger.list" size="small">
+            <el-table-column prop="ledgerNo" label="流水号" min-width="180" />
+            <el-table-column label="类型" width="120">
+              <template #default="{ row }">{{ ledgerTypes[row.type] || row.type }}</template>
+            </el-table-column>
+            <el-table-column label="金额" width="110">
+              <template #default="{ row }">{{ money(row.amount) }}</template>
+            </el-table-column>
+            <el-table-column label="可用变动" width="110">
+              <template #default="{ row }">
+                <span :class="Number(row.availableChange) >= 0 ? 'plus' : 'minus'">{{ Number(row.availableChange) >= 0 ? '+' : '' }}{{ Number(row.availableChange || 0).toFixed(2) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="冻结变动" width="110">
+              <template #default="{ row }">
+                <span :class="Number(row.frozenChange) >= 0 ? 'plus' : 'minus'">{{ Number(row.frozenChange) >= 0 ? '+' : '' }}{{ Number(row.frozenChange || 0).toFixed(2) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="变动后可用" width="115">
+              <template #default="{ row }">{{ money(row.availableAfter) }}</template>
+            </el-table-column>
+            <el-table-column prop="remark" label="备注" min-width="180" show-overflow-tooltip />
+            <el-table-column label="时间" width="160">
+              <template #default="{ row }">{{ timeText(row.createdAt) }}</template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-model:current-page="ledger.page"
+            :page-size="ledger.size"
+            :total="ledger.total"
+            layout="total, prev, pager, next"
+            class="pager"
+            @current-change="loadLedger"
+          />
+        </el-tab-pane>
+
+        <el-tab-pane label="提现记录" name="withdrawals">
+          <div class="toolbar">
+            <el-select v-model="withdrawals.status" clearable placeholder="全部状态" style="width: 140px" @change="withdrawals.page = 1; loadWithdrawals()">
+              <el-option label="待审核" value="PENDING" />
+              <el-option label="已打款" value="PAID" />
+              <el-option label="已驳回" value="REJECTED" />
+            </el-select>
+          </div>
+          <el-table :data="withdrawals.list" size="small">
+            <el-table-column prop="withdrawalNo" label="提现单号" min-width="180" />
+            <el-table-column label="提现金额" width="115">
+              <template #default="{ row }"><strong>{{ money(row.amount) }}</strong></template>
+            </el-table-column>
+            <el-table-column label="收款信息" min-width="200">
+              <template #default="{ row }">
+                <div>{{ row.accountName }} · {{ row.bankName }}</div>
+                <div class="mm-muted">{{ row.accountNo }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="withdrawalStatus[row.status]?.type" size="small">{{ withdrawalStatus[row.status]?.label || row.status }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="驳回原因" min-width="140">
+              <template #default="{ row }">{{ row.rejectReason || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="申请 / 审核时间" min-width="170">
+              <template #default="{ row }">
+                <div>{{ timeText(row.createdAt) }}</div>
+                <div v-if="row.reviewedAt" class="mm-muted">{{ timeText(row.reviewedAt) }}</div>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-model:current-page="withdrawals.page"
+            :page-size="withdrawals.size"
+            :total="withdrawals.total"
+            layout="total, prev, pager, next"
+            class="pager"
+            @current-change="loadWithdrawals"
+          />
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <el-dialog v-model="withdrawVisible" title="申请提现" width="480px">
+      <el-alert :title="`当前可用余额：${money(account.availableBalance)}`" type="info" :closable="false" class="mb16" />
+      <el-form :model="withdrawForm" label-width="92px">
+        <el-form-item label="提现金额">
+          <el-input v-model="withdrawForm.amount" type="number" min="0.01" step="0.01" placeholder="请输入提现金额">
+            <template #append>元</template>
+          </el-input>
+        </el-form-item>
+        <el-form-item label="收款户名">
+          <el-input v-model="withdrawForm.accountName" maxlength="60" placeholder="与银行卡/账户实名一致" />
+        </el-form-item>
+        <el-form-item label="开户行">
+          <el-input v-model="withdrawForm.bankName" maxlength="100" placeholder="如：中国工商银行深圳分行" />
+        </el-form-item>
+        <el-form-item label="收款账号">
+          <el-input v-model="withdrawForm.accountNo" maxlength="60" placeholder="银行卡号或收款账号" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="withdrawForm.remark" type="textarea" :rows="2" maxlength="200" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="withdrawVisible = false">取消</el-button>
+        <el-button type="primary" :loading="withdrawing" @click="submitWithdraw">提交申请</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.finance-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.head-actions {
+  display: flex;
+  gap: 8px;
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.stat-box {
+  border: 1px solid var(--mm-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #fff;
+}
+.stat-box.primary {
+  background: var(--mm-primary-soft);
+  border-color: transparent;
+}
+.stat-label {
+  font-size: 13px;
+  color: var(--mm-text-secondary);
+}
+.stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 7px 0 4px;
+  color: var(--mm-text);
+}
+.stat-box.primary .stat-value {
+  color: var(--mm-primary);
+}
+.stat-sub {
+  font-size: 12px;
+  color: var(--mm-text-secondary);
+}
+.toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.pager {
+  margin-top: 14px;
+  justify-content: flex-end;
+}
+.plus {
+  color: #2f9e44;
+}
+.minus {
+  color: #e03131;
+}
+@media (max-width: 900px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>
