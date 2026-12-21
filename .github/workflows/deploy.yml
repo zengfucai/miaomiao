@@ -25,13 +25,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SSH_HOST: sg-sgp11.altare.global
-  SSH_PORT: '26510'
-  SSH_USER: root
+  # 部署环境变量优先读取仓库 GitHub Variables，未配置时沿用现有默认值，更换服务器/域名/目录无需改业务代码
+  SSH_HOST: ${{ vars.DEPLOY_SSH_HOST || 'sg-sgp11.altare.global' }}
+  SSH_PORT: ${{ vars.DEPLOY_SSH_PORT || '26510' }}
+  SSH_USER: ${{ vars.DEPLOY_SSH_USER || 'root' }}
   BACKEND_JAR: miaomiao-backend-1.0.0.jar
   OLD_BACKEND_JAR: ministock-backend-1.0.0.jar
-  WEB_ROOT: /var/www/ministock
-  START_SCRIPT: /root/start-ministock.sh
+  WEB_ROOT: ${{ vars.DEPLOY_WEB_ROOT || '/var/www/ministock' }}
+  START_SCRIPT: ${{ vars.DEPLOY_START_SCRIPT || '/root/start-ministock.sh' }}
 
 jobs:
   build-and-deploy:
@@ -59,6 +60,13 @@ jobs:
 
       - name: 打包前端
         working-directory: frontend
+        env:
+          VITE_APP_TITLE: ${{ vars.FRONTEND_APP_TITLE || '喵喵购物' }}
+          VITE_API_BASE_URL: ${{ vars.FRONTEND_API_BASE_URL || '/api' }}
+          VITE_WS_BASE_URL: ${{ vars.FRONTEND_WS_BASE_URL }}
+          VITE_FILE_BASE_URL: ${{ vars.FRONTEND_FILE_BASE_URL }}
+          VITE_APP_BASE_PATH: ${{ vars.FRONTEND_APP_BASE_PATH || '/' }}
+          VITE_API_TIMEOUT: ${{ vars.FRONTEND_API_TIMEOUT || '15000' }}
         run: |
           npm ci
           npm run build
@@ -83,7 +91,7 @@ jobs:
       - name: 执行数据库迁移（可选，按顺序幂等执行）
         env:
           DB_HOST: ${{ secrets.DB_HOST }}
-          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_PORT: ${{ secrets.DB_PORT || '3306' }}
           DB_NAME: ${{ secrets.DB_NAME }}
           DB_USER: ${{ secrets.DB_USER }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}

@@ -1,10 +1,11 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { appConfig } from '../config'
 
 const http = axios.create({
-  baseURL: '/api',
+  baseURL: appConfig.apiBaseUrl,
   withCredentials: true,
-  timeout: 15000
+  timeout: appConfig.apiTimeout
 })
 
 let onUnauthorized = null

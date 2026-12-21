@@ -104,3 +104,11 @@ frontend/src/
 | 6 | 财务：佣金规则与快照、商家结算、提现、资金流水、对账 | 待开始 |
 | 7 | 运营：平台/店铺优惠券与分摊、营销活动、评价、WebSocket 聊天、通知、首页装修、统计 | 待开始 |
 | 8 | 上线准备：权限/支付/并发库存/对账/备份恢复测试、部署验证、监控 | 待开始 |
+## 五、长期架构约束：配置与业务代码解耦
+
+- 所有环境相关地址（API Base URL、前后端域名、服务器 IP/端口、WebSocket、文件/CDN 地址、第三方接口、MySQL/Redis 连接、OAuth 回调等）统一通过环境变量或配置文件注入，禁止在业务代码中硬编码。
+- 后端使用 `application.yml` + `application-{dev,test,prod}.yml`，敏感信息仅通过环境变量注入且不提交 Git。
+- 前端使用 `VITE_*` 环境变量与统一配置模块 `frontend/src/config/index.js`，默认相对路径 `/api` 配合同域反向代理。
+- 提供 `.env.example`、`backend/.env.example`、`frontend/.env.example` 模板；本地敏感覆盖文件 `.env.local` / `.env.*.local` 已被 `.gitignore` 忽略。
+- 冒烟脚本与 GitHub Actions 部署参数同样环境变量化；详细说明见 `docs/configuration.md`。
+- 后续所有新功能开发必须优先使用统一配置，并定期排查硬编码地址。

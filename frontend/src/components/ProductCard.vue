@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../config'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -35,7 +36,7 @@ function goDetail () {
 <template>
   <div class="product-card" @click="goDetail">
     <div class="pc-cover">
-      <img v-if="product.mainImage" :src="product.mainImage" :alt="product.name" loading="lazy" />
+      <img v-if="product.mainImage" :src="resolveFileUrl(product.mainImage)" :alt="product.name" loading="lazy" />
       <div v-else class="pc-cover-placeholder">🐱</div>
       <span v-if="isVirtual" class="pc-badge">虚拟</span>
     </div>

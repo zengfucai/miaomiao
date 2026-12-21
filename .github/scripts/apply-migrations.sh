@@ -4,7 +4,7 @@
 # 否则打印提示并跳过，不阻塞部署。
 set -euo pipefail
 
-MIG_DIR="/root/miaomiao-migrations"
+MIG_DIR="${MIG_DIR:-/root/miaomiao-migrations}"
 
 if [ -z "${DB_HOST:-}" ] || [ -z "${DB_NAME:-}" ] || [ -z "${DB_USER:-}" ] || [ -z "${DB_PASSWORD:-}" ]; then
   echo "[migrate] 未配置数据库 Secrets（DB_HOST/DB_NAME/DB_USER/DB_PASSWORD），跳过自动迁移。"

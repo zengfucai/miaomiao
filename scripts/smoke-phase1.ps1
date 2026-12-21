@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$base = "http://localhost:8080/api"
+. "$PSScriptRoot\smoke-config.ps1"
 $suffix = Get-Random -Minimum 1000 -Maximum 9999
 
 function Post($url, $body, $session) {

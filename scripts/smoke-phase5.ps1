@@ -1,9 +1,8 @@
 ﻿$ErrorActionPreference = "Stop"
-$base = "http://localhost:8080/api"
+. "$PSScriptRoot\smoke-config.ps1"
 $suffix = Get-Random -Minimum 1000 -Maximum 9999
 $pass = 0
 $fail = 0
-$mysql = "D:\DevelopmentEnvironment\MySQL\MySQLServer8.0\bin\mysql.exe"
 $spuId = 0; $vSpuId = 0; $tplId = 0; $shopId = 0; $shop2Id = 0
 
 function Check($name, $cond) {
@@ -35,7 +34,7 @@ function StatusOf($url, $session, $method = "GET", $body = $null) {
 function Money($v) { return [decimal]([math]::Round([decimal]$v, 2)) }
 function ExecSql($sql) {
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    & $mysql -uroot -p123456 --default-character-set=utf8mb4 miaomiao -e $sql 2>$null | Out-Null
+    & $mysql @smokeMysqlArgs -e $sql 2>$null | Out-Null
     $code = $LASTEXITCODE
     $ErrorActionPreference = $prev
     return $code

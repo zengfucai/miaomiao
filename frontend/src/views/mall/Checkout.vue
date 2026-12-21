@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -181,7 +182,7 @@ onMounted(init)
             </div>
             <div v-for="item in shop.items" :key="item.cartItemId" class="goods-item">
               <div class="goods-img" @click="router.push(`/products/${item.spuId}`)">
-                <img v-if="item.image" :src="item.image" :alt="item.spuName" />
+                <img v-if="item.image" :src="resolveFileUrl(item.image)" :alt="item.spuName" />
                 <span v-else>🐱</span>
               </div>
               <div class="goods-main">

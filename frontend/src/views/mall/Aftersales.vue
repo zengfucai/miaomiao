@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -166,7 +167,7 @@ onMounted(load)
         <div class="as-body">
           <div class="as-goods">
             <div class="goods-img">
-              <img v-if="row.imageUrl" :src="row.imageUrl" :alt="row.spuName" />
+              <img v-if="row.imageUrl" :src="resolveFileUrl(row.imageUrl)" :alt="row.spuName" />
               <span v-else>🐱</span>
             </div>
             <div>

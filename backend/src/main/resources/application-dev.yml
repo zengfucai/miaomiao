@@ -1,0 +1,17 @@
+# 开发环境配置（SPRING_PROFILES_ACTIVE=dev）
+# 默认连接本机 MySQL/Redis，可通过环境变量覆盖
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:miaomiao}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:123456}
+
+miaomiao:
+  init:
+    admin-username: ${MM_ADMIN_USERNAME:admin}
+    admin-password: ${MM_ADMIN_PASSWORD:Admin@123456}

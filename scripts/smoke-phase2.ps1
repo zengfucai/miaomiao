@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$base = "http://localhost:8080/api"
+. "$PSScriptRoot\smoke-config.ps1"
 $suffix = Get-Random -Minimum 1000 -Maximum 9999
 $pass = 0
 $fail = 0
@@ -155,7 +155,6 @@ $flows = GetApi "$invBase/flows" $merchant
 Check "库存流水条数 = $($flows.data.Count)（初始化+补货+盘亏）" ($flows.data.Count -ge 3)
 
 # 清理冒烟数据（按外键顺序）
-$mysql = "D:\DevelopmentEnvironment\MySQL\MySQLServer8.0\bin\mysql.exe"
 $sql = @"
 SET FOREIGN_KEY_CHECKS=0;
 DELETE FROM inventory_flow WHERE sku_id IN (SELECT id FROM product_sku WHERE spu_id IN ($spuId,$vSpuId));
@@ -174,7 +173,7 @@ DELETE FROM merchant WHERE merchant_name = '阶段2店铺主体$suffix';
 DELETE FROM sys_user WHERE username = '$mName';
 SET FOREIGN_KEY_CHECKS=1;
 "@
-$prevErr = $ErrorActionPreference; $ErrorActionPreference = "Continue"; & $mysql -uroot -p123456 miaomiao -e $sql 2>$null; $ErrorActionPreference = $prevErr
+$prevErr = $ErrorActionPreference; $ErrorActionPreference = "Continue"; Invoke-SmokeSql $sql | Out-Null; $ErrorActionPreference = $prevErr
 Write-Output "清理脚本执行完成（退出码 $LASTEXITCODE）"
 Write-Output "==== 阶段2冒烟结果：通过 $pass 项，失败 $fail 项 ===="
 if ($fail -gt 0) { exit 1 }

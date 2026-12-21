@@ -1,0 +1,25 @@
+# 生产环境配置（SPRING_PROFILES_ACTIVE=prod）
+# 数据库/Redis 连接与跨域来源必须通过环境变量注入，禁止把生产凭据写入仓库
+server:
+  servlet:
+    session:
+      cookie:
+        secure: ${SESSION_COOKIE_SECURE:true}
+
+spring:
+  datasource:
+    url: ${DB_URL:}
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+miaomiao:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}
+  init:
+    admin-username: ${MM_ADMIN_USERNAME:}
+    admin-password: ${MM_ADMIN_PASSWORD:}

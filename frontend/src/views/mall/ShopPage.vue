@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { mallApi } from '../../api'
@@ -98,7 +99,7 @@ onMounted(loadShop)
         <div class="banner-mask"></div>
         <div class="banner-inner">
           <div class="shop-logo">
-            <img v-if="shop.logoUrl" :src="shop.logoUrl" :alt="shop.shopName" />
+            <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" :alt="shop.shopName" />
             <span v-else>🏪</span>
           </div>
           <div class="shop-main-info">

@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = "Stop"
-$base = "http://localhost:8080/api"
+. "$PSScriptRoot\smoke-config.ps1"
 $suffix = Get-Random -Minimum 1000 -Maximum 9999
 $pass = 0
 $fail = 0
@@ -202,7 +202,6 @@ Post "/orders/$o4Id/cancel" @{} $buyer | Out-Null
 Check "取消占单后其他买家可加购红 1 件" ((StatusOf "/cart/items" $buyer2 "POST" @{ skuId = $redSku; quantity = 1 }) -eq 200)
 
 # ---------- 清理冒烟数据 ----------
-$mysql = "D:\DevelopmentEnvironment\MySQL\MySQLServer8.0\bin\mysql.exe"
 $sql = @"
 SET FOREIGN_KEY_CHECKS=0;
 DELETE FROM order_card WHERE order_id IN (SELECT id FROM order_main WHERE user_id IN (SELECT id FROM sys_user WHERE username IN ('$bName','$b2Name')));
@@ -227,7 +226,7 @@ DELETE FROM merchant WHERE merchant_name = '阶段4店铺主体$suffix';
 DELETE FROM sys_user WHERE username IN ('$mName','$bName','$b2Name');
 SET FOREIGN_KEY_CHECKS=1;
 "@
-$prevErr = $ErrorActionPreference; $ErrorActionPreference = "Continue"; & $mysql -uroot -p123456 miaomiao -e $sql 2>$null; $ErrorActionPreference = $prevErr
+$prevErr = $ErrorActionPreference; $ErrorActionPreference = "Continue"; Invoke-SmokeSql $sql | Out-Null; $ErrorActionPreference = $prevErr
 Write-Output "清理脚本执行完成（退出码 $LASTEXITCODE）"
 Write-Output "==== 阶段4冒烟结果：通过 $pass 项，失败 $fail 项 ===="
 if ($fail -gt 0) { exit 1 }

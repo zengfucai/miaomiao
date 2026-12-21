@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -244,7 +245,7 @@ onMounted(load)
         <!-- 图片区 -->
         <div class="gallery">
           <div class="gallery-main">
-            <img v-if="activeImage" :src="activeImage" :alt="spu.name" />
+            <img v-if="activeImage" :src="resolveFileUrl(activeImage)" :alt="spu.name" />
             <div v-else class="gallery-placeholder">🐱</div>
             <span v-if="isVirtual" class="virtual-badge">虚拟商品 · 自动发货</span>
           </div>
@@ -256,7 +257,7 @@ onMounted(load)
               :class="{ active: activeImage === img }"
               @click="activeImage = img"
             >
-              <img :src="img" alt="" />
+              <img :src="resolveFileUrl(img)" alt="" />
             </div>
           </div>
         </div>
@@ -392,7 +393,7 @@ onMounted(load)
           <div class="desc-content" v-if="spu.description">{{ spu.description }}</div>
           <div class="mm-empty" v-else>商家暂未填写详细描述</div>
           <div class="desc-images" v-if="images.length > 1">
-            <img v-for="(img, idx) in images.slice(1)" :key="idx" :src="img" alt="" />
+            <img v-for="(img, idx) in images.slice(1)" :key="idx" :src="resolveFileUrl(img)" alt="" />
           </div>
         </div>
 
@@ -400,7 +401,7 @@ onMounted(load)
         <div class="mm-card shop-side-card" v-if="shop.id">
           <div class="shop-head">
             <div class="shop-logo">
-              <img v-if="shop.logoUrl" :src="shop.logoUrl" :alt="shop.shopName" />
+              <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" :alt="shop.shopName" />
               <span v-else>🏪</span>
             </div>
             <div>

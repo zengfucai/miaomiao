@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -412,7 +413,7 @@ onBeforeUnmount(() => {
               <div v-for="item in sub.items" :key="item.id" class="order-item">
                 <div class="item-row">
                   <div class="item-img" @click="router.push(`/products/${item.spuId}`)">
-                    <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.spuName" />
+                    <img v-if="item.imageUrl" :src="resolveFileUrl(item.imageUrl)" :alt="item.spuName" />
                     <span v-else>🐱</span>
                   </div>
                   <div class="item-main">
@@ -617,7 +618,7 @@ onBeforeUnmount(() => {
     <el-dialog v-model="asDialog" title="🛡️ 申请售后" width="520px" append-to-body>
       <div v-if="asItem" class="as-goods-preview">
         <div class="agp-img">
-          <img v-if="asItem.imageUrl" :src="asItem.imageUrl" :alt="asItem.spuName" />
+          <img v-if="asItem.imageUrl" :src="resolveFileUrl(asItem.imageUrl)" :alt="asItem.spuName" />
           <span v-else>🐱</span>
         </div>
         <div class="agp-info">

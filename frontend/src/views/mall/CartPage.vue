@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -201,7 +202,7 @@ onMounted(() => loadCart())
                 @change="(val) => toggleItem(item, val)"
               />
               <div class="item-img" @click="router.push(`/products/${item.spuId}`)">
-                <img v-if="item.image" :src="item.image" :alt="item.spuName" />
+                <img v-if="item.image" :src="resolveFileUrl(item.image)" :alt="item.spuName" />
                 <span v-else>🐱</span>
               </div>
               <div class="item-main">

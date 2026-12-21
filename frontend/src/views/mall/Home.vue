@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
@@ -162,7 +163,7 @@ onMounted(async () => {
         <div class="shop-grid" v-if="shops.length">
           <div v-for="s in shops" :key="s.id" class="shop-card" @click="router.push(`/shops/${s.id}`)">
             <div class="shop-logo">
-              <img v-if="s.logoUrl" :src="s.logoUrl" :alt="s.shopName" />
+              <img v-if="s.logoUrl" :src="resolveFileUrl(s.logoUrl)" :alt="s.shopName" />
               <span v-else>🏪</span>
             </div>
             <div class="shop-info">
