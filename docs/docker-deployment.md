@@ -60,9 +60,10 @@ cp .env.example .env
 编辑 `.env`，至少修改：
 
 - `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`REDIS_PASSWORD`、`MM_ADMIN_PASSWORD`
-- `CORS_ALLOWED_ORIGIN_PATTERNS`（填写实际访问域名）
 - `HTTP_PORT`（若更换对外端口）
 - `SESSION_COOKIE_SECURE=true`（HTTPS 访问时；纯 HTTP 直连调试可临时设 `false`）
+
+> 跨域来源默认写在 `application.yml` 中（匹配 `https://*.zengyu6239.cc.cd`），不需要在 `.env` 或服务器启动脚本里重复设置；只有需要临时覆盖时才设置 `CORS_ALLOWED_ORIGIN_PATTERNS`。
 
 生成随机密码示例：
 

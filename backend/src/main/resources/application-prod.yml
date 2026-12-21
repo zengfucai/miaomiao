@@ -1,5 +1,5 @@
 # 生产环境配置（SPRING_PROFILES_ACTIVE=prod）
-# 数据库/Redis 连接与跨域来源必须通过环境变量注入，禁止把生产凭据写入仓库
+# 数据库/Redis 连接与凭据必须通过环境变量注入，禁止把生产凭据写入仓库
 server:
   servlet:
     session:
@@ -19,7 +19,7 @@ spring:
 
 miaomiao:
   cors:
-    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,https://*.zengyu6239.cc.cd}
   init:
     admin-username: ${MM_ADMIN_USERNAME:}
     admin-password: ${MM_ADMIN_PASSWORD:}

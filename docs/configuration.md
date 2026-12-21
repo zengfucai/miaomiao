@@ -23,7 +23,7 @@
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | 数据库地址、端口、库名 | `localhost` / `3306` / `miaomiao` |
 | `DB_USERNAME` / `DB_PASSWORD` | 数据库账号密码 | 本地开发默认值 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Redis 连接 | `localhost` / `6379` / 本地默认 |
-| `CORS_ALLOWED_ORIGIN_PATTERNS` | 允许跨域的前端来源，英文逗号分隔 | 本机与现有站点域名 |
+| `CORS_ALLOWED_ORIGIN_PATTERNS` | 可选覆盖；默认值在 `application.yml`，允许本机及 `https://*.zengyu6239.cc.cd` | 代码默认值 |
 | `WS_ALLOWED_ORIGIN_PATTERNS` | WebSocket 允许的 Origin，英文逗号分隔 | `*` |
 | `SESSION_COOKIE_SAME_SITE` / `SESSION_COOKIE_SECURE` | 会话 Cookie 策略 | `lax` / `false` |
 | `MM_ADMIN_USERNAME` / `MM_ADMIN_PASSWORD` | 首次初始化超级管理员 | 本地开发默认 |
@@ -31,7 +31,7 @@
 | `MANAGEMENT_HEALTH_SHOW_DETAILS` | 健康检查是否展示依赖明细 | `never` |
 | `LOG_LEVEL_APP` | 业务包日志级别 | `INFO` |
 
-`CorsConfig` 不再包含任何域名或 IP 字面量，只读取 `miaomiao.cors.allowed-origin-patterns`。同域反向代理部署时可将该变量留空。
+`CorsConfig` 不再包含任何域名或 IP 字面量，只读取 `miaomiao.cors.allowed-origin-patterns`。普通域名配置默认写在代码配置文件中，**不需要在服务器启动脚本或部署环境变量里重复设置**；环境变量仅用于特殊情况下临时覆盖，且一旦设置就会覆盖代码默认值。
 
 生产环境示例（仅示意，不要提交真实值）：
 
@@ -47,7 +47,6 @@ export REDIS_HOST=127.0.0.1
 export REDIS_PORT=6379
 export REDIS_PASSWORD='<生产 Redis 密码>'
 export SESSION_COOKIE_SECURE=true
-export CORS_ALLOWED_ORIGIN_PATTERNS='https://your-domain.example'
 ```
 
 ## 2. 前端配置

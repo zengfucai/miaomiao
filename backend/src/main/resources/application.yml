@@ -37,7 +37,7 @@ mybatis:
 miaomiao:
   cors:
     # 允许跨域的前端来源（支持通配符），多个用英文逗号分隔；同域反向代理部署可留空
-    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,https://*.zengyu6239.cc.cd}
   ws:
     # WebSocket 允许的 Origin 模式（逗号分隔），支持环境变量 WS_ALLOWED_ORIGIN_PATTERNS 覆盖
     allowed-origin-patterns: ${WS_ALLOWED_ORIGIN_PATTERNS:*}
