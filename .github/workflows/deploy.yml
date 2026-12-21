@@ -94,21 +94,23 @@ jobs:
 
       - name: 替换前端并重启后端
         run: |
-          ssh -i ~/.ssh/miaomiao_deploy -p $SSH_PORT -o StrictHostKeyChecking=no $SSH_USER@$SSH_HOST "
-            set -e
-            mkdir -p $WEB_ROOT
-            rm -rf $WEB_ROOT/*
-            cp -r /root/dist-new/* $WEB_ROOT/
-            rm -rf /root/dist-new
-            if [ -f $START_SCRIPT ]; then
-              sed -i 's/$OLD_BACKEND_JAR/$BACKEND_JAR/g' $START_SCRIPT
-            fi
-            pkill -f '[m]iaomiao-backend' || true
-            pkill -f '[m]inistock-backend' || true
-            sleep 2
-            if [ -f $START_SCRIPT ]; then
-              bash $START_SCRIPT
-            else
-              nohup java -jar /root/$BACKEND_JAR > /root/miaomiao.log 2>&1 &
-            fi
-          "
+          ssh -i ~/.ssh/miaomiao_deploy -p $SSH_PORT -o StrictHostKeyChecking=no $SSH_USER@$SSH_HOST \
+            "WEB_ROOT='$WEB_ROOT' BACKEND_JAR='$BACKEND_JAR' OLD_BACKEND_JAR='$OLD_BACKEND_JAR' START_SCRIPT='$START_SCRIPT' bash -s" <<'REMOTE'
+          set -e
+          mkdir -p "$WEB_ROOT"
+          rm -rf "$WEB_ROOT"/*
+          cp -r /root/dist-new/* "$WEB_ROOT"/
+          rm -rf /root/dist-new
+          if [ -f "$START_SCRIPT" ]; then
+            sed -i "s/$OLD_BACKEND_JAR/$BACKEND_JAR/g" "$START_SCRIPT"
+          fi
+          # 只匹配 java 进程，避免 pkill 误杀当前 SSH shell（其命令行或脚本文本中可能包含 jar 名）
+          pkill -f '(^|/)java .*miaomiao-backend' || true
+          pkill -f '(^|/)java .*ministock-backend' || true
+          sleep 2
+          if [ -f "$START_SCRIPT" ]; then
+            bash "$START_SCRIPT"
+          else
+            nohup java -jar "/root/$BACKEND_JAR" > /root/miaomiao.log 2>&1 &
+          fi
+          REMOTE
