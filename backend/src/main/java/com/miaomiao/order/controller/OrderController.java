@@ -80,10 +80,5 @@ public class OrderController {
         return ApiResponse.ok(aftersaleService.apply(AuthContext.currentUserId(), id, body));
     }
 
-    /** 线下转账：提交转账凭证，等待平台财务审核 */
-    @PostMapping("/{id}/pay/offline")
-    public ApiResponse<Map<String, Object>> payOffline(@PathVariable Long id,
-                                                       @RequestBody Map<String, Object> body) {
-        return ApiResponse.ok(paymentService.submitOffline(AuthContext.currentUserId(), id, body));
-    }
+    
 }

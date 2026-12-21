@@ -314,9 +314,7 @@ export const orderApi = {
   pay (id, method) {
     return http.post(`/orders/${id}/pay`, { method })
   },
-  payOffline (id, data) {
-    return http.post(`/orders/${id}/pay/offline`, data)
-  },
+  
   confirmReceipt (id, data) {
     return http.post(`/orders/${id}/confirm-receipt`, data || {})
   },
@@ -385,11 +383,7 @@ export const adminAftersaleApi = {
   }
 }
 
-export const paymentApi = {
-  offlineInfo () {
-    return http.get('/payments/offline-info')
-  }
-}
+
 
 // ================= 喵币钱包 =================
 export const walletApi = {
@@ -425,17 +419,7 @@ export const adminWalletApi = {
   }
 }
 
-export const adminPaymentApi = {
-  offlineList (params) {
-    return http.get('/admin/payments/offline', { params })
-  },
-  approve (paymentId) {
-    return http.post(`/admin/payments/offline/${paymentId}/approve`)
-  },
-  reject (paymentId, reason) {
-    return http.post(`/admin/payments/offline/${paymentId}/reject`, { reason })
-  }
-}
+
 
 export const shopFinanceApi = {
   account (shopId) {

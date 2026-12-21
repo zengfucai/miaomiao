@@ -60,7 +60,7 @@ const routes = [
       { path: 'brands', name: 'adminBrands', component: () => import('../views/admin/Brands.vue'), meta: { permission: 'admin:brand:manage' } },
       { path: 'products', name: 'adminProducts', component: () => import('../views/admin/ProductReview.vue'), meta: { permission: 'admin:product:review' } },
       { path: 'wallet-recharges', name: 'adminWalletRecharges', component: () => import('../views/admin/WalletRecharge.vue'), meta: { permission: 'admin:finance:manage' } },
-      { path: 'payments', name: 'adminPayments', component: () => import('../views/admin/OfflinePayments.vue'), meta: { permission: 'admin:finance:manage' } },
+      
       { path: 'finance', name: 'adminFinance', component: () => import('../views/admin/Finance.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:overview:view' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },

@@ -26,7 +26,6 @@ const keyword = ref('')
 const tabs = [
   { label: '全部订单', value: '' },
   { label: '待支付', value: 'PENDING_PAYMENT' },
-  { label: '转账审核中', value: 'PAYMENT_REVIEW' },
   { label: '待发货', value: 'PAID' },
   { label: '已发货', value: 'SHIPPED' },
   { label: '已完成', value: 'COMPLETED' },
@@ -36,7 +35,6 @@ const tabs = [
 
 const statusMeta = {
   PENDING_PAYMENT: { text: '待支付', type: 'warning' },
-  PAYMENT_REVIEW: { text: '线下转账审核中', type: 'primary' },
   PAID: { text: '已支付 · 待发货', type: 'success' },
   SHIPPED: { text: '已发货', type: 'primary' },
   COMPLETED: { text: '已完成', type: 'success' },

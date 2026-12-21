@@ -3,7 +3,6 @@ package com.miaomiao.payment.service;
 import com.miaomiao.cardkey.entity.CardKey;
 import com.miaomiao.cardkey.service.CardKeyService;
 import com.miaomiao.common.BusinessException;
-import com.miaomiao.common.PageResult;
 import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.inventory.service.InventoryService;
@@ -20,7 +19,6 @@ import com.miaomiao.order.service.OrderService;
 import com.miaomiao.payment.entity.PaymentRecord;
 import com.miaomiao.payment.mapper.PaymentRecordMapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,13 +29,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 支付服务：模拟支付（即时成功）、线下转账（提交凭证 → 平台财务审核）、支付成功后的库存确认与卡密发放。
+ * 支付服务：统一支付入口与支付成功后的库存确认、卡密发放。
  */
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
-
-    private static final int OFFLINE_REVIEW_DAYS = 7;
 
     private final OrderService orderService;
     private final OrderMainMapper orderMainMapper;
@@ -51,7 +47,6 @@ public class PaymentService {
     private final FulfillmentService fulfillmentService;
     private final FinanceService financeService;
     private final com.miaomiao.operation.service.OperationService operationService;
-    private final JdbcTemplate jdbcTemplate;
     private final List<PayService> payServices;
 
     // ==================================================================
@@ -115,169 +110,6 @@ public class PaymentService {
     }
 
     // ==================================================================
-    // 线下转账：买家提交凭证
-    // ==================================================================
-
-    @Transactional
-    public Map<String, Object> submitOffline(Long userId, Long orderId, Map<String, Object> body) {
-        OrderMain order = lockOwnedOrder(userId, orderId);
-        String status = order.getStatus();
-        if ("PAYMENT_REVIEW".equals(status)) {
-            throw new BusinessException("线下转账凭证已提交，请耐心等待平台财务审核");
-        }
-        if ("PAID".equals(status)) {
-            throw new BusinessException("订单已支付，请勿重复提交");
-        }
-        if ("CANCELLED".equals(status)) {
-            throw new BusinessException("订单已取消，无法支付");
-        }
-        if (!"PENDING_PAYMENT".equals(status)) {
-            throw new BusinessException("当前订单状态不可支付");
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (order.getPayTimeoutAt() != null && now.isAfter(order.getPayTimeoutAt())) {
-            throw new BusinessException("订单已超时未支付，请重新下单");
-        }
-        String transferNo = body == null || body.get("transferNo") == null ? "" : body.get("transferNo").toString().trim();
-        String payerName = body == null || body.get("payerName") == null ? "" : body.get("payerName").toString().trim();
-        String remark = body == null || body.get("remark") == null ? null : body.get("remark").toString().trim();
-        if (transferNo.length() < 4 || transferNo.length() > 80) {
-            throw new BusinessException("请填写 4~80 个字符的转账流水号/回单号");
-        }
-        if (payerName.length() < 2 || payerName.length() > 60) {
-            throw new BusinessException("请填写 2~60 个字符的付款人姓名");
-        }
-        if (remark != null && remark.isEmpty()) remark = null;
-        if (remark != null && remark.length() > 200) {
-            throw new BusinessException("转账备注不能超过 200 个字符");
-        }
-        if (body != null && body.get("amount") != null && !body.get("amount").toString().isBlank()) {
-            try {
-                BigDecimal paid = new BigDecimal(body.get("amount").toString().trim());
-                if (paid.compareTo(order.getPayableAmount()) != 0) {
-                    throw new BusinessException("转账金额与订单应付金额 ¥" + order.getPayableAmount() + " 不一致");
-                }
-            } catch (NumberFormatException e) {
-                throw new BusinessException("转账金额格式不正确");
-            }
-        }
-
-        PaymentRecord pay = new PaymentRecord();
-        pay.setPaymentNo(orderService.generatePaymentNo());
-        pay.setOrderId(order.getId());
-        pay.setOrderNo(order.getOrderNo());
-        pay.setUserId(userId);
-        pay.setMethod("OFFLINE_TRANSFER");
-        pay.setAmount(order.getPayableAmount());
-        pay.setStatus("PENDING");
-        pay.setChannelTxnNo(transferNo);
-        pay.setPayerName(payerName);
-        pay.setRemark(remark);
-        paymentMapper.insert(pay);
-
-        LocalDateTime reviewDeadline = now.plusDays(OFFLINE_REVIEW_DAYS);
-        int rows = orderMainMapper.updateStatusToReview(order.getId(), "PENDING_PAYMENT", "PAYMENT_REVIEW",
-                "OFFLINE_TRANSFER", reviewDeadline);
-        if (rows != 1) {
-            throw new BusinessException(409, "订单状态已变更，请刷新后重试");
-        }
-        orderSubMapper.updateStatusByOrder(order.getId(), "PENDING_PAYMENT", "PAYMENT_REVIEW");
-        // 审核期间延长库存预占，避免预占先到期释放
-        for (OrderItem item : orderItemMapper.listByOrderId(order.getId())) {
-            inventoryService.extendReservationExpire("ORDER_ITEM", item.getId(), reviewDeadline.plusDays(1));
-        }
-        log(order.getId(), "PENDING_PAYMENT", "PAYMENT_REVIEW", "BUYER", userId,
-                "提交线下转账凭证，流水号：" + transferNo + "，付款人：" + payerName);
-        return orderService.detailById(orderId);
-    }
-
-    // ==================================================================
-    // 平台财务：线下转账审核
-    // ==================================================================
-
-    public PageResult<PaymentRecord> listOffline(String status, int page, int size) {
-        int p = Math.max(page, 1);
-        int s = Math.min(Math.max(size, 1), 100);
-        String st = status == null ? null : status.trim().toUpperCase();
-        if (st != null && (st.isEmpty() || "ALL".equals(st))) st = null;
-        long total = paymentMapper.countOffline(st);
-        List<PaymentRecord> list = paymentMapper.listOffline(st, (p - 1) * s, s);
-        return new PageResult<>(list, total, p, s);
-    }
-
-    @Transactional
-    public Map<String, Object> approveOffline(Long adminId, Long paymentId) {
-        PaymentRecord pay = lockOfflinePayment(paymentId);
-        OrderMain order = orderMainMapper.findByIdForUpdate(pay.getOrderId());
-        if (order == null) {
-            throw new BusinessException(404, "订单不存在");
-        }
-        if (!"PAYMENT_REVIEW".equals(order.getStatus())) {
-            throw new BusinessException(409, "订单当前状态为「" + OrderService.statusText(order.getStatus()) + "」，无法确认收款");
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (paymentMapper.markSuccess(paymentId, now, adminId, now, "平台财务确认到账") != 1) {
-            throw new BusinessException(409, "支付单状态已变更，请刷新重试");
-        }
-        completePayment(order, "PAYMENT_REVIEW", "OFFLINE_TRANSFER", now, "PLATFORM", adminId,
-                "线下转账审核通过，确认收款");
-        return orderService.detailById(order.getId());
-    }
-
-    @Transactional
-    public Map<String, Object> rejectOffline(Long adminId, Long paymentId, String reason) {
-        String r = reason == null ? "" : reason.trim();
-        if (r.length() < 2 || r.length() > 200) {
-            throw new BusinessException("请填写 2~200 个字符的驳回原因");
-        }
-        PaymentRecord pay = lockOfflinePayment(paymentId);
-        OrderMain order = orderMainMapper.findByIdForUpdate(pay.getOrderId());
-        if (order == null) {
-            throw new BusinessException(404, "订单不存在");
-        }
-        if (!"PAYMENT_REVIEW".equals(order.getStatus())) {
-            throw new BusinessException(409, "订单当前状态为「" + OrderService.statusText(order.getStatus()) + "」，无法驳回");
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (paymentMapper.markFailed(paymentId, adminId, now, "平台财务驳回：" + r) != 1) {
-            throw new BusinessException(409, "支付单状态已变更，请刷新重试");
-        }
-        int timeoutMinutes = configInt("order.pay_timeout_minutes", 30);
-        LocalDateTime newTimeout = now.plusMinutes(timeoutMinutes);
-        if (orderMainMapper.revertReviewToPending(order.getId(), newTimeout) != 1) {
-            throw new BusinessException(409, "订单状态已变更，请刷新重试");
-        }
-        orderSubMapper.updateStatusByOrder(order.getId(), "PAYMENT_REVIEW", "PENDING_PAYMENT");
-        for (OrderItem item : orderItemMapper.listByOrderId(order.getId())) {
-            inventoryService.extendReservationExpire("ORDER_ITEM", item.getId(), newTimeout.plusMinutes(5));
-        }
-        log(order.getId(), "PAYMENT_REVIEW", "PENDING_PAYMENT", "PLATFORM", adminId,
-                "线下转账审核驳回：" + r + "，请重新支付或联系客服");
-        return orderService.detailById(order.getId());
-    }
-
-    public Map<String, Object> offlineInfo() {
-        Map<String, String> cfg = new LinkedHashMap<>();
-        for (String key : List.of("payment.offline_account_name", "payment.offline_bank_name",
-                "payment.offline_account_no", "payment.offline_tip")) {
-            cfg.put(key, "");
-        }
-        try {
-            jdbcTemplate.query("SELECT config_key, config_value FROM system_config WHERE config_key LIKE 'payment.offline%'",
-                    rs -> {
-                        cfg.put(rs.getString("config_key"), rs.getString("config_value"));
-                    });
-        } catch (Exception ignored) {
-        }
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("accountName", cfg.get("payment.offline_account_name"));
-        m.put("bankName", cfg.get("payment.offline_bank_name"));
-        m.put("accountNo", cfg.get("payment.offline_account_no"));
-        m.put("tip", cfg.get("payment.offline_tip"));
-        return m;
-    }
-
-    // ==================================================================
     // 内部
     // ==================================================================
 
@@ -289,19 +121,6 @@ public class PaymentService {
         return order;
     }
 
-    private PaymentRecord lockOfflinePayment(Long paymentId) {
-        PaymentRecord pay = paymentMapper.findByIdForUpdate(paymentId);
-        if (pay == null) {
-            throw new BusinessException(404, "支付单不存在");
-        }
-        if (!"OFFLINE_TRANSFER".equals(pay.getMethod())) {
-            throw new BusinessException("该支付单不是线下转账单");
-        }
-        if (!"PENDING".equals(pay.getStatus())) {
-            throw new BusinessException("该支付单已处理，请勿重复操作");
-        }
-        return pay;
-    }
 
     /**
      * 支付成功收口：子订单转已支付 → 确认库存预占（预占转已售）→ 卡密商品分配卡密 → 总订单已支付 → 状态日志。
@@ -356,13 +175,4 @@ public class PaymentService {
         statusLogMapper.insert(l);
     }
 
-    private int configInt(String key, int def) {
-        try {
-            String v = jdbcTemplate.queryForObject(
-                    "SELECT config_value FROM system_config WHERE config_key = ?", String.class, key);
-            return v == null ? def : Integer.parseInt(v.trim());
-        } catch (Exception e) {
-            return def;
-        }
-    }
 }

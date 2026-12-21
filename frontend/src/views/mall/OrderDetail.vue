@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
-import { orderApi, paymentApi, walletApi } from '../../api'
+import { orderApi, walletApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -22,7 +22,6 @@ const nowTs = ref(Date.now())
 let timer = null
 let expiredReloaded = false
 
-const offlineDialog = ref(false)
 const walletBalance = ref(0)
 const walletLoaded = ref(false)
 const walletLoading = ref(false)
@@ -90,14 +89,8 @@ async function guideRechargeWallet () {
     router.push({ path: '/wallet/recharge', query: { redirect: `/orders/${order.value.id}` } })
   } catch (e) {}
 }
-const offlineInfo = ref(null)
-const offlineInfoLoading = ref(false)
-const offlineSubmitting = ref(false)
-const offlineForm = reactive({ payerName: '', transferNo: '', remark: '' })
-
 const statusMeta = {
   PENDING_PAYMENT: { text: '待支付', type: 'warning', icon: '⏳', desc: '请在倒计时结束前完成支付，超时订单将自动取消' },
-  PAYMENT_REVIEW: { text: '线下转账审核中', type: 'primary', icon: '🏦', desc: '转账凭证已提交，平台财务核实到账后订单将自动变为已支付' },
   PAID: { text: '已支付 · 待发货', type: 'success', icon: '✅', desc: '支付成功！商家正在备货，发货后可在此查看包裹物流与预计送达进度' },
   SHIPPED: { text: '已发货', type: 'primary', icon: '🚚', desc: '商家已发货，请注意查收包裹；收到货后请及时确认收货，超时将自动确认' },
   COMPLETED: { text: '已完成', type: 'success', icon: '🎉', desc: '订单已完成，感谢您的支持！如有问题可在商品上申请售后' },
@@ -156,10 +149,7 @@ const countdownText = computed(() => {
   const sec = s % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 })
-const latestOfflinePayment = computed(() => {
-  const list = order.value?.payments || []
-  return list.find((p) => p.method === 'OFFLINE_TRANSFER') || null
-})
+
 
 function specText (spec) {
   if (!spec || typeof spec !== 'object') return ''
@@ -231,45 +221,7 @@ function fallbackCopy (text, done) {
 
 
 
-async function openOffline () {
-  offlineDialog.value = true
-  offlineForm.payerName = ''
-  offlineForm.transferNo = ''
-  offlineForm.remark = ''
-  if (!offlineInfo.value) {
-    offlineInfoLoading.value = true
-    try {
-      offlineInfo.value = await paymentApi.offlineInfo()
-    } finally {
-      offlineInfoLoading.value = false
-    }
-  }
-}
 
-async function submitOffline () {
-  if (offlineForm.payerName.trim().length < 2) {
-    ElMessage.warning('请填写付款人姓名（至少 2 个字符）')
-    return
-  }
-  if (offlineForm.transferNo.trim().length < 4) {
-    ElMessage.warning('请填写转账流水号/回单号（至少 4 个字符）')
-    return
-  }
-  offlineSubmitting.value = true
-  try {
-    const data = await orderApi.payOffline(order.value.id, {
-      payerName: offlineForm.payerName.trim(),
-      transferNo: offlineForm.transferNo.trim(),
-      remark: offlineForm.remark.trim() || undefined,
-      amount: order.value.payableAmount
-    })
-    applyOrder(data)
-    offlineDialog.value = false
-    ElMessage.success('转账凭证已提交，等待平台财务审核')
-  } finally {
-    offlineSubmitting.value = false
-  }
-}
 
 async function cancelOrder () {
   await ElMessageBox.confirm('确定取消该订单吗？取消后占用的库存会立即释放。', '取消订单', {
@@ -435,21 +387,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 线下转账审核中 -->
-      <div v-else-if="order.status === 'PAYMENT_REVIEW'" class="mm-card review-panel">
-        <div class="review-title">🏦 线下转账凭证已提交，等待平台财务审核</div>
-        <div v-if="latestOfflinePayment" class="review-grid">
-          <div><span class="mm-muted">付款人</span><b>{{ latestOfflinePayment.payerName }}</b></div>
-          <div><span class="mm-muted">转账流水号</span><b>{{ latestOfflinePayment.channelTxnNo }}</b></div>
-          <div><span class="mm-muted">转账金额</span><b>¥{{ Number(latestOfflinePayment.amount).toFixed(2) }}</b></div>
-          <div><span class="mm-muted">提交时间</span><b>{{ latestOfflinePayment.createdAt?.replace('T', ' ') }}</b></div>
-          <div v-if="latestOfflinePayment.remark" class="full"><span class="mm-muted">备注</span><b>{{ latestOfflinePayment.remark }}</b></div>
-        </div>
-        <div class="review-actions">
-          <span class="mm-muted">审核期间库存已为你保留，无需重复支付</span>
-          <el-button type="primary" plain round size="small" @click="reload">刷新审核状态</el-button>
-        </div>
-      </div>
+      
 
       <div class="detail-grid">
         <div class="detail-main">
@@ -649,49 +587,6 @@ onBeforeUnmount(() => {
         </aside>
       </div>
     </template>
-
-    <!-- 线下转账弹窗 -->
-    <el-dialog v-model="offlineDialog" title="🏦 线下转账" width="560px" append-to-body>
-      <div v-loading="offlineInfoLoading">
-        <div class="offline-amount-box">
-          <span>请转账金额</span>
-          <b>¥{{ Number(order?.payableAmount || 0).toFixed(2) }}</b>
-        </div>
-        <div class="offline-account" v-if="offlineInfo">
-          <div class="oa-row">
-            <span class="oa-label">收款户名</span>
-            <span class="oa-val">{{ offlineInfo.accountName }}</span>
-            <el-button text size="small" :icon="CopyDocument" @click="copy(offlineInfo.accountName, '户名')">复制</el-button>
-          </div>
-          <div class="oa-row">
-            <span class="oa-label">开户银行</span>
-            <span class="oa-val">{{ offlineInfo.bankName }}</span>
-          </div>
-          <div class="oa-row">
-            <span class="oa-label">收款账号</span>
-            <span class="oa-val mono">{{ offlineInfo.accountNo }}</span>
-            <el-button text size="small" :icon="CopyDocument" @click="copy(offlineInfo.accountNo, '账号')">复制</el-button>
-          </div>
-          <div class="oa-tip">💡 {{ offlineInfo.tip }}</div>
-        </div>
-        <el-form label-position="top" class="offline-form">
-          <el-form-item label="付款人姓名" required>
-            <el-input v-model="offlineForm.payerName" maxlength="60" placeholder="与银行转账付款人一致" />
-          </el-form-item>
-          <el-form-item label="转账流水号 / 回单号" required>
-            <el-input v-model="offlineForm.transferNo" maxlength="80" placeholder="银行回单上的交易流水号，便于财务核对" />
-          </el-form-item>
-          <el-form-item label="备注（选填）">
-            <el-input v-model="offlineForm.remark" type="textarea" :rows="2" maxlength="200" placeholder="如：转账时间、转账银行等" />
-          </el-form-item>
-        </el-form>
-        <div class="mm-muted offline-notice">提交后订单将进入「线下转账审核中」，平台财务确认到账后自动完成支付。</div>
-      </div>
-      <template #footer>
-        <el-button @click="offlineDialog = false">取消</el-button>
-        <el-button type="primary" :loading="offlineSubmitting" @click="submitOffline">我已转账，提交凭证</el-button>
-      </template>
-    </el-dialog>
 
     <!-- 申请售后弹窗 -->
     <el-dialog v-model="asDialog" title="🛡️ 申请售后" width="520px" append-to-body>
@@ -1093,9 +988,7 @@ onBeforeUnmount(() => {
   font-size: 22px;
   flex-shrink: 0;
 }
-.pay-method.offline .pm-icon {
-  background: var(--mm-color-warning-soft);
-}
+
 .pay-method.wallet {
   border-color: var(--mm-color-primary);
   background: var(--mm-color-primary-softer);
@@ -1158,38 +1051,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   margin-top: 10px;
 }
-.review-panel {
-  margin-bottom: 16px;
-  border: 1.5px solid var(--mm-color-info-soft);
-  background: var(--mm-bg-page);
-}
-.review-title {
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-.review-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 10px 16px;
-}
-.review-grid > div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 14px;
-}
-.review-grid > div.full {
-  grid-column: 1 / -1;
-}
-.review-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 14px;
-  gap: 10px;
-  flex-wrap: wrap;
-}
+
 .detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 330px;
@@ -1525,58 +1387,7 @@ onBeforeUnmount(() => {
   margin-top: 6px;
   color: var(--mm-text-3);
 }
-.offline-amount-box {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: var(--mm-primary-soft);
-  border-radius: 10px;
-  padding: 12px 16px;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
-.offline-amount-box b {
-  color: var(--mm-primary);
-  font-size: 24px;
-}
-.offline-account {
-  border: 1px solid var(--mm-border);
-  border-radius: 10px;
-  padding: 12px 14px;
-  background: var(--mm-bg-page);
-  margin-bottom: 14px;
-}
-.oa-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  padding: 4px 0;
-}
-.oa-label {
-  width: 72px;
-  color: var(--mm-text-secondary);
-  flex-shrink: 0;
-}
-.oa-val {
-  flex: 1;
-  font-weight: 600;
-  word-break: break-all;
-}
-.oa-val.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.oa-tip {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--mm-border);
-  font-size: 12px;
-  color: var(--mm-text-secondary);
-  line-height: 1.6;
-}
-.offline-notice {
-  line-height: 1.6;
-}
+
 @media (max-width: 900px) {
   .detail-grid {
     grid-template-columns: 1fr;
