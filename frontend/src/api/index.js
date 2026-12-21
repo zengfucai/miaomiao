@@ -116,3 +116,117 @@ export const adminApi = {
     return http.get('/admin/login-logs')
   }
 }
+
+export const catalogApi = {
+  publicCategories () {
+    return http.get('/catalog/categories/tree')
+  },
+  publicBrands () {
+    return http.get('/catalog/brands')
+  }
+}
+
+export const sellerProductApi = {
+  list (shopId, params) {
+    return http.get(`/shops/${shopId}/products`, { params })
+  },
+  detail (shopId, spuId) {
+    return http.get(`/shops/${shopId}/products/${spuId}`)
+  },
+  create (shopId, data) {
+    return http.post(`/shops/${shopId}/products`, data)
+  },
+  update (shopId, spuId, data) {
+    return http.put(`/shops/${shopId}/products/${spuId}`, data)
+  },
+  submit (shopId, spuId) {
+    return http.post(`/shops/${shopId}/products/${spuId}/submit`)
+  },
+  publish (shopId, spuId) {
+    return http.post(`/shops/${shopId}/products/${spuId}/publish`)
+  },
+  offSale (shopId, spuId) {
+    return http.post(`/shops/${shopId}/products/${spuId}/off-sale`)
+  }
+}
+
+export const freightApi = {
+  list (shopId) {
+    return http.get(`/shops/${shopId}/freight-templates`)
+  },
+  create (shopId, data) {
+    return http.post(`/shops/${shopId}/freight-templates`, data)
+  },
+  update (shopId, id, data) {
+    return http.put(`/shops/${shopId}/freight-templates/${id}`, data)
+  },
+  disable (shopId, id) {
+    return http.delete(`/shops/${shopId}/freight-templates/${id}`)
+  },
+  calculate (data) {
+    return http.post('/freight/calculate', data)
+  }
+}
+
+export const inventoryApi = {
+  detail (shopId, skuId) {
+    return http.get(`/shops/${shopId}/skus/${skuId}/inventory`)
+  },
+  adjust (shopId, skuId, data) {
+    return http.post(`/shops/${shopId}/skus/${skuId}/inventory/adjust`, data)
+  },
+  flows (shopId, skuId, params) {
+    return http.get(`/shops/${shopId}/skus/${skuId}/inventory/flows`, { params })
+  }
+}
+
+export const cardApi = {
+  list (shopId, spuId, skuId, params) {
+    return http.get(`/shops/${shopId}/products/${spuId}/skus/${skuId}/cards`, { params })
+  },
+  importCards (shopId, spuId, skuId, cards) {
+    return http.post(`/shops/${shopId}/products/${spuId}/skus/${skuId}/cards/import`, { cards })
+  },
+  voidCard (shopId, spuId, skuId, cardId) {
+    return http.post(`/shops/${shopId}/products/${spuId}/skus/${skuId}/cards/${cardId}/void`)
+  }
+}
+
+export const adminCatalogApi = {
+  categories () {
+    return http.get('/admin/categories')
+  },
+  createCategory (data) {
+    return http.post('/admin/categories', data)
+  },
+  updateCategory (id, data) {
+    return http.put(`/admin/categories/${id}`, data)
+  },
+  brands () {
+    return http.get('/admin/brands')
+  },
+  createBrand (data) {
+    return http.post('/admin/brands', data)
+  },
+  updateBrand (id, data) {
+    return http.put(`/admin/brands/${id}`, data)
+  }
+}
+
+export const adminProductApi = {
+  list (params) {
+    return http.get('/admin/products', { params })
+  },
+  detail (spuId) {
+    return http.get(`/admin/products/${spuId}`)
+  },
+  review (spuId, approve, reason) {
+    return http.post(`/admin/products/${spuId}/review`, { approve, reason })
+  },
+  freeze (spuId, reason) {
+    return http.post(`/admin/products/${spuId}/freeze`, { reason })
+  },
+  unfreeze (spuId) {
+    return http.post(`/admin/products/${spuId}/unfreeze`, {})
+  }
+}

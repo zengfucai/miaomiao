@@ -133,12 +133,16 @@ onMounted(load)
         <div>
           <h2 class="mm-title">{{ shop?.shopName || '店铺详情' }}</h2>
           <div class="mm-muted">
-            商家主体：{{ shop?.merchantName }} · 我的身份：{{ isOwner ? '商家负责人' : (shop?.myRoleName || '员工') }}
+            商家主体：{{ shop?.merchantName }} · 我的身份：{{ isOwner ? '商家负责人' : (shop?.identityName || shop?.myRoleName || '员工') }}
           </div>
         </div>
-        <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
-          {{ statusMap[shop.status]?.label || shop.status }}
-        </el-tag>
+        <div class="shop-nav">
+          <el-button type="primary" @click="router.push(`/merchant/shops/${shopId}/products`)">商品管理</el-button>
+          <el-button @click="router.push(`/merchant/shops/${shopId}/freight`)">运费模板</el-button>
+          <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
+            {{ statusMap[shop.status]?.label || shop.status }}
+          </el-tag>
+        </div>
       </div>
       <el-alert
         v-if="shop?.status === 'REJECTED' && shop?.rejectReason"
@@ -264,6 +268,13 @@ onMounted(load)
 
 .head .mm-title {
   margin-bottom: 6px;
+}
+
+.shop-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .mb16 {

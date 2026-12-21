@@ -36,6 +36,7 @@ public class UserService {
     private final LoginLogMapper loginLogMapper;
     private final BCryptPasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final com.miaomiao.security.LoginRateLimiter loginRateLimiter;
 
     // ------------------------------------------------------------------
     // 注册 / 登录
@@ -77,11 +78,13 @@ public class UserService {
 
     public LoginUser login(LoginRequest req) {
         String username = req.getUsername().trim();
+        loginRateLimiter.checkNotLocked(username);
         SysUser user = userMapper.findByUsername(username);
         String ip = WebUtils.currentIp();
         String ua = WebUtils.currentUserAgent();
 
         if (user == null || !passwordEncoder.matches(req.getPassword(), user.getPassword())) {
+            loginRateLimiter.recordFailure(username);
             saveLoginLog(user == null ? null : user.getId(), username, ip, ua, false, "用户名或密码错误");
             throw new BusinessException("用户名或密码错误");
         }
@@ -89,6 +92,7 @@ public class UserService {
             saveLoginLog(user.getId(), username, ip, ua, false, "账号已被禁用");
             throw new BusinessException("账号已被禁用，请联系平台");
         }
+        loginRateLimiter.clear(username);
         saveLoginLog(user.getId(), username, ip, ua, true, null);
         return buildLoginUser(user.getId());
     }

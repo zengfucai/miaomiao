@@ -1,0 +1,170 @@
+package com.miaomiao.product.mapper;
+
+import com.miaomiao.product.entity.ProductReviewRecord;
+import com.miaomiao.product.entity.ProductSku;
+import com.miaomiao.product.entity.ProductSpu;
+import org.apache.ibatis.annotations.*;
+
+import java.util.List;
+
+@Mapper
+public interface ProductMapper {
+
+    // ---------------- SPU ----------------
+
+    @Select("SELECT * FROM product_spu WHERE id = #{id}")
+    ProductSpu findSpuById(Long id);
+
+    @Select("""
+            <script>
+            SELECT s.*, c.name AS category_name, b.name AS brand_name, sh.shop_name AS shop_name
+            FROM product_spu s
+            LEFT JOIN product_category c ON c.id = s.category_id
+            LEFT JOIN product_brand b ON b.id = s.brand_id
+            LEFT JOIN shop sh ON sh.id = s.shop_id
+            WHERE 1 = 1
+            <if test="shopId != null"> AND s.shop_id = #{shopId}</if>
+            <if test="status != null and status != ''"> AND s.status = #{status}</if>
+            <if test="keyword != null and keyword != ''"> AND s.name LIKE CONCAT('%', #{keyword}, '%')</if>
+            ORDER BY s.id DESC
+            LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<ProductSpu> searchSpus(@Param("shopId") Long shopId,
+                                @Param("status") String status,
+                                @Param("keyword") String keyword,
+                                @Param("offset") int offset,
+                                @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM product_spu s WHERE 1 = 1
+            <if test="shopId != null"> AND s.shop_id = #{shopId}</if>
+            <if test="status != null and status != ''"> AND s.status = #{status}</if>
+            <if test="keyword != null and keyword != ''"> AND s.name LIKE CONCAT('%', #{keyword}, '%')</if>
+            </script>
+            """)
+    long countSpus(@Param("shopId") Long shopId,
+                   @Param("status") String status,
+                   @Param("keyword") String keyword);
+
+    @Insert("""
+            INSERT INTO product_spu(shop_id, merchant_id, category_id, brand_id, name, subtitle, main_image, images,
+                                    description, product_type, spec_defs, virtual_delivery_type, auto_delivery,
+                                    virtual_file_url, freight_template_id, weight_grams, length_mm, width_mm, height_mm,
+                                    ship_address, status, approved, created_by)
+            VALUES(#{shopId}, #{merchantId}, #{categoryId}, #{brandId}, #{name}, #{subtitle}, #{mainImage}, #{images},
+                   #{description}, #{productType}, #{specDefs}, #{virtualDeliveryType}, #{autoDelivery},
+                   #{virtualFileUrl}, #{freightTemplateId}, #{weightGrams}, #{lengthMm}, #{widthMm}, #{heightMm},
+                   #{shipAddress}, #{status}, #{approved}, #{createdBy})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertSpu(ProductSpu spu);
+
+    @Update("""
+            UPDATE product_spu SET
+                category_id = #{categoryId}, brand_id = #{brandId}, name = #{name}, subtitle = #{subtitle},
+                main_image = #{mainImage}, images = #{images}, description = #{description},
+                product_type = #{productType}, spec_defs = #{specDefs},
+                virtual_delivery_type = #{virtualDeliveryType}, auto_delivery = #{autoDelivery},
+                virtual_file_url = #{virtualFileUrl}, freight_template_id = #{freightTemplateId},
+                weight_grams = #{weightGrams}, length_mm = #{lengthMm}, width_mm = #{widthMm}, height_mm = #{heightMm},
+                ship_address = #{shipAddress}, status = #{status}, approved = #{approved},
+                reject_reason = #{rejectReason}
+            WHERE id = #{id}
+            """)
+    int updateSpu(ProductSpu spu);
+
+    @Update("UPDATE product_spu SET status = #{status}, approved = #{approved}, reject_reason = #{rejectReason} WHERE id = #{id}")
+    int updateSpuStatus(@Param("id") Long id, @Param("status") String status,
+                        @Param("approved") boolean approved, @Param("rejectReason") String rejectReason);
+
+    @Update("UPDATE product_spu SET status = 'ON_SALE', published_at = NOW() WHERE id = #{id}")
+    int markOnSale(Long id);
+
+    // ---------------- 公开检索 ----------------
+
+    @Select("""
+            <script>
+            SELECT s.*, sh.shop_name AS shop_name, c.name AS category_name
+            FROM product_spu s
+            LEFT JOIN shop sh ON sh.id = s.shop_id
+            LEFT JOIN product_category c ON c.id = s.category_id
+            WHERE s.status = 'ON_SALE'
+            <if test="categoryId != null">
+                AND (s.category_id = #{categoryId} OR s.category_id IN (SELECT id FROM product_category WHERE parent_id = #{categoryId}))
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="sort == 'sales'"> ORDER BY s.sales_count DESC, s.id DESC</if>
+            <if test="sort == 'priceAsc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') ASC, s.id DESC</if>
+            <if test="sort == 'priceDesc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') DESC, s.id DESC</if>
+            <if test="sort == null or sort == '' or sort == 'new'"> ORDER BY s.id DESC</if>
+            LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<ProductSpu> searchPublic(@Param("categoryId") Long categoryId,
+                                  @Param("keyword") String keyword,
+                                  @Param("sort") String sort,
+                                  @Param("offset") int offset,
+                                  @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM product_spu s WHERE s.status = 'ON_SALE'
+            <if test="categoryId != null">
+                AND (s.category_id = #{categoryId} OR s.category_id IN (SELECT id FROM product_category WHERE parent_id = #{categoryId}))
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            </script>
+            """)
+    long countPublic(@Param("categoryId") Long categoryId, @Param("keyword") String keyword);
+
+    // ---------------- SKU ----------------
+
+    @Select("SELECT * FROM product_sku WHERE spu_id = #{spuId} ORDER BY id")
+    List<ProductSku> listSkusBySpu(Long spuId);
+
+    @Select("""
+            <script>
+            SELECT * FROM product_sku WHERE spu_id IN
+            <foreach collection="spuIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            ORDER BY id
+            </script>
+            """)
+    List<ProductSku> listSkusBySpuIds(@Param("spuIds") List<Long> spuIds);
+
+    @Select("SELECT * FROM product_sku WHERE id = #{id}")
+    ProductSku findSkuById(Long id);
+
+    @Select("SELECT * FROM product_sku WHERE spu_id = #{spuId} AND sku_code = #{skuCode} AND id <> #{excludeId}")
+    ProductSku findSkuByCode(@Param("spuId") Long spuId, @Param("skuCode") String skuCode, @Param("excludeId") Long excludeId);
+
+    @Insert("""
+            INSERT INTO product_sku(spu_id, sku_code, spec_json, price, original_price, image_url, status)
+            VALUES(#{spuId}, #{skuCode}, #{specJson}, #{price}, #{originalPrice}, #{imageUrl}, #{status})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertSku(ProductSku sku);
+
+    @Update("""
+            UPDATE product_sku SET sku_code = #{skuCode}, spec_json = #{specJson}, price = #{price},
+                original_price = #{originalPrice}, image_url = #{imageUrl}, status = #{status}
+            WHERE id = #{id}
+            """)
+    int updateSku(ProductSku sku);
+
+    // ---------------- 审核记录 ----------------
+
+    @Insert("""
+            INSERT INTO product_review_record(spu_id, action, operator_id, operator_name, reason)
+            VALUES(#{spuId}, #{action}, #{operatorId}, #{operatorName}, #{reason})
+            """)
+    int insertReview(ProductReviewRecord record);
+
+    @Select("SELECT * FROM product_review_record WHERE spu_id = #{spuId} ORDER BY id DESC")
+    List<ProductReviewRecord> listReviews(Long spuId);
+}

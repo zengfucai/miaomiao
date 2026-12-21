@@ -4,6 +4,7 @@ import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.ForbiddenException;
 import com.miaomiao.merchant.entity.Merchant;
 import com.miaomiao.merchant.mapper.MerchantMapper;
+import com.miaomiao.security.AuthContext;
 import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.shop.entity.ShopStaff;
 import com.miaomiao.shop.mapper.ShopMapper;
@@ -45,9 +46,18 @@ public class ShopAccessService {
         return merchant != null && userId.equals(merchant.getUserId());
     }
 
+    /** 平台自营店铺没有商家负责人，由拥有 admin:product:manage 的平台人员运营 */
+    public boolean isPlatformSelfManager(Shop shop) {
+        if (shop == null || !"SELF".equals(shop.getShopType())) {
+            return false;
+        }
+        var user = AuthContext.get();
+        return user != null && user.hasPermission("admin:product:manage");
+    }
+
     public void requireShopAccess(Long userId, Long shopId) {
         Shop shop = requireShop(shopId);
-        if (isMerchantOwner(userId, shop)) {
+        if (isMerchantOwner(userId, shop) || isPlatformSelfManager(shop)) {
             return;
         }
         ShopStaff staff = shopStaffMapper.findByShopAndUser(shopId, userId);
@@ -58,7 +68,7 @@ public class ShopAccessService {
 
     public void requireShopPermission(Long userId, Long shopId, String permission) {
         Shop shop = requireShop(shopId);
-        if (isMerchantOwner(userId, shop)) {
+        if (isMerchantOwner(userId, shop) || isPlatformSelfManager(shop)) {
             return;
         }
         if (shopStaffMapper.countShopPermission(shopId, userId, permission) == 0) {

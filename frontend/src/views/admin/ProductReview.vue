@@ -1,0 +1,236 @@
+<script setup>
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { adminProductApi } from '../../api'
+
+const statusMap = {
+  PENDING_REVIEW: { label: '待审核', type: 'warning' },
+  APPROVED: { label: '已通过待上架', type: 'success' },
+  ON_SALE: { label: '销售中', type: 'success' },
+  OFF_SALE: { label: '已下架', type: 'info' },
+  REJECTED: { label: '已驳回', type: 'danger' },
+  FROZEN: { label: '已冻结', type: 'danger' },
+  DRAFT: { label: '草稿', type: 'info' }
+}
+
+const loading = ref(false)
+const list = ref([])
+const total = ref(0)
+const query = reactive({ status: 'PENDING_REVIEW', keyword: '', page: 1, size: 10 })
+
+const detailVisible = ref(false)
+const detail = ref(null)
+
+async function load () {
+  loading.value = true
+  try {
+    const res = await adminProductApi.list({
+      status: query.status || undefined,
+      keyword: query.keyword || undefined,
+      page: query.page,
+      size: query.size
+    })
+    list.value = res.list
+    total.value = res.total
+  } finally {
+    loading.value = false
+  }
+}
+
+async function openDetail (row) {
+  detail.value = await adminProductApi.detail(row.id)
+  detailVisible.value = true
+}
+
+async function approve (row) {
+  await ElMessageBox.confirm(`确定通过商品「${row.name}」的审核吗？`, '审核通过', { type: 'success' })
+  await adminProductApi.review(row.id, true)
+  ElMessage.success('已通过审核，商家可上架')
+  await load()
+}
+
+async function reject (row) {
+  const { value } = await ElMessageBox.prompt('请填写驳回原因（必填）', `驳回「${row.name}」`, {
+    inputPattern: /\S+/,
+    inputErrorMessage: '驳回原因不能为空',
+    type: 'warning'
+  })
+  await adminProductApi.review(row.id, false, value)
+  ElMessage.success('已驳回')
+  await load()
+}
+
+async function freeze (row) {
+  const { value } = await ElMessageBox.prompt('请填写冻结原因（必填）', `冻结「${row.name}」`, {
+    inputPattern: /\S+/,
+    inputErrorMessage: '冻结原因不能为空',
+    type: 'warning'
+  })
+  await adminProductApi.freeze(row.id, value)
+  ElMessage.success('已冻结，商品已从前台撤下')
+  await load()
+}
+
+async function unfreeze (row) {
+  await ElMessageBox.confirm('解冻后商品回到「已下架且未通过审核」，需商家重新提交审核，确定吗？', '解冻', { type: 'warning' })
+  await adminProductApi.unfreeze(row.id)
+  ElMessage.success('已解冻')
+  await load()
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="mm-card" v-loading="loading">
+    <div class="head">
+      <div>
+        <h2 class="mm-title">商品审核与管控</h2>
+        <div class="mm-muted">第三方商品提交后需审核通过才能上架；已上架商品可随时冻结</div>
+      </div>
+    </div>
+
+    <div class="filters">
+      <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 160px" @change="() => { query.page = 1; load() }">
+        <el-option v-for="(v, k) in statusMap" :key="k" :label="v.label" :value="k" />
+      </el-select>
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索商品名称"
+        clearable
+        style="width: 220px"
+        @keyup.enter="() => { query.page = 1; load() }"
+      />
+      <el-button type="primary" @click="() => { query.page = 1; load() }">搜索</el-button>
+    </div>
+
+    <el-table :data="list" size="small">
+      <el-table-column prop="id" label="ID" width="70" />
+      <el-table-column label="商品" min-width="220">
+        <template #default="{ row }">
+          <div class="name">{{ row.name }}</div>
+          <div class="mm-muted">
+            店铺：{{ row.shopName || row.shopId }} · {{ row.productType === 'VIRTUAL' ? `虚拟/${row.virtualDeliveryType}` : '实体' }}
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="SKU / 价格" min-width="180">
+        <template #default="{ row }">
+          <div v-for="s in row.skus" :key="s.id" class="sku-line">{{ s.skuCode }} ￥{{ s.price }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="130">
+        <template #default="{ row }">
+          <el-tag :type="statusMap[row.status]?.type" size="small">{{ statusMap[row.status]?.label || row.status }}</el-tag>
+          <div v-if="row.rejectReason" class="reason">{{ row.rejectReason }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="updatedAt" label="更新时间" width="170" />
+      <el-table-column label="操作" width="240">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          <template v-if="row.status === 'PENDING_REVIEW'">
+            <el-button link type="success" @click="approve(row)">通过</el-button>
+            <el-button link type="danger" @click="reject(row)">驳回</el-button>
+          </template>
+          <el-button
+            v-if="['ON_SALE', 'OFF_SALE', 'APPROVED', 'REJECTED'].includes(row.status)"
+            link type="danger"
+            @click="freeze(row)"
+          >冻结</el-button>
+          <el-button v-if="row.status === 'FROZEN'" link type="warning" @click="unfreeze(row)">解冻</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <div class="pager">
+      <el-pagination
+        v-model:current-page="query.page"
+        :page-size="query.size"
+        :total="total"
+        layout="total, prev, pager, next"
+        @current-change="load"
+      />
+    </div>
+
+    <el-drawer v-model="detailVisible" title="商品详情" size="600px">
+      <template v-if="detail">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="商品名称" :span="2">{{ detail.spu.name }}</el-descriptions-item>
+          <el-descriptions-item label="ID">{{ detail.spu.id }}</el-descriptions-item>
+          <el-descriptions-item label="店铺">{{ detail.spu.shopName || detail.spu.shopId }}</el-descriptions-item>
+          <el-descriptions-item label="分类">{{ detail.spu.categoryName || detail.spu.categoryId }}</el-descriptions-item>
+          <el-descriptions-item label="品牌">{{ detail.spu.brandName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="类型">
+            {{ detail.spu.productType === 'VIRTUAL' ? `虚拟 / ${detail.spu.virtualDeliveryType}` : '实体' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="状态">{{ statusMap[detail.spu.status]?.label || detail.spu.status }}</el-descriptions-item>
+          <el-descriptions-item label="运费模板">{{ detail.spu.freightTemplateId || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="重量(克)">{{ detail.spu.weightGrams }}</el-descriptions-item>
+          <el-descriptions-item label="主图" :span="2">{{ detail.spu.mainImage || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="描述" :span="2">{{ detail.spu.description || '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <h4 class="sub">SKU 与库存</h4>
+        <el-table :data="detail.skus" size="small">
+          <el-table-column prop="skuCode" label="编码" width="110" />
+          <el-table-column label="规格" min-width="120">
+            <template #default="{ row }">{{ JSON.stringify(row.spec) }}</template>
+          </el-table-column>
+          <el-table-column prop="price" label="售价" width="80" />
+          <el-table-column prop="available" label="可售" width="65" />
+          <el-table-column prop="reserved" label="预占" width="65" />
+          <el-table-column prop="sold" label="已售" width="65" />
+          <el-table-column prop="status" label="状态" width="80" />
+        </el-table>
+
+        <h4 class="sub">状态/审核记录</h4>
+        <el-timeline>
+          <el-timeline-item v-for="r in detail.reviews" :key="r.id" :timestamp="r.createdAt" placement="top">
+            {{ r.action }} · {{ r.operatorName || '系统' }}
+            <span v-if="r.reason">：{{ r.reason }}</span>
+          </el-timeline-item>
+        </el-timeline>
+      </template>
+    </el-drawer>
+  </div>
+</template>
+
+<style scoped>
+.head {
+  margin-bottom: 14px;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.sku-line {
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.reason {
+  font-size: 12px;
+  color: #f56c6c;
+  margin-top: 4px;
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.sub {
+  margin: 18px 0 8px;
+  font-size: 14px;
+}
+</style>

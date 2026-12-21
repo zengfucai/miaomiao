@@ -103,6 +103,19 @@ public class ShopService {
             item.put("shopsPermissionAll", false);
             result.put(shop.getId(), item);
         }
+        // 平台自营店铺：拥有自营商品管理权限的平台人员可见
+        var current = com.miaomiao.security.AuthContext.get();
+        if (current != null && current.hasPermission("admin:product:manage")) {
+            for (Shop shop : shopMapper.search("OPEN", null, 0, 100)) {
+                if ("SELF".equals(shop.getShopType()) && !result.containsKey(shop.getId())) {
+                    Map<String, Object> item = toShopItem(shop);
+                    item.put("identity", "PLATFORM_SELF");
+                    item.put("identityName", "平台自营运营");
+                    item.put("shopsPermissionAll", true);
+                    result.put(shop.getId(), item);
+                }
+            }
+        }
         return new ArrayList<>(result.values());
     }
 

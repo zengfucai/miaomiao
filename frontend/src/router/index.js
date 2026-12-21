@@ -20,7 +20,9 @@ const routes = [
     children: [
       { path: '', redirect: '/merchant/shops' },
       { path: 'shops', name: 'merchantShops', component: () => import('../views/merchant/Workbench.vue') },
-      { path: 'shops/:id', name: 'merchantShopDetail', component: () => import('../views/merchant/ShopManage.vue'), props: true }
+      { path: 'shops/:id', name: 'merchantShopDetail', component: () => import('../views/merchant/ShopManage.vue'), props: true },
+      { path: 'shops/:id/products', name: 'merchantProducts', component: () => import('../views/merchant/Products.vue'), props: true },
+      { path: 'shops/:id/freight', name: 'merchantFreight', component: () => import('../views/merchant/FreightTemplates.vue'), props: true }
     ]
   },
   {
@@ -33,6 +35,9 @@ const routes = [
       { path: 'merchants', name: 'adminMerchants', component: () => import('../views/admin/Merchants.vue'), meta: { permission: 'admin:merchant:review' } },
       { path: 'shops', name: 'adminShops', component: () => import('../views/admin/Shops.vue'), meta: { permission: 'admin:shop:manage' } },
       { path: 'roles', name: 'adminRoles', component: () => import('../views/admin/Roles.vue'), meta: { permission: 'admin:role:manage' } },
+      { path: 'categories', name: 'adminCategories', component: () => import('../views/admin/Categories.vue'), meta: { permission: 'admin:category:manage' } },
+      { path: 'brands', name: 'adminBrands', component: () => import('../views/admin/Brands.vue'), meta: { permission: 'admin:brand:manage' } },
+      { path: 'products', name: 'adminProducts', component: () => import('../views/admin/ProductReview.vue'), meta: { permission: 'admin:product:review' } },
       { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
     ]
   },
@@ -58,7 +63,8 @@ router.beforeEach(async (to) => {
   if (to.matched.some((r) => r.meta.requiresMerchant)) {
     const merchant = await store.fetchMerchant()
     await store.fetchShops()
-    if (!merchant || !store.shops.length) {
+    const canManageSelf = store.hasPermission('admin:product:manage')
+    if ((!merchant && !canManageSelf) || !store.shops.length) {
       return { path: '/merchant/apply' }
     }
   }
