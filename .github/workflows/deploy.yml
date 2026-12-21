@@ -71,13 +71,26 @@ jobs:
           printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/miaomiao_deploy
           chmod 600 ~/.ssh/miaomiao_deploy
 
-      - name: 上传后端 jar 和前端 dist
+      - name: 上传后端 jar、前端 dist 与数据库迁移脚本
         run: |
           SSH="ssh -i ~/.ssh/miaomiao_deploy -p $SSH_PORT -o StrictHostKeyChecking=no $SSH_USER@$SSH_HOST"
           SCP="scp -i ~/.ssh/miaomiao_deploy -P $SSH_PORT -o StrictHostKeyChecking=no"
-          $SSH "rm -rf /root/dist-new"
+          $SSH "rm -rf /root/dist-new /root/miaomiao-migrations"
           $SCP backend/target/$BACKEND_JAR $SSH_USER@$SSH_HOST:/root/
           $SCP -r frontend/dist $SSH_USER@$SSH_HOST:/root/dist-new
+          $SCP -r database/migrations $SSH_USER@$SSH_HOST:/root/miaomiao-migrations
+
+      - name: 执行数据库迁移（可选，按顺序幂等执行）
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          scp -i ~/.ssh/miaomiao_deploy -P $SSH_PORT -o StrictHostKeyChecking=no .github/scripts/apply-migrations.sh $SSH_USER@$SSH_HOST:/root/apply-migrations.sh
+          ssh -i ~/.ssh/miaomiao_deploy -p $SSH_PORT -o StrictHostKeyChecking=no $SSH_USER@$SSH_HOST \
+            "chmod +x /root/apply-migrations.sh && DB_HOST='$DB_HOST' DB_PORT='$DB_PORT' DB_NAME='$DB_NAME' DB_USER='$DB_USER' DB_PASSWORD='$DB_PASSWORD' bash /root/apply-migrations.sh"
 
       - name: 替换前端并重启后端
         run: |
