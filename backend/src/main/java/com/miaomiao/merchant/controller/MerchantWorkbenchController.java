@@ -45,7 +45,7 @@ public class MerchantWorkbenchController {
             for (Map<String, Object> r : jdbc.queryForList("""
                     SELECT s.shop_id AS shopId,
                            COALESCE(SUM(CASE WHEN DATE(o.paid_at) = CURDATE() THEN s.payable_amount - COALESCE(s.refunded_amount,0) ELSE 0 END),0) AS todaySales,
-                           COALESCE(SUM(CASE WHEN DATE_FORMAT(o.paid_at, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m') THEN s.payable_amount - COALESCE(s.refunded_amount,0) ELSE 0 END),0) AS monthSales,
+                           COALESCE(SUM(CASE WHEN DATE_FORMAT(o.paid_at, '%%Y-%%m') = DATE_FORMAT(CURDATE(), '%%Y-%%m') THEN s.payable_amount - COALESCE(s.refunded_amount,0) ELSE 0 END),0) AS monthSales,
                            COALESCE(SUM(s.payable_amount - COALESCE(s.refunded_amount,0)),0) AS totalSales
                     FROM order_sub s JOIN order_main o ON o.id = s.order_id
                     WHERE s.shop_id IN (%s) AND o.paid_at IS NOT NULL
