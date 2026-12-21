@@ -2,8 +2,8 @@
 -- 喵喵购物 MiaoMiao Shopping
 -- 迁移脚本 V1：平台基础 + 阶段 1（用户与权限体系）
 -- 说明：
---   1. 使用独立新库 miaomiao，不修改、不删除原 ministock 库。
---   2. 原股票业务表（stocks/positions/trade_*/accounts/fund_records）不再迁移。
+--   1. 使用独立数据库 miaomiao，全新初始化全部业务表。
+--   2. 本脚本不依赖任何外部历史数据库。
 --   3. 金额字段统一使用 DECIMAL，后续交易阶段启用。
 --   4. 执行方式：mysql -uroot -p < V1__platform_phase1.sql
 -- =====================================================================
