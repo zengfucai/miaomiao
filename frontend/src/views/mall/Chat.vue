@@ -370,13 +370,22 @@ onUnmounted(() => {
 .contact-sub { font-size: 12px; color: #94a3b8; }
 @media (max-width: 760px) {
   .chat-page { padding: 12px 10px calc(20px + env(safe-area-inset-bottom)); }
-  .chat-shell { height: calc(100vh - 260px); min-height: 460px; border-radius: 14px; }
-  .sidebar { width: 112px; }
-  .conv-last, .conv-time, .conn-state { display: none; }
-  .side-head { flex-direction: column; gap: 8px; padding: 12px 8px 6px; }
+  .chat-shell { flex-direction: column; height: calc(100dvh - 280px); min-height: 420px; border-radius: 14px; }
+  .sidebar { width: 100%; max-height: none; flex: none; border-right: none; border-bottom: 1px solid #eef2f7; }
+  .side-head { flex-direction: row; align-items: center; padding: 10px 12px 4px; }
   .side-title { font-size: 15px; }
-  .conv-item { padding: 8px 6px; gap: 6px; }
-  .conv-name { font-size: 12px; }
+  .conn-state { display: none; }
+  .sidebar :deep(.el-empty) { padding: 2px 0 8px; }
+  .sidebar :deep(.el-empty__image) { display: none; }
+  .sidebar :deep(.el-empty__description) { margin-top: 0; font-size: 12px; padding: 0 8px; }
+  .conv-list { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 4px 12px 10px; }
+  .conv-item { flex: 0 0 auto; max-width: 180px; padding: 8px 10px; border: 1px solid #eef2f7; background: #fff; }
+  .conv-item.active { border-color: #ffb79c; }
+  .conv-main { max-width: 120px; }
+  .conv-name { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-last, .conv-time { display: none; }
+  .conv-avatar { width: 32px !important; height: 32px !important; }
+  .main { min-height: 0; }
   .chat-head { padding: 10px 12px; }
   .peer-name { font-size: 14px; }
   .msg-area { padding: 12px; gap: 10px; }
