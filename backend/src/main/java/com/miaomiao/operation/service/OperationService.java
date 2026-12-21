@@ -457,10 +457,10 @@ public class OperationService {
         String cond = notificationTypeCondition(category);
         String where = "WHERE user_id = ?" + (cond == null ? "" : " AND " + cond);
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification " + where, Long.class, userId);
-        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
-                SELECT id, type, title, content, biz_type AS bizType, biz_id AS bizId,
-                       read_flag AS readFlag, created_at AS createdAt
-                FROM notification """ + where + " ORDER BY id DESC LIMIT ?, ?", userId, (p - 1) * s, s);
+        String sql = "SELECT id, type, title, content, biz_type AS bizType, biz_id AS bizId, "
+                + "read_flag AS readFlag, created_at AS createdAt FROM notification " + where
+                + " ORDER BY id DESC LIMIT ?, ?";
+        List<Map<String, Object>> list = jdbcTemplate.queryForList(sql, userId, (p - 1) * s, s);
         return new PageResult<>(list, total == null ? 0 : total, p, s);
     }
 

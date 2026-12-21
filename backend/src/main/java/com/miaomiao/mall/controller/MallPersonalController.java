@@ -6,6 +6,8 @@ import com.miaomiao.mall.service.MallPersonalService;
 import com.miaomiao.product.entity.ProductSpu;
 import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.PublicApi;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -66,12 +68,17 @@ public class MallPersonalController {
 
     @PublicApi
     @PostMapping("/search/log")
-    public ApiResponse<Void> logSearch(@RequestBody(required = false) Map<String, String> body) {
+    public ApiResponse<Void> logSearch(@RequestBody(required = false) Map<String, String> body,
+                                       HttpServletRequest request) {
         String keyword = body == null ? null : body.get("keyword");
         Long userId = null;
-        try {
-            userId = AuthContext.currentUserId();
-        } catch (Exception ignored) {
+        HttpSession session = request.getSession(false);
+        Object uidObj = session == null ? null : session.getAttribute("userId");
+        if (uidObj != null) {
+            try {
+                userId = Long.valueOf(uidObj.toString());
+            } catch (NumberFormatException ignored) {
+            }
         }
         personalService.logSearch(keyword, userId);
         return ApiResponse.ok(null);
