@@ -6,6 +6,14 @@ set -euo pipefail
 
 MIG_DIR="${MIG_DIR:-/root/miaomiao-migrations}"
 
+# GitHub Secrets 未配置数据库连接时，回退读取服务器本机保存的环境变量（权限 600，不进仓库）
+if [ -z "${DB_PASSWORD:-}" ] && [ -f /root/.miaomiao.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /root/.miaomiao.env
+  set +a
+fi
+
 if [ -z "${DB_HOST:-}" ] || [ -z "${DB_NAME:-}" ] || [ -z "${DB_USER:-}" ] || [ -z "${DB_PASSWORD:-}" ]; then
   echo "[migrate] 未配置数据库 Secrets（DB_HOST/DB_NAME/DB_USER/DB_PASSWORD），跳过自动迁移。"
   echo "[migrate] 请手动在服务器执行： mysql -h <host> -u <user> -p <db> < /root/miaomiao-migrations/V2__catalog_inventory_shipping.sql"
