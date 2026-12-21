@@ -317,7 +317,7 @@ onUnmounted(() => {
 
 <style scoped>
 .chat-page { max-width: 1120px; margin: 0 auto; padding: 20px 16px 40px; }
-.chat-shell { display: flex; height: 640px; background: var(--mm-bg-card); border-radius: 16px; overflow: hidden; box-shadow: 0 6px 28px var(--mm-overlay); border: 1px solid var(--mm-bg-subtle); }
+.chat-shell { display: flex; height: 640px; background: var(--mm-bg-card); border-radius: var(--mm-radius-lg); overflow: hidden; box-shadow: var(--mm-shadow-2); border: 1px solid var(--mm-border); }
 .sidebar { width: 300px; flex: none; border-right: 1px solid var(--mm-bg-subtle); display: flex; flex-direction: column; background: var(--mm-bg-page); }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 14px 8px; }
 .side-title { font-size: 17px; font-weight: 700; color: var(--mm-text-1); }
@@ -326,9 +326,9 @@ onUnmounted(() => {
 .conn-state.connected .dot { background: var(--mm-color-success); box-shadow: 0 0 0 3px var(--mm-color-success-soft); }
 .conn-state.connecting .dot { background: var(--mm-color-warning); }
 .conv-list { flex: 1; overflow-y: auto; padding: 4px 8px 10px; }
-.conv-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; cursor: pointer; transition: background .15s; }
-.conv-item:hover { background: var(--mm-color-info-soft); }
-.conv-item.active { background: var(--mm-color-info-soft); }
+.conv-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--mm-radius-md); cursor: pointer; transition: background .15s, box-shadow .15s; }
+.conv-item:hover { background: var(--mm-color-primary-softer); }
+.conv-item.active { background: var(--mm-color-primary-soft); box-shadow: inset 3px 0 0 var(--mm-color-primary); }
 .conv-badge { flex: none; }
 .conv-avatar { background: linear-gradient(135deg, var(--mm-primary-5), var(--mm-color-error)); color: var(--mm-bg-card); font-weight: 600; }
 .conv-main { flex: 1; min-width: 0; }
@@ -337,7 +337,7 @@ onUnmounted(() => {
 .online-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mm-color-success); display: inline-block; }
 .conv-time { font-size: 11px; color: var(--mm-text-3); flex: none; }
 .conv-last { font-size: 12px; color: var(--mm-text-2); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.shop-tag { display: inline-block; font-size: 11px; color: var(--mm-color-warning); background: var(--mm-color-primary-soft); border-radius: 4px; padding: 1px 4px; margin-right: 4px; }
+.shop-tag { display: inline-block; font-size: 11px; color: var(--mm-color-primary); background: var(--mm-color-primary-soft); border-radius: var(--mm-radius-sm); padding: 1px 5px; margin-right: 4px; }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--mm-bg-page); }
 .chat-head { padding: 14px 18px; background: var(--mm-bg-card); border-bottom: 1px solid var(--mm-bg-subtle); display: flex; align-items: center; }
 .peer-name { font-size: 16px; font-weight: 700; color: var(--mm-text-1); display: flex; align-items: center; gap: 8px; }

@@ -291,22 +291,22 @@ onMounted(load)
 .status-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .status-tab { border: none; background: transparent; padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; color: var(--mm-text-secondary); transition: all .15s; }
 .status-tab:hover { color: var(--mm-primary); background: var(--mm-primary-soft); }
-.status-tab.active { background: var(--mm-primary); color: #fff; font-weight: 600; }
+.status-tab.active { background: var(--mm-gradient-primary); color: #fff; font-weight: 600; box-shadow: 0 3px 8px rgba(var(--mm-color-primary-rgb), 0.22); }
 .sub-card { margin-bottom: 14px; padding: 18px; }
 .sub-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .sub-no { font-size: 14px; }
 .sub-no span { margin-left: 10px; font-size: 12px; }
 .sub-time { font-size: 12px; color: var(--mm-text-secondary); margin-top: 4px; }
 .sub-top-right { display: flex; align-items: center; gap: 10px; }
-.receiver-bar { margin-top: 12px; padding: 10px 14px; background: #fafafa; border-radius: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.receiver-bar { margin-top: 12px; padding: 10px 14px; background: var(--mm-bg-page); border-radius: var(--mm-radius-md); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .receiver-main { display: flex; gap: 10px; align-items: center; }
 .r-name { font-weight: 600; }
 .r-addr { color: var(--mm-text-secondary); }
 .buyer-remark { color: #b26a00; }
-.items-box { margin-top: 12px; border: 1px solid var(--mm-border); border-radius: 10px; overflow: hidden; }
+.items-box { margin-top: 12px; border: 1px solid var(--mm-border); border-radius: var(--mm-radius-md); overflow: hidden; }
 .item-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--mm-border); }
 .item-row:last-child { border-bottom: none; }
-.item-img { width: 52px; height: 52px; border-radius: 8px; background: #f5f5f5; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; font-size: 22px; }
+.item-img { width: 52px; height: 52px; border-radius: var(--mm-radius-sm); background: var(--mm-bg-page); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; font-size: 22px; }
 .item-img img { width: 100%; height: 100%; object-fit: cover; }
 .item-main { flex: 1; min-width: 0; }
 .item-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -317,7 +317,7 @@ onMounted(load)
 .ship-progress .warn { color: #d18b00; }
 .ship-progress .danger, .danger { color: #d94b4b; }
 .item-price { font-size: 13px; color: var(--mm-text-secondary); white-space: nowrap; }
-.deliveries-box { margin-top: 12px; background: #f7fbf9; border: 1px solid #e3f0e9; border-radius: 10px; padding: 12px 14px; }
+.deliveries-box { margin-top: 12px; background: var(--mm-color-success-soft); border: 1px solid transparent; border-radius: var(--mm-radius-md); padding: 12px 14px; }
 .deliveries-title { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .delivery-item { background: #fff; border-radius: 8px; padding: 10px 12px; margin-top: 8px; border: 1px solid #edf3ef; }
 .delivery-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }

@@ -1,9 +1,9 @@
 <template>
   <div class="page">
-    <div class="head">
+    <div class="head page-head">
       <div>
-        <h2>运营中心</h2>
-        <p>平台优惠券、营销活动、首页装修与运营数据统计</p>
+        <h1 class="page-title">运营中心</h1>
+        <p class="mm-muted">平台优惠券、营销活动、首页装修与运营数据统计</p>
       </div>
       <el-button @click="reload">刷新</el-button>
     </div>
@@ -263,25 +263,26 @@ onMounted(() => {
 
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
-.head h2 { margin: 0 0 6px; font-size: 20px; color: #1f2937; }
-.head p { margin: 0; color: #64748b; font-size: 13px; }
+.head .page-title { margin: 0 0 6px; }
+.head p { margin: 0; }
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; margin-bottom: 16px; }
-.stat-card { background: #fff; border-radius: 12px; padding: 18px 20px; box-shadow: 0 2px 12px rgba(15, 23, 42, .06); border: 1px solid #f1f5f9; }
-.stat-card.highlight { background: linear-gradient(135deg, #fff7ed, #ffedd5); border-color: #fed7aa; }
-.stat-card .label { font-size: 13px; color: #64748b; }
-.stat-card .val { font-size: 26px; font-weight: 700; color: #1f2937; margin-top: 8px; }
-.stat-card.highlight .val { color: #ea580c; }
-.stat-card .sub { font-size: 12px; color: #94a3b8; margin-top: 6px; }
-.top-card { border-radius: 12px; }
+.stat-card { background: var(--mm-bg-card); border-radius: var(--mm-radius-lg); padding: 18px 20px; box-shadow: var(--mm-shadow-1); border: 1px solid transparent; transition: box-shadow var(--mm-transition), transform var(--mm-transition); }
+.stat-card:hover { box-shadow: var(--mm-shadow-hover); transform: translateY(-2px); }
+.stat-card.highlight { background: linear-gradient(135deg, var(--mm-color-primary-softer), var(--mm-color-primary-soft)); border-color: var(--mm-primary-7); }
+.stat-card .label { font-size: 13px; color: var(--mm-text-2); }
+.stat-card .val { font-size: 26px; font-weight: 700; color: var(--mm-text-1); margin-top: 8px; }
+.stat-card.highlight .val { color: var(--mm-color-primary); }
+.stat-card .sub { font-size: 12px; color: var(--mm-text-3); margin-top: 6px; }
+.top-card { border-radius: var(--mm-radius-lg); }
 .bar { margin-bottom: 12px; }
-.amount { font-size: 18px; font-weight: 700; color: #ff4d4f; }
-.sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
-.hint { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+.amount { font-size: 18px; font-weight: 700; color: var(--mm-color-price); }
+.sub { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
+.hint { font-size: 12px; color: var(--mm-text-3); margin-top: 4px; }
 .home-card { max-width: 920px; }
-:deep(.el-card) { border-radius: 12px; }
+:deep(.el-card) { border-radius: var(--mm-radius-lg); }
 
 @media (max-width: 768px) {
-  .head h2 { font-size: 20px; }
+  .head .page-title { font-size: var(--mm-font-lg); }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .stat-card { padding: 14px; }
   .stat-card .val { font-size: 21px; }

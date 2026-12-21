@@ -539,8 +539,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: var(--mm-space-2);
-  background: var(--mm-color-primary-softer);
-  border: 1px solid var(--mm-color-primary-soft);
+  background: linear-gradient(120deg, var(--mm-color-primary-softer) 0%, var(--mm-bg-card) 100%);
+  border: 1px solid var(--mm-primary-8);
   border-radius: var(--mm-radius-md);
   padding: var(--mm-space-3) var(--mm-space-4);
   margin-bottom: var(--mm-space-4);
@@ -582,7 +582,7 @@ onMounted(() => {
 .main-card,
 .side-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-5);
 }
@@ -605,7 +605,7 @@ onMounted(() => {
   width: 24px;
   height: 24px;
   border-radius: var(--mm-radius-circle);
-  background: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
   color: var(--mm-text-inverse);
   font-size: var(--mm-font-xs);
   display: inline-flex;

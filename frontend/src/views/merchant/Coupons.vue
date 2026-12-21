@@ -1,9 +1,9 @@
 <template>
   <div class="page">
-    <div class="head">
+    <div class="head page-head">
       <div>
-        <h2>店铺优惠券</h2>
-        <p>创建店铺专属优惠券，下单时抵扣商品金额并自动按店铺分摊</p>
+        <h1 class="page-title">店铺优惠券</h1>
+        <p class="mm-muted">创建店铺专属优惠券，下单时抵扣商品金额并自动按店铺分摊</p>
       </div>
       <div>
         <el-button @click="load">刷新</el-button>
@@ -123,8 +123,8 @@ onMounted(load)
 
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
-.head h2 { margin: 0 0 6px; font-size: 20px; color: #1f2937; }
+.head .page-title { margin: 0 0 6px; }
 .head p { margin: 0; color: #64748b; font-size: 13px; }
-.amount { font-size: 18px; font-weight: 700; color: #ff4d4f; }
-.sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+.amount { font-size: 18px; font-weight: 700; color: var(--mm-color-price); }
+.sub { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
 </style>

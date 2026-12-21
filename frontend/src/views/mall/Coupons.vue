@@ -188,7 +188,7 @@ onMounted(async () => {
 
 .state-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   min-height: 240px;
 }
@@ -209,10 +209,16 @@ onMounted(async () => {
   display: flex;
   align-items: stretch;
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   overflow: hidden;
   box-shadow: var(--mm-shadow-1);
-  border: 1px solid var(--mm-border);
+  border: 1px solid transparent;
+  transition: box-shadow var(--mm-transition), transform var(--mm-transition);
+}
+
+.coupon-card:not(.disabled):hover {
+  box-shadow: var(--mm-shadow-hover);
+  transform: translateY(-2px);
 }
 
 .coupon-card.disabled {

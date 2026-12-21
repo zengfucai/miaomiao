@@ -877,7 +877,7 @@ onMounted(() => {
 .addr-option {
   position: relative;
   border: 1.5px solid var(--mm-border);
-  border-radius: 10px;
+  border-radius: var(--mm-radius-md);
   padding: 12px 14px;
   cursor: pointer;
   transition: all 0.2s;
@@ -935,7 +935,7 @@ onMounted(() => {
 }
 .shop-block {
   border: 1px solid var(--mm-border);
-  border-radius: 10px;
+  border-radius: var(--mm-radius-md);
   overflow: hidden;
 }
 .shop-block + .shop-block {

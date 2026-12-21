@@ -576,18 +576,24 @@ onMounted(loadAll)
   gap: 10px;
 }
 .stat-box {
-  border: 1px solid var(--mm-border);
-  border-radius: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-lg);
   padding: 13px 14px;
-  background: #fff;
+  background: var(--mm-bg-card);
+  box-shadow: var(--mm-shadow-1);
+  transition: box-shadow var(--mm-transition), transform var(--mm-transition);
+}
+.stat-box:hover {
+  box-shadow: var(--mm-shadow-hover);
+  transform: translateY(-2px);
 }
 .stat-box.primary {
   background: var(--mm-primary-soft);
   border-color: transparent;
 }
 .stat-box.warn {
-  background: #fff8e6;
-  border-color: #ffe2a8;
+  background: var(--mm-color-warning-soft);
+  border-color: transparent;
 }
 .stat-label {
   font-size: 13px;

@@ -155,7 +155,7 @@ onMounted(load)
 
 .state-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   min-height: 240px;
 }
@@ -168,19 +168,20 @@ onMounted(load)
 
 .address-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
-  border: 1px solid var(--mm-border);
+  border: 1px solid transparent;
   padding: var(--mm-space-4);
-  transition: border-color var(--mm-transition), box-shadow var(--mm-transition);
+  transition: border-color var(--mm-transition), box-shadow var(--mm-transition), transform var(--mm-transition);
 }
 
 .address-card:hover {
-  box-shadow: var(--mm-shadow-2);
+  box-shadow: var(--mm-shadow-hover);
+  transform: translateY(-2px);
 }
 
 .address-card.default {
-  border-color: var(--mm-color-primary);
+  border-color: var(--mm-primary-6);
   background: linear-gradient(180deg, var(--mm-color-primary-softer) 0%, var(--mm-bg-card) 45%);
 }
 

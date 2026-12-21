@@ -131,6 +131,50 @@ img {
   font-size: var(--mm-font-sm);
 }
 
+/* 页面通用标题栏与卡片内分节标题 */
+.page-head,
+.finance-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--mm-space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--mm-space-4);
+}
+
+.head-actions,
+.head-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mm-space-2);
+}
+
+.section-title,
+.summary-title,
+.section-head h2,
+.side-head h2,
+.list-head h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+  font-weight: 800;
+  color: var(--mm-text-1);
+}
+
+.section-title::before,
+.summary-title::before,
+.section-head h2::before,
+.side-head h2::before,
+.list-head h2::before {
+  content: '';
+  width: 4px;
+  height: 16px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
+  flex-shrink: 0;
+}
+
 .mm-toolbar {
   display: flex;
   flex-wrap: wrap;

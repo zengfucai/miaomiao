@@ -219,7 +219,7 @@ onMounted(load)
 
 .reason {
   font-size: 12px;
-  color: #f56c6c;
+  color: var(--mm-color-error);
   margin-top: 4px;
 }
 

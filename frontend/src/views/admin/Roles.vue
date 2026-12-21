@@ -126,19 +126,21 @@ onMounted(load)
 
 .role-item {
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--mm-radius-md);
   cursor: pointer;
   border: 1px solid transparent;
   margin-bottom: 6px;
+  transition: background var(--mm-transition), box-shadow var(--mm-transition);
 }
 
 .role-item:hover {
-  background: var(--mm-bg);
+  background: var(--mm-bg-page);
 }
 
 .role-item.active {
-  background: var(--mm-primary-soft);
-  border-color: var(--mm-primary);
+  background: var(--mm-color-primary-softer);
+  border-color: var(--mm-primary-7);
+  box-shadow: inset 3px 0 0 var(--mm-color-primary);
 }
 
 .role-name {

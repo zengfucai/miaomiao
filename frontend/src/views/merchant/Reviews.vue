@@ -1,9 +1,9 @@
 <template>
   <div class="page">
-    <div class="head">
+    <div class="head page-head">
       <div>
-        <h2>店铺评价管理</h2>
-        <p>查看买家评价并回复，提升店铺口碑</p>
+        <h1 class="page-title">店铺评价管理</h1>
+        <p class="mm-muted">查看买家评价并回复，提升店铺口碑</p>
       </div>
       <el-button @click="load">刷新</el-button>
     </div>
@@ -94,11 +94,11 @@ onMounted(load)
 
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
-.head h2 { margin: 0 0 6px; font-size: 20px; color: #1f2937; }
-.head p { margin: 0; color: #64748b; font-size: 13px; }
-.pname { font-weight: 600; color: #1f2937; }
-.sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
-.reply { margin-top: 6px; padding: 6px 10px; background: #f0f9ff; color: #0369a1; border-radius: 6px; font-size: 13px; }
+.head .page-title { margin: 0 0 6px; }
+.head p { margin: 0; }
+.pname { font-weight: 600; color: var(--mm-text-1); }
+.sub { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
+.reply { margin-top: 6px; padding: 6px 10px; background: var(--mm-color-primary-softer); color: var(--mm-color-primary); border-radius: var(--mm-radius-sm); font-size: 13px; border-left: 3px solid var(--mm-primary-5); }
 .pager { display: flex; justify-content: flex-end; margin-top: 16px; }
-.quote { background: #f8fafc; border-radius: 8px; padding: 10px 12px; color: #475569; margin-bottom: 12px; font-size: 13px; }
+.quote { background: var(--mm-bg-page); border-radius: var(--mm-radius-md); padding: 10px 12px; color: var(--mm-text-2); margin-bottom: 12px; font-size: 13px; }
 </style>

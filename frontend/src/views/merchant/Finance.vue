@@ -375,13 +375,19 @@ onMounted(loadAll)
   gap: 12px;
 }
 .stat-box {
-  border: 1px solid var(--mm-border);
-  border-radius: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-lg);
   padding: 14px 16px;
-  background: #fff;
+  background: var(--mm-bg-card);
+  box-shadow: var(--mm-shadow-1);
+  transition: box-shadow var(--mm-transition), transform var(--mm-transition);
+}
+.stat-box:hover {
+  box-shadow: var(--mm-shadow-hover);
+  transform: translateY(-2px);
 }
 .stat-box.primary {
-  background: var(--mm-primary-soft);
+  background: linear-gradient(135deg, var(--mm-color-primary-softer), var(--mm-color-primary-soft));
   border-color: transparent;
 }
 .stat-label {

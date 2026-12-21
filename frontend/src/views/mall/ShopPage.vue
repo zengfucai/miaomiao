@@ -225,7 +225,7 @@ onMounted(loadShop)
 
 .state-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-4);
   min-height: 320px;
@@ -261,7 +261,7 @@ onMounted(loadShop)
 .shop-logo {
   width: 84px;
   height: 84px;
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   background: var(--mm-bg-card);
   display: flex;
   align-items: center;
@@ -269,6 +269,7 @@ onMounted(loadShop)
   font-size: 40px;
   overflow: hidden;
   flex-shrink: 0;
+  border: 3px solid rgba(255, 255, 255, 0.85);
   box-shadow: var(--mm-shadow-2);
 }
 
@@ -346,17 +347,28 @@ onMounted(loadShop)
 
 .shop-intro {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-4);
   margin-bottom: var(--mm-space-4);
 }
 
 .intro-title {
-  font-weight: 700;
-  font-size: var(--mm-font-sm);
+  font-weight: 800;
+  font-size: var(--mm-font-md);
   color: var(--mm-text-1);
   margin-bottom: var(--mm-space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+}
+
+.intro-title::before {
+  content: '';
+  width: 4px;
+  height: 14px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
 }
 
 .intro-text {
@@ -368,7 +380,7 @@ onMounted(loadShop)
 
 .list-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-4);
 }
@@ -419,9 +431,10 @@ onMounted(loadShop)
 }
 
 .sort-tab.active {
-  background: var(--mm-color-primary-soft);
-  color: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
+  color: var(--mm-text-inverse);
   font-weight: 600;
+  box-shadow: 0 3px 8px rgba(var(--mm-color-primary-rgb), 0.22);
 }
 
 .list-state {

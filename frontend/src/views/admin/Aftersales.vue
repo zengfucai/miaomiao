@@ -248,14 +248,14 @@ onMounted(load)
 .status-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .status-tab { border: none; background: transparent; padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: 13px; color: var(--mm-text-secondary); transition: all .15s; }
 .status-tab:hover { color: var(--mm-primary); background: var(--mm-primary-soft); }
-.status-tab.active { background: var(--mm-primary); color: #fff; font-weight: 600; }
+.status-tab.active { background: var(--mm-gradient-primary); color: #fff; font-weight: 600; box-shadow: 0 3px 8px rgba(var(--mm-color-primary-rgb), 0.22); }
 .as-card { margin-bottom: 14px; padding: 18px; }
 .as-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .as-no { font-size: 14px; }
 .as-no span { margin-left: 10px; font-size: 12px; }
 .as-sub { font-size: 12px; color: var(--mm-text-secondary); margin-top: 4px; }
 .as-tags { display: flex; gap: 8px; align-items: center; }
-.as-body { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; padding: 12px; background: #fafafa; border-radius: 10px; flex-wrap: wrap; }
+.as-body { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; padding: 12px; background: var(--mm-bg-page); border-radius: var(--mm-radius-md); flex-wrap: wrap; }
 .as-goods { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 220px; }
 .goods-img { width: 52px; height: 52px; border-radius: 8px; background: #f0f0f0; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 22px; }
 .goods-img img { width: 100%; height: 100%; object-fit: cover; }

@@ -892,7 +892,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  border-radius: 14px;
+  border-radius: var(--mm-radius-lg);
   padding: 22px 24px;
   background: linear-gradient(120deg, var(--mm-color-primary-softer) 0%, var(--mm-bg-card) 100%);
   border: 1px solid var(--mm-primary-8);
