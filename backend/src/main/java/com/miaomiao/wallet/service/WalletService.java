@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
@@ -35,6 +36,8 @@ public class WalletService {
     public static final int RECHARGE_EXPIRE_HOURS = 24;
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    /** 用户填写的转账时间按中国本地时区理解；服务器可能运行在 UTC */
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final WalletMapper walletMapper;
     private final OperationService operationService;
@@ -129,11 +132,12 @@ public class WalletService {
             throw new BusinessException("实际转账金额必须大于 0");
         }
         LocalDateTime transferTime = parseTransferTime(transferTimeStr);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BUSINESS_ZONE);
         if (transferTime.isAfter(now.plusMinutes(5))) {
             throw new BusinessException("转账时间不能晚于当前时间");
         }
-        if (order.getCreatedAt() != null && transferTime.isBefore(order.getCreatedAt().minusMinutes(5))) {
+        LocalDateTime createdAt = toBusinessTime(order.getCreatedAt());
+        if (createdAt != null && transferTime.isBefore(createdAt.minusMinutes(5))) {
             throw new BusinessException("转账时间不能早于充值单创建时间");
         }
         if (walletMapper.confirmTransfer(rechargeId, userId, amt, transferTime) != 1) {
@@ -340,6 +344,14 @@ public class WalletService {
     private boolean isExpired(RechargeOrder order, LocalDateTime now) {
         return order.getCreatedAt() != null
                 && order.getCreatedAt().isBefore(now.minusHours(RECHARGE_EXPIRE_HOURS));
+    }
+
+    /** 数据库中的创建时间按服务器默认时区写入，转成业务时区后与用户填写的转账时间比较 */
+    private static LocalDateTime toBusinessTime(LocalDateTime serverTime) {
+        if (serverTime == null) return null;
+        return serverTime.atZone(ZoneId.systemDefault())
+                .withZoneSameInstant(BUSINESS_ZONE)
+                .toLocalDateTime();
     }
 
     // ==================================================================
