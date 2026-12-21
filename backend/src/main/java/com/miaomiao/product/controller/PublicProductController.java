@@ -25,10 +25,11 @@ public class PublicProductController {
                                                     @RequestParam(required = false) String keyword,
                                                     @RequestParam(required = false) BigDecimal minPrice,
                                                     @RequestParam(required = false) BigDecimal maxPrice,
+                                                    @RequestParam(required = false) Boolean inStock,
                                                     @RequestParam(required = false) String sort,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(productService.publicList(categoryId, shopId, keyword, minPrice, maxPrice, sort, page, size));
+        return ApiResponse.ok(productService.publicList(categoryId, shopId, keyword, minPrice, maxPrice, inStock, sort, page, size));
     }
 
     @PublicApi

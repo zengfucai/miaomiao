@@ -449,19 +449,56 @@ public class OperationService {
     }
 
     public PageResult<Map<String, Object>> listNotifications(Long userId, int page, int size) {
+        return listNotifications(userId, page, size, null);
+    }
+
+    public PageResult<Map<String, Object>> listNotifications(Long userId, int page, int size, String category) {
         int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 50);
-        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE user_id = ?", Long.class, userId);
+        String cond = notificationTypeCondition(category);
+        String where = "WHERE user_id = ?" + (cond == null ? "" : " AND " + cond);
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification " + where, Long.class, userId);
         List<Map<String, Object>> list = jdbcTemplate.queryForList("""
                 SELECT id, type, title, content, biz_type AS bizType, biz_id AS bizId,
                        read_flag AS readFlag, created_at AS createdAt
-                FROM notification WHERE user_id = ? ORDER BY id DESC LIMIT ?, ?
-                """, userId, (p - 1) * s, s);
+                FROM notification """ + where + " ORDER BY id DESC LIMIT ?, ?", userId, (p - 1) * s, s);
         return new PageResult<>(list, total == null ? 0 : total, p, s);
     }
 
     public long unreadCount(Long userId) {
         Long n = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE user_id = ? AND read_flag = 0", Long.class, userId);
         return n == null ? 0 : n;
+    }
+
+    public long unreadCount(Long userId, String category) {
+        String cond = notificationTypeCondition(category);
+        if (cond == null) return unreadCount(userId);
+        Long n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM notification WHERE user_id = ? AND read_flag = 0 AND " + cond,
+                Long.class, userId);
+        return n == null ? 0 : n;
+    }
+
+    public Map<String, Long> unreadCountByCategory(Long userId) {
+        Map<String, Long> result = new LinkedHashMap<>();
+        result.put("all", unreadCount(userId));
+        result.put("order", unreadCount(userId, "order"));
+        result.put("aftersale", unreadCount(userId, "aftersale"));
+        result.put("wallet", unreadCount(userId, "wallet"));
+        result.put("coupon", unreadCount(userId, "coupon"));
+        result.put("system", unreadCount(userId, "system"));
+        return result;
+    }
+
+    private String notificationTypeCondition(String category) {
+        if (category == null || category.isBlank()) return null;
+        return switch (category.trim().toLowerCase()) {
+            case "order" -> "type IN ('ORDER','PAYMENT')";
+            case "aftersale" -> "type = 'AFTERSALE'";
+            case "wallet" -> "type = 'WALLET'";
+            case "coupon" -> "type = 'COUPON'";
+            case "system" -> "type IN ('SYSTEM','ACTIVITY')";
+            default -> null;
+        };
     }
 
     public void markRead(Long userId, Long id) {

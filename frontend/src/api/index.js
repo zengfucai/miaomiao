@@ -239,6 +239,42 @@ export const mallApi = {
   }
 }
 
+export const personalApi = {
+  favorites (params) {
+    return http.get('/favorites', { params })
+  },
+  favoriteCheck (spuId) {
+    return http.get(`/favorites/check/${spuId}`, { silent: true })
+  },
+  favorite (spuId) {
+    return http.post(`/favorites/${spuId}`)
+  },
+  unfavorite (spuId) {
+    return http.delete(`/favorites/${spuId}`)
+  },
+  recordHistory (spuId) {
+    return http.post(`/history/${spuId}`, null, { silent: true })
+  },
+  history (params) {
+    return http.get('/history', { params })
+  },
+  clearHistory () {
+    return http.delete('/history')
+  },
+  logSearch (keyword) {
+    return http.post('/search/log', { keyword }, { silent: true })
+  },
+  hotKeywords (limit = 8) {
+    return http.get('/search/hot', { params: { limit }, silent: true })
+  },
+  searchHistory () {
+    return http.get('/search/history', { silent: true })
+  },
+  clearSearchHistory () {
+    return http.delete('/search/history')
+  }
+}
+
 export const cartApi = {
   get (params) {
     return http.get('/cart', { params })

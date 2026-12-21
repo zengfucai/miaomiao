@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { mallApi, catalogApi } from '../../api'
+import { mallApi, catalogApi, personalApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
@@ -14,6 +14,7 @@ const router = useRouter()
 const { isMobile } = useBreakpoint()
 
 const categories = ref([])
+const shops = ref([])
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
@@ -27,6 +28,7 @@ const filters = reactive({
   minPrice: '',
   maxPrice: '',
   shopId: '',
+  inStock: false,
   page: 1,
   size: 12
 })
@@ -54,13 +56,15 @@ const activeCategoryName = computed(() => {
 })
 
 const hasActiveFilters = computed(() => {
-  return Boolean(filters.keyword || filters.categoryId || filters.minPrice !== '' || filters.maxPrice !== '')
+  return Boolean(filters.keyword || filters.categoryId || filters.shopId || filters.inStock || filters.minPrice !== '' || filters.maxPrice !== '')
 })
 
 const activeFilterCount = computed(() => {
   let n = 0
   if (filters.keyword) n++
   if (filters.categoryId) n++
+  if (filters.shopId) n++
+  if (filters.inStock) n++
   if (filters.minPrice !== '' || filters.maxPrice !== '') n++
   return n
 })
@@ -80,6 +84,7 @@ function syncFromRoute () {
   filters.maxPrice = q.maxPrice ? String(q.maxPrice) : ''
   filters.page = Number(q.page) > 0 ? Number(q.page) : 1
   filters.shopId = q.shopId ? String(q.shopId) : ''
+  filters.inStock = q.inStock === '1'
 }
 
 function pushQuery (patch = {}) {
@@ -90,6 +95,7 @@ function pushQuery (patch = {}) {
     ...(filters.minPrice !== '' ? { minPrice: filters.minPrice } : {}),
     ...(filters.maxPrice !== '' ? { maxPrice: filters.maxPrice } : {}),
     ...(filters.shopId ? { shopId: filters.shopId } : {}),
+    ...(filters.inStock ? { inStock: '1' } : {}),
     ...(filters.page > 1 ? { page: filters.page } : {}),
     ...patch
   }
@@ -107,7 +113,9 @@ async function load () {
     if (filters.minPrice !== '') params.minPrice = filters.minPrice
     if (filters.maxPrice !== '') params.maxPrice = filters.maxPrice
     if (filters.shopId) params.shopId = filters.shopId
+    if (filters.inStock) params.inStock = true
     const data = await mallApi.products(params)
+    if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
     list.value = data.list || []
     total.value = data.total || 0
   } catch (e) {
@@ -188,6 +196,8 @@ function resetAll () {
   filters.sort = 'new'
   filters.minPrice = ''
   filters.maxPrice = ''
+  filters.shopId = ''
+  filters.inStock = false
   filters.page = 1
   router.replace({ path: '/products' })
 }
@@ -199,7 +209,9 @@ function confirmDrawer () {
     page: undefined,
     categoryId: filters.categoryId || undefined,
     minPrice: filters.minPrice !== '' ? filters.minPrice : undefined,
-    maxPrice: filters.maxPrice !== '' ? filters.maxPrice : undefined
+    maxPrice: filters.maxPrice !== '' ? filters.maxPrice : undefined,
+    shopId: filters.shopId || undefined,
+    inStock: filters.inStock ? '1' : undefined
   })
   drawerOpen.value = false
 }
@@ -208,8 +220,10 @@ function resetDrawer () {
   filters.categoryId = ''
   filters.minPrice = ''
   filters.maxPrice = ''
+  filters.shopId = ''
+  filters.inStock = false
   filters.page = 1
-  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, page: undefined })
+  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, shopId: undefined, inStock: undefined, page: undefined })
   drawerOpen.value = false
 }
 
@@ -227,6 +241,12 @@ onMounted(async () => {
   } catch (e) {
     categories.value = []
   }
+  try {
+    shops.value = await mallApi.shops()
+  } catch (e) {
+    shops.value = []
+  }
+  if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
 })
 </script>
 
@@ -309,6 +329,28 @@ onMounted(async () => {
             <button type="button" class="quick-chip" @click="pickPrice(300, null)">300以上</button>
           </div>
         </div>
+
+        <div class="side-card">
+          <div class="side-title">店铺与库存</div>
+          <el-select
+            v-model="filters.shopId"
+            clearable
+            placeholder="全部店铺"
+            style="width: 100%"
+            @change="filters.page = 1; pushQuery({ shopId: filters.shopId || undefined, page: undefined })"
+          >
+            <el-option v-for="s in shops" :key="s.id" :label="s.shopName" :value="String(s.id)" />
+          </el-select>
+          <button
+            type="button"
+            class="stock-toggle"
+            :class="{ active: filters.inStock }"
+            @click="filters.inStock = !filters.inStock; filters.page = 1; pushQuery({ inStock: filters.inStock ? '1' : undefined, page: undefined })"
+          >
+            <span class="stock-check">{{ filters.inStock ? '✓' : '' }}</span>
+            仅看有货商品
+          </button>
+        </div>
       </aside>
 
       <!-- 主区域 -->
@@ -354,6 +396,12 @@ onMounted(async () => {
           </button>
           <button v-if="filters.minPrice !== '' || filters.maxPrice !== ''" type="button" class="af-chip" @click="clearPrice">
             价格：{{ filters.minPrice || '不限' }} ~ {{ filters.maxPrice || '不限' }} <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.shopId" type="button" class="af-chip" @click="filters.shopId = ''; filters.page = 1; pushQuery({ shopId: undefined, page: undefined })">
+            店铺：{{ shops.find(s => String(s.id) === filters.shopId)?.shopName || filters.shopId }} <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.inStock" type="button" class="af-chip" @click="filters.inStock = false; filters.page = 1; pushQuery({ inStock: undefined, page: undefined })">
+            仅看有货 <span aria-hidden="true">×</span>
           </button>
           <button type="button" class="af-clear" @click="resetAll">清空筛选</button>
         </div>
@@ -436,6 +484,25 @@ onMounted(async () => {
             :class="{ active: String(cat.id) === filters.categoryId, child: cat.child }"
             @click="filters.categoryId = String(cat.id)"
           >{{ cat.name }}</button>
+        </div>
+
+        <div class="fp-section-title">店铺</div>
+        <div class="fp-chips">
+          <button type="button" class="fp-chip" :class="{ active: !filters.shopId }" @click="filters.shopId = ''">全部店铺</button>
+          <button
+            v-for="s in shops"
+            :key="s.id"
+            type="button"
+            class="fp-chip"
+            :class="{ active: String(s.id) === filters.shopId }"
+            @click="filters.shopId = String(s.id)"
+          >{{ s.shopName }}</button>
+        </div>
+
+        <div class="fp-section-title">库存</div>
+        <div class="fp-chips">
+          <button type="button" class="fp-chip" :class="{ active: !filters.inStock }" @click="filters.inStock = false">全部</button>
+          <button type="button" class="fp-chip" :class="{ active: filters.inStock }" @click="filters.inStock = true">仅看有货</button>
         </div>
 
         <div class="fp-section-title">价格区间（元）</div>
@@ -876,5 +943,43 @@ onMounted(async () => {
 
 .fp-foot > * {
   flex: 1;
+}
+
+.shop-filter-select {
+  width: 100%;
+}
+
+.stock-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+  margin-top: var(--mm-space-3);
+  width: 100%;
+  min-height: var(--mm-control-h-pc);
+  padding: var(--mm-space-2);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-card);
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
+  cursor: pointer;
+}
+
+.stock-toggle.active {
+  color: var(--mm-color-primary);
+  border-color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+}
+
+.stock-check {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
 }
 </style>

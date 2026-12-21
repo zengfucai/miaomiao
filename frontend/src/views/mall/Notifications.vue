@@ -15,6 +15,8 @@ const { isMobile } = useBreakpoint()
 const list = ref([])
 const total = ref(0)
 const unread = ref(0)
+const category = ref('')
+const categoryCounts = ref({})
 const page = ref(1)
 const size = 10
 const loading = ref(false)
@@ -23,18 +25,19 @@ const marking = ref(false)
 
 function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '' }
 function typeLabel (t) {
-  return { ORDER: '订单', PAYMENT: '支付', SYSTEM: '系统', AFTERSALE: '售后', ACTIVITY: '活动' }[t] || t || '系统'
+  return { ORDER: '订单', PAYMENT: '支付', SYSTEM: '系统', AFTERSALE: '售后', ACTIVITY: '活动', WALLET: '钱包', COUPON: '优惠券' }[t] || t || '系统'
 }
 
 async function load () {
   loading.value = true
   error.value = false
   try {
-    const res = await operationApi.notifications({ page: page.value, size })
+    const res = await operationApi.notifications({ page: page.value, size, category: category.value || undefined })
     list.value = res.list || []
     total.value = res.total || 0
     const u = await operationApi.unreadCount()
     unread.value = u.count || 0
+    categoryCounts.value = u.categories || {}
   } catch (e) {
     error.value = true
   } finally {
@@ -48,6 +51,10 @@ async function open (n) {
       await operationApi.markRead(n.id)
       n.readFlag = true
       unread.value = Math.max(0, unread.value - 1)
+      if (categoryCounts.value.all) categoryCounts.value.all = Math.max(0, categoryCounts.value.all - 1)
+      if (category.value && categoryCounts.value[category.value]) {
+        categoryCounts.value[category.value] = Math.max(0, categoryCounts.value[category.value] - 1)
+      }
     }
   } catch (e) {
     ElMessage.error('标记已读失败，请稍后再试')
@@ -62,6 +69,7 @@ async function readAll () {
     await operationApi.markAllRead()
     list.value.forEach((n) => { n.readFlag = true })
     unread.value = 0
+    categoryCounts.value = { all: 0, order: 0, aftersale: 0, wallet: 0, coupon: 0, system: 0 }
     ElMessage.success('全部标为已读')
   } catch (e) {
     ElMessage.error('操作失败，请稍后再试')
@@ -75,6 +83,22 @@ function changePage (p) {
   load()
 }
 
+const categories = [
+  { key: '', label: '全部' },
+  { key: 'order', label: '订单' },
+  { key: 'aftersale', label: '售后' },
+  { key: 'wallet', label: '钱包' },
+  { key: 'coupon', label: '优惠券' },
+  { key: 'system', label: '系统' }
+]
+
+function switchCategory (key) {
+  if (category.value === key) return
+  category.value = key
+  page.value = 1
+  load()
+}
+
 onMounted(load)
 </script>
 
@@ -83,6 +107,20 @@ onMounted(load)
     <div class="head">
       <h1 class="page-title">消息通知</h1>
       <MmButton size="sm" :disabled="!unread || loading" :loading="marking" @click="readAll">全部标为已读{{ unread ? ` (${unread})` : '' }}</MmButton>
+    </div>
+
+    <div class="cat-tabs" role="tablist">
+      <button
+        v-for="c in categories"
+        :key="c.key"
+        type="button"
+        class="cat-tab"
+        :class="{ active: category === c.key }"
+        @click="switchCategory(c.key)"
+      >
+        {{ c.label }}
+        <span v-if="categoryCounts[c.key || 'all']" class="cat-badge">{{ categoryCounts[c.key || 'all'] }}</span>
+      </button>
     </div>
 
     <!-- 加载中：骨架屏 -->
@@ -151,6 +189,52 @@ onMounted(load)
 
 .head .page-title {
   margin: 0;
+}
+
+.cat-tabs {
+  display: flex;
+  gap: var(--mm-space-2);
+  overflow-x: auto;
+  padding-bottom: var(--mm-space-2);
+  margin-bottom: var(--mm-space-3);
+  scrollbar-width: none;
+}
+
+.cat-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.cat-tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 var(--mm-space-4);
+  border: 1px solid var(--mm-border);
+  border-radius: 999px;
+  background: var(--mm-bg-card);
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
+  cursor: pointer;
+  transition: all var(--mm-transition);
+}
+
+.cat-tab.active {
+  color: #fff;
+  background: var(--mm-color-primary);
+  border-color: var(--mm-color-primary);
+}
+
+.cat-badge {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--mm-color-danger, #f56c6c);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
 }
 
 .state-card {

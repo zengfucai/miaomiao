@@ -37,9 +37,20 @@ public class MallController {
         result.put("bannerSubtitle", cfg.getOrDefault("home.banner_subtitle", ""));
         result.put("notice", cfg.getOrDefault("home.notice", ""));
         String hotKeywordsRaw = cfg.getOrDefault("search.hot_keywords", "");
-        List<String> hotKeywords = Arrays.stream(hotKeywordsRaw.split(","))
+        List<String> configuredHot = Arrays.stream(hotKeywordsRaw.split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).limit(12).toList();
-        result.put("hotKeywords", hotKeywords);
+        LinkedHashSet<String> mergedHot = new LinkedHashSet<>();
+        try {
+            List<String> actualHot = jdbcTemplate.queryForList("""
+                    SELECT keyword FROM search_keyword_log
+                    WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                    GROUP BY keyword ORDER BY COUNT(*) DESC, MAX(created_at) DESC LIMIT 8
+                    """, String.class);
+            mergedHot.addAll(actualHot);
+        } catch (Exception ignored) {
+        }
+        mergedHot.addAll(configuredHot);
+        result.put("hotKeywords", mergedHot.stream().limit(12).toList());
 
         List<ProductCategory> categories = catalogService.categoryTree(true);
         result.put("categories", categories);

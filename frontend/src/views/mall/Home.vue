@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { mallApi } from '../../api'
+import { mallApi, personalApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
 import MmSearchBar from '../../components/ui/MmSearchBar.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
@@ -21,6 +21,7 @@ const loading = ref(true)
 const error = ref(false)
 const home = ref(null)
 const keyword = ref('')
+const searchHistory = ref([])
 
 const categoryEmojis = {
   1: '📱', 2: '👗', 3: '🏠', 4: '🍜', 5: '🎁',
@@ -53,6 +54,25 @@ function goCategory (cat) {
   router.push({ path: '/products', query: { categoryId: cat.id } })
 }
 
+async function loadSearchHistory () {
+  if (!store.isLogin) {
+    searchHistory.value = []
+    return
+  }
+  try {
+    searchHistory.value = (await personalApi.searchHistory()) || []
+  } catch (e) {
+    searchHistory.value = []
+  }
+}
+
+async function clearSearchHistory () {
+  try {
+    await personalApi.clearSearchHistory()
+    searchHistory.value = []
+  } catch (e) {}
+}
+
 async function loadHome () {
   loading.value = true
   error.value = false
@@ -65,7 +85,10 @@ async function loadHome () {
   }
 }
 
-onMounted(loadHome)
+onMounted(() => {
+  loadHome()
+  loadSearchHistory()
+})
 </script>
 
 <template>
@@ -84,6 +107,17 @@ onMounted(loadHome)
               to="/products"
               @update:model-value="keyword = $event"
             />
+          </div>
+          <div class="search-history" v-if="searchHistory.length">
+            <span class="hw-label">最近搜索：</span>
+            <button
+              v-for="h in searchHistory"
+              :key="h.keyword"
+              type="button"
+              class="sh-chip"
+              @click="search(h.keyword)"
+            >{{ h.keyword }}</button>
+            <button type="button" class="sh-clear" @click="clearSearchHistory">清空</button>
           </div>
           <div class="hot-words" v-if="home?.hotKeywords?.length">
             <span class="hw-label">热门：</span>
@@ -802,5 +836,33 @@ onMounted(loadHome)
   .notice-bar {
     margin-bottom: var(--mm-space-3);
   }
+}
+
+.search-history {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.sh-chip {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: inherit;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.sh-clear {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.8;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 4px;
 }
 </style>

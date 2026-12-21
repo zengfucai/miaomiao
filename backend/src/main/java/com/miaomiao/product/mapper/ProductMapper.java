@@ -108,6 +108,10 @@ public interface ProductMapper {
             <if test="maxPrice != null">
                 AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &lt;= #{maxPrice}
             </if>
+            <if test="inStock != null and inStock">
+                AND EXISTS (SELECT 1 FROM product_sku k2 JOIN sku_inventory inv ON inv.sku_id = k2.id
+                            WHERE k2.spu_id = s.id AND k2.status = 'ACTIVE' AND inv.available &gt; 0)
+            </if>
             <if test="sort == 'sales'"> ORDER BY s.sales_count DESC, s.id DESC</if>
             <if test="sort == 'priceAsc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') ASC, s.id DESC</if>
             <if test="sort == 'priceDesc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') DESC, s.id DESC</if>
@@ -120,6 +124,7 @@ public interface ProductMapper {
                                   @Param("keyword") String keyword,
                                   @Param("minPrice") BigDecimal minPrice,
                                   @Param("maxPrice") BigDecimal maxPrice,
+                                  @Param("inStock") Boolean inStock,
                                   @Param("sort") String sort,
                                   @Param("offset") int offset,
                                   @Param("limit") int limit);
@@ -143,13 +148,18 @@ public interface ProductMapper {
             <if test="maxPrice != null">
                 AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &lt;= #{maxPrice}
             </if>
+            <if test="inStock != null and inStock">
+                AND EXISTS (SELECT 1 FROM product_sku k2 JOIN sku_inventory inv ON inv.sku_id = k2.id
+                            WHERE k2.spu_id = s.id AND k2.status = 'ACTIVE' AND inv.available &gt; 0)
+            </if>
             </script>
             """)
     long countPublic(@Param("categoryId") Long categoryId,
                      @Param("shopId") Long shopId,
                      @Param("keyword") String keyword,
                      @Param("minPrice") BigDecimal minPrice,
-                     @Param("maxPrice") BigDecimal maxPrice);
+                     @Param("maxPrice") BigDecimal maxPrice,
+                     @Param("inStock") Boolean inStock);
 
     // ---------------- SKU ----------------
 

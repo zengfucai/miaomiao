@@ -41,13 +41,17 @@ public class UserOperationController {
 
     @GetMapping("/notifications")
     public ApiResponse<PageResult<Map<String, Object>>> notifications(@RequestParam(defaultValue = "1") int page,
-                                                                      @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(operationService.listNotifications(AuthContext.currentUserId(), page, size));
+                                                                      @RequestParam(defaultValue = "10") int size,
+                                                                      @RequestParam(required = false) String category) {
+        return ApiResponse.ok(operationService.listNotifications(AuthContext.currentUserId(), page, size, category));
     }
 
     @GetMapping("/notifications/unread-count")
-    public ApiResponse<Map<String, Object>> unreadCount() {
-        return ApiResponse.ok(Map.of("count", operationService.unreadCount(AuthContext.currentUserId())));
+    public ApiResponse<Map<String, Object>> unreadCount(@RequestParam(required = false) String category) {
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("count", operationService.unreadCount(AuthContext.currentUserId(), category));
+        result.put("categories", operationService.unreadCountByCategory(AuthContext.currentUserId()));
+        return ApiResponse.ok(result);
     }
 
     @PostMapping("/notifications/{id}/read")

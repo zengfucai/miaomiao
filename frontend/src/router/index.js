@@ -24,6 +24,7 @@ const routes = [
       { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') },
       { path: 'coupons', name: 'coupons', component: () => import('../views/mall/Coupons.vue') },
       { path: 'notifications', name: 'notifications', component: () => import('../views/mall/Notifications.vue') },
+      { path: 'favorites', name: 'favorites', component: () => import('../views/mall/Favorites.vue') },
       { path: 'chat', name: 'chat', component: () => import('../views/mall/Chat.vue') },
       { path: 'wallet', name: 'wallet', component: () => import('../views/mall/Wallet.vue') },
       { path: 'wallet/recharge', name: 'walletRecharge', component: () => import('../views/mall/Recharge.vue') }

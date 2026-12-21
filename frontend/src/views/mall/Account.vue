@@ -36,6 +36,7 @@ const quickLinks = computed(() => [
   { label: '我的钱包', desc: '喵币余额、充值与流水', icon: '🪙', to: '/wallet' },
   { label: '我的订单', desc: '查看订单与售后', icon: '📦', to: '/orders' },
   { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
+  { label: '收藏与足迹', desc: '收藏夹与最近浏览', icon: '♥', to: '/favorites' },
   { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
   { label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' },
   { label: '收货地址', desc: '管理常用地址', icon: '📍', to: '/addresses' },

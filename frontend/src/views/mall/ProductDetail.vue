@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { mallApi, freightApi, cartApi, chatApi } from '../../api'
+import { mallApi, freightApi, cartApi, chatApi, personalApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { useBreakpoint } from '../../composables/useBreakpoint'
@@ -41,6 +41,8 @@ const selected = reactive({})
 const quantity = ref(1)
 const adding = ref(false)
 const buying = ref(false)
+const favorited = ref(false)
+const favLoading = ref(false)
 
 const regions = [
   { label: '默认地区', code: '' },
@@ -185,12 +187,39 @@ async function load () {
     detail.value = await mallApi.product(route.params.id)
     initSelection()
     loadFreight()
+    if (userStore.isLogin) {
+      personalApi.recordHistory(route.params.id).catch(() => {})
+      personalApi.favoriteCheck(route.params.id)
+        .then((r) => { favorited.value = !!r?.favorited })
+        .catch(() => {})
+    }
   } catch (e) {
     const msg = e?.message || ''
     if (/不存在|下架|404/.test(msg)) notFound.value = true
     else error.value = true
   } finally {
     loading.value = false
+  }
+}
+
+async function toggleFavorite () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再收藏商品')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (favLoading.value) return
+  favLoading.value = true
+  try {
+    const r = favorited.value
+      ? await personalApi.unfavorite(route.params.id)
+      : await personalApi.favorite(route.params.id)
+    favorited.value = !!r?.favorited
+    ElMessage.success(favorited.value ? '已加入收藏' : '已取消收藏')
+  } catch (e) {
+    ElMessage.error(e.message || '操作失败，请稍后再试')
+  } finally {
+    favLoading.value = false
   }
 }
 
@@ -421,9 +450,14 @@ onMounted(load)
             >
               立即购买
             </MmButton>
-            <MmButton type="text" size="sm" class="btn-service" :disabled="!shop.id" @click="contactShop">
-              <el-icon class="btn-icon"><Service /></el-icon>联系客服
-            </MmButton>
+            <div class="action-sub">
+              <MmButton type="text" size="sm" class="btn-fav" :loading="favLoading" @click="toggleFavorite">
+                {{ favorited ? '♥ 已收藏' : '♡ 收藏' }}
+              </MmButton>
+              <MmButton type="text" size="sm" class="btn-service" :disabled="!shop.id" @click="contactShop">
+                <el-icon class="btn-icon"><Service /></el-icon>联系客服
+              </MmButton>
+            </div>
           </div>
 
           <div v-if="!isMobile" class="action-tip">
@@ -521,6 +555,16 @@ onMounted(load)
       >
         <el-icon :size="20"><Service /></el-icon>
         <span>客服</span>
+      </button>
+      <button
+        type="button"
+        class="ma-service ma-fav"
+        :class="{ active: favorited }"
+        :disabled="favLoading"
+        @click="toggleFavorite"
+      >
+        <span class="fav-symbol">{{ favorited ? '♥' : '♡' }}</span>
+        <span>收藏</span>
       </button>
       <button
         type="button"
@@ -820,12 +864,33 @@ onMounted(load)
   min-width: 0;
 }
 
-.actions .btn-service {
+.action-sub {
   grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-4);
+  flex-wrap: wrap;
+}
+
+.actions .btn-fav {
+  color: var(--mm-color-primary);
+  padding-left: 0;
+}
+
+.actions .btn-service {
   justify-self: start;
   color: var(--mm-text-2);
   padding-left: 0;
   padding-right: var(--mm-space-2);
+}
+
+.ma-fav.active {
+  color: var(--mm-color-primary);
+}
+
+.fav-symbol {
+  font-size: 20px;
+  line-height: 1;
 }
 
 .btn-cart {
