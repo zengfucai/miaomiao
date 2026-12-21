@@ -455,6 +455,12 @@ onMounted(async () => {
 @media (max-width: 768px) {
   .list-layout {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .list-main {
+    width: 100%;
+    flex: none;
   }
 
   .filter-card {

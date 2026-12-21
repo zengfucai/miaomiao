@@ -918,10 +918,15 @@ onMounted(load)
 
   .detail-bottom {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .desc-card,
+  .shop-side-card {
+    width: 100%;
   }
 
   .shop-side-card {
-    width: 100%;
     position: static;
   }
 }
