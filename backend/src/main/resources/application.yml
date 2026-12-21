@@ -23,7 +23,7 @@ spring:
       flush-mode: on_save
   datasource:
     # 可整体通过 DB_URL 覆盖，也可分别通过 DB_HOST/DB_PORT/DB_NAME 组合
-    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:miaomiao}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai}
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:miaomiao}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
