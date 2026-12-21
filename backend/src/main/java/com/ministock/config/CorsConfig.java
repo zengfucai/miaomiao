@@ -19,7 +19,8 @@ public class CorsConfig {
         config.setAllowedOriginPatterns(List.of(
                 "http://localhost:*",
                 "https://stock.zengyu6239.cc.cd",
-                "https://ministock.go.altare.global"
+                "https://ministock.go.altare.global",
+                "https://web.zengyu6239.cc.cd"
         ));
 
         config.setAllowedMethods(List.of(

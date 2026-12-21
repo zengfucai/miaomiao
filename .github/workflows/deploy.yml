@@ -1,0 +1,65 @@
+# MiniStock 自动部署：push 到 main 后，GitHub 自动打包前后端并上传到 Altare 服务器重启
+# 放到仓库的 .github/workflows/deploy.yml
+# 只需要一个 Secret：SSH_PRIVATE_KEY（专用部署私钥的全部内容，不要发到聊天里）
+
+name: Deploy MiniStock
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ministock
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: 打包后端
+        run: mvn -f backend/pom.xml clean package -DskipTests
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 打包前端
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: 配置 SSH 钥匙
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/ministock_deploy
+          chmod 600 ~/.ssh/ministock_deploy
+
+      - name: 上传 jar 和前端 dist
+        run: |
+          SSH="ssh -i ~/.ssh/ministock_deploy -p 26510 -o StrictHostKeyChecking=no root@sg-sgp11.altare.global"
+          SCP="scp -i ~/.ssh/ministock_deploy -P 26510 -o StrictHostKeyChecking=no"
+          $SSH "rm -rf /root/dist-new"
+          $SCP backend/target/ministock-backend-1.0.0.jar root@sg-sgp11.altare.global:/root/
+          $SCP -r frontend/dist root@sg-sgp11.altare.global:/root/dist-new
+
+      - name: 替换前端并重启后端
+        run: |
+          ssh -i ~/.ssh/ministock_deploy -p 26510 -o StrictHostKeyChecking=no root@sg-sgp11.altare.global \
+            "rm -rf /var/www/ministock/* && cp -r /root/dist-new/* /var/www/ministock/ && (pkill -f ministock-backend || true) && sleep 2 && /root/start-ministock.sh"
