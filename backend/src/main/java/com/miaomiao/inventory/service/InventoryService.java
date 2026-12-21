@@ -241,6 +241,12 @@ public class InventoryService {
         }
     }
 
+    /** 调整某业务单据下所有 RESERVED 预占的过期时间（线下转账审核期间延长占用） */
+    @Transactional
+    public void extendReservationExpire(String refType, Long refId, LocalDateTime expireAt) {
+        inventoryMapper.updateReservationExpire(refType, refId, expireAt);
+    }
+
     /** 释放所有已过期的预占（由定时任务调用） */
     public int releaseExpired() {
         int count = 0;

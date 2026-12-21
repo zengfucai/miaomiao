@@ -133,11 +133,17 @@ function checkout () {
     ElMessage.warning('请先勾选要结算的商品')
     return
   }
-  ElMessageBox.alert(
-    `已选 ${cart.value.selectedItemCount} 件商品，应付 ¥${Number(cart.value.payableAmount).toFixed(2)}（含运费 ¥${Number(cart.value.totalFreight).toFixed(2)}）。下单、地址与支付功能将在阶段 4 开放，你的购物车已完整保留，届时可直接结算。`,
-    '下单与支付即将开放',
-    { confirmButtonText: '知道了', type: 'info' }
-  ).catch(() => {})
+  const ids = []
+  for (const shop of shops.value) {
+    for (const item of shop.items || []) {
+      if (item.checked && item.valid) ids.push(item.id)
+    }
+  }
+  if (!ids.length) {
+    ElMessage.warning('请先勾选要结算的商品')
+    return
+  }
+  router.push({ path: '/checkout', query: { itemIds: ids.join(',') } })
 }
 
 onMounted(() => loadCart())

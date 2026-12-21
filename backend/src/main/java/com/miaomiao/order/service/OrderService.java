@@ -1,0 +1,745 @@
+package com.miaomiao.order.service;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.miaomiao.address.entity.UserAddress;
+import com.miaomiao.address.service.AddressService;
+import com.miaomiao.cardkey.service.CardKeyService;
+import com.miaomiao.cart.entity.CartItem;
+import com.miaomiao.cart.mapper.CartMapper;
+import com.miaomiao.common.BusinessException;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.inventory.service.InventoryService;
+import com.miaomiao.order.entity.*;
+import com.miaomiao.order.mapper.*;
+import com.miaomiao.payment.entity.PaymentRecord;
+import com.miaomiao.payment.mapper.PaymentRecordMapper;
+import com.miaomiao.shipping.service.FreightService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/**
+ * 订单服务：结算预览、多店铺拆单创建、订单快照、库存预占、查询、取消、超时关闭。
+ */
+@Service
+@RequiredArgsConstructor
+public class OrderService {
+
+    private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_QUANTITY = 999;
+
+    private final CartMapper cartMapper;
+    private final AddressService addressService;
+    private final FreightService freightService;
+    private final InventoryService inventoryService;
+    private final CardKeyService cardKeyService;
+    private final OrderMainMapper orderMainMapper;
+    private final OrderSubMapper orderSubMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final OrderStatusLogMapper statusLogMapper;
+    private final OrderCardMapper orderCardMapper;
+    private final PaymentRecordMapper paymentMapper;
+    private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
+
+    // ==================================================================
+    // 结算预览
+    // ==================================================================
+
+    public Map<String, Object> preview(Long userId, Map<String, Object> body) {
+        String regionCode = null;
+        Long addressId = parseLong(body == null ? null : body.get("addressId"));
+        if (addressId != null) {
+            UserAddress address = addressService.requireOwned(userId, addressId);
+            regionCode = address.getProvinceCode();
+        } else if (body != null && body.get("regionCode") != null) {
+            regionCode = body.get("regionCode").toString().trim().toUpperCase();
+            if (regionCode.isEmpty()) regionCode = null;
+        }
+        List<CartItem> items = resolveCheckoutItems(userId, parseIds(body == null ? null : body.get("itemIds")));
+        List<ShopGroup> groups = groupAndCalculate(items, regionCode);
+        return buildPreviewView(groups, regionCode, addressId);
+    }
+
+    // ==================================================================
+    // 创建订单（多店铺拆单 + 快照 + 库存预占）
+    // ==================================================================
+
+    @Transactional
+    public Map<String, Object> create(Long userId, Map<String, Object> body) {
+        Long addressId = parseLong(body == null ? null : body.get("addressId"));
+        UserAddress address = addressService.requireOwned(userId, addressId);
+        String buyerRemark = body.get("buyerRemark") == null ? null : body.get("buyerRemark").toString().trim();
+        if (buyerRemark != null && buyerRemark.isEmpty()) buyerRemark = null;
+        if (buyerRemark != null && buyerRemark.length() > 255) {
+            throw new BusinessException("买家留言不能超过 255 个字符");
+        }
+        List<Long> itemIds = parseIds(body.get("itemIds"));
+        List<CartItem> items = resolveCheckoutItems(userId, itemIds);
+        List<ShopGroup> groups = groupAndCalculate(items, address.getProvinceCode());
+
+        LocalDateTime now = LocalDateTime.now();
+        int timeoutMinutes = configInt("order.pay_timeout_minutes", 30);
+        LocalDateTime payTimeoutAt = now.plusMinutes(timeoutMinutes);
+        int reserveGraceMinutes = 5;
+
+        BigDecimal totalGoods = BigDecimal.ZERO;
+        BigDecimal totalFreight = BigDecimal.ZERO;
+        for (ShopGroup g : groups) {
+            totalGoods = totalGoods.add(g.goodsAmount);
+            totalFreight = totalFreight.add(g.freightAmount);
+        }
+        totalGoods = totalGoods.setScale(2, RoundingMode.HALF_UP);
+        totalFreight = totalFreight.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal payable = totalGoods.add(totalFreight).setScale(2, RoundingMode.HALF_UP);
+
+        String region = joinRegion(address.getProvince(), address.getCity(), address.getDistrict());
+        String fullAddress = region + " " + address.getDetail();
+
+        OrderMain order = new OrderMain();
+        order.setOrderNo(generateOrderNo());
+        order.setUserId(userId);
+        order.setStatus("PENDING_PAYMENT");
+        order.setGoodsAmount(totalGoods);
+        order.setFreightAmount(totalFreight);
+        order.setPayableAmount(payable);
+        order.setPaidAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        order.setReceiverName(address.getReceiverName());
+        order.setReceiverPhone(address.getPhone());
+        order.setReceiverProvinceCode(address.getProvinceCode());
+        order.setReceiverRegion(region);
+        order.setReceiverAddress(fullAddress);
+        order.setBuyerRemark(buyerRemark);
+        order.setPayTimeoutAt(payTimeoutAt);
+        orderMainMapper.insert(order);
+
+        int seq = 1;
+        List<Long> usedCartItemIds = new ArrayList<>();
+        for (ShopGroup g : groups) {
+            OrderSub sub = new OrderSub();
+            sub.setOrderId(order.getId());
+            sub.setOrderNo(order.getOrderNo());
+            sub.setSubOrderNo(order.getOrderNo() + "-" + String.format("%02d", seq++));
+            sub.setShopId(g.shopId);
+            sub.setShopName(g.shopName);
+            sub.setUserId(userId);
+            sub.setStatus("PENDING_PAYMENT");
+            sub.setGoodsAmount(g.goodsAmount);
+            sub.setFreightAmount(g.freightAmount);
+            sub.setPayableAmount(g.goodsAmount.add(g.freightAmount).setScale(2, RoundingMode.HALF_UP));
+            sub.setReceiverName(address.getReceiverName());
+            sub.setReceiverPhone(address.getPhone());
+            sub.setReceiverRegion(region);
+            sub.setReceiverAddress(fullAddress);
+            sub.setBuyerRemark(buyerRemark);
+            orderSubMapper.insert(sub);
+
+            for (CartItem ci : g.items) {
+                BigDecimal unitPrice = ci.getPrice().setScale(2, RoundingMode.HALF_UP);
+                BigDecimal totalAmount = unitPrice.multiply(BigDecimal.valueOf(ci.getQuantity()))
+                        .setScale(2, RoundingMode.HALF_UP);
+                OrderItem oi = new OrderItem();
+                oi.setOrderId(order.getId());
+                oi.setSubOrderId(sub.getId());
+                oi.setShopId(g.shopId);
+                oi.setSpuId(ci.getSpuId());
+                oi.setSkuId(ci.getSkuId());
+                oi.setSpuName(ci.getSpuName());
+                oi.setSkuCode(ci.getSkuCode());
+                oi.setSpecJson(ci.getSpecJson());
+                oi.setImageUrl(ci.getSkuImage() != null && !ci.getSkuImage().isBlank()
+                        ? ci.getSkuImage() : ci.getMainImage());
+                oi.setProductType(ci.getProductType());
+                oi.setVirtualDeliveryType(ci.getVirtualDeliveryType() == null ? "NONE" : ci.getVirtualDeliveryType());
+                oi.setUnitPrice(unitPrice);
+                oi.setQuantity(ci.getQuantity());
+                oi.setTotalAmount(totalAmount);
+                orderItemMapper.insert(oi);
+
+                // 以订单明细为预占单据，同 SKU 也彼此隔离；过期时间比支付截止多 5 分钟宽限，由订单超时任务先取消订单释放
+                inventoryService.reserve(ci.getSkuId(), ci.getQuantity(), "ORDER_ITEM", oi.getId(),
+                        payTimeoutAt.plusMinutes(reserveGraceMinutes));
+                usedCartItemIds.add(ci.getId());
+            }
+        }
+        // 下单成功后从购物车移除本次结算商品
+        cartMapper.deleteByIds(userId, usedCartItemIds);
+        log(order.getId(), null, null, "PENDING_PAYMENT", "BUYER", userId, "提交订单，共 " + groups.size() + " 个店铺");
+        return detailById(order.getId());
+    }
+
+    // ==================================================================
+    // 买家订单查询
+    // ==================================================================
+
+    public PageResult<Map<String, Object>> listMyOrders(Long userId, String status, String keyword, int page, int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 50);
+        String st = status == null ? null : status.trim().toUpperCase();
+        if (st != null && st.isEmpty()) st = null;
+        String kw = keyword == null ? null : keyword.trim();
+        if (kw != null && kw.isEmpty()) kw = null;
+        long total = orderMainMapper.countByUser(userId, st, kw);
+        List<OrderMain> rows = orderMainMapper.listByUser(userId, st, kw, (p - 1) * s, s);
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (OrderMain o : rows) {
+            list.add(buildSummary(o));
+        }
+        return new PageResult<>(list, total, p, s);
+    }
+
+    public Map<String, Object> getDetail(Long userId, Long orderId) {
+        OrderMain order = orderMainMapper.findById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        return buildDetail(order);
+    }
+
+    public Map<String, Object> detailById(Long orderId) {
+        OrderMain order = orderMainMapper.findById(orderId);
+        if (order == null) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        return buildDetail(order);
+    }
+
+    // ==================================================================
+    // 取消 / 超时关闭
+    // ==================================================================
+
+    @Transactional
+    public Map<String, Object> cancelMyOrder(Long userId, Long orderId, String reason) {
+        OrderMain order = orderMainMapper.findByIdForUpdate(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        if ("PAYMENT_REVIEW".equals(order.getStatus())) {
+            throw new BusinessException("线下转账审核中，暂不能取消；如需取消请联系平台客服");
+        }
+        if (!"PENDING_PAYMENT".equals(order.getStatus())) {
+            throw new BusinessException("当前订单状态不可取消");
+        }
+        String r = reason == null || reason.isBlank() ? "买家取消订单" : reason.trim();
+        if (r.length() > 200) r = r.substring(0, 200);
+        doCancel(order, "BUYER", userId, r);
+        return detailById(orderId);
+    }
+
+    /** 系统超时关闭（由 OrderExpireJob 逐单调用，独立事务） */
+    @Transactional
+    public boolean cancelExpiredOrder(Long orderId) {
+        OrderMain order = orderMainMapper.findByIdForUpdate(orderId);
+        if (order == null || !"PENDING_PAYMENT".equals(order.getStatus())) {
+            return false;
+        }
+        if (order.getPayTimeoutAt() != null && order.getPayTimeoutAt().isAfter(LocalDateTime.now())) {
+            return false;
+        }
+        doCancel(order, "SYSTEM", null, "超时未支付，系统自动取消");
+        return true;
+    }
+
+    private void doCancel(OrderMain order, String operatorType, Long operatorId, String reason) {
+        String from = order.getStatus();
+        List<OrderItem> items = orderItemMapper.listByOrderId(order.getId());
+        for (OrderItem item : items) {
+            inventoryService.releaseByRef("ORDER_ITEM", item.getId());
+        }
+        paymentMapper.cancelPendingByOrder(order.getId());
+        orderMainMapper.markCancelled(order.getId(), from, LocalDateTime.now(), reason);
+        orderSubMapper.forceStatusByOrder(order.getId(), "CANCELLED");
+        log(order.getId(), null, from, "CANCELLED", operatorType, operatorId, reason);
+    }
+
+    /** 供定时任务查询已超时的待支付订单 */
+    public List<OrderMain> findExpiredPendingOrders() {
+        return orderMainMapper.findExpiredPending(LocalDateTime.now());
+    }
+
+    // ==================================================================
+    // 内部：购物车勾选校验 / 分组计算
+    // ==================================================================
+
+    private List<CartItem> resolveCheckoutItems(Long userId, List<Long> itemIds) {
+        List<CartItem> all = cartMapper.listByUser(userId);
+        List<CartItem> selected = new ArrayList<>();
+        if (itemIds != null && !itemIds.isEmpty()) {
+            Map<Long, CartItem> map = new LinkedHashMap<>();
+            for (CartItem c : all) map.put(c.getId(), c);
+            Set<Long> seen = new HashSet<>();
+            for (Long id : itemIds) {
+                if (!seen.add(id)) continue;
+                CartItem c = map.get(id);
+                if (c == null) {
+                    throw new BusinessException(404, "结算商品不存在或已从购物车移除，请返回购物车重试");
+                }
+                selected.add(c);
+            }
+        } else {
+            for (CartItem c : all) {
+                if (Boolean.TRUE.equals(c.getChecked())) selected.add(c);
+            }
+        }
+        if (selected.isEmpty()) {
+            throw new BusinessException("请先选择要结算的商品");
+        }
+        for (CartItem c : selected) {
+            if (!"OPEN".equals(c.getShopStatus())) {
+                throw new BusinessException("店铺「" + c.getShopName() + "」暂停营业，无法结算");
+            }
+            if (!"ON_SALE".equals(c.getSpuStatus())) {
+                throw new BusinessException("商品「" + c.getSpuName() + "」已下架，无法结算");
+            }
+            if (!"ACTIVE".equals(c.getSkuStatus())) {
+                throw new BusinessException("商品「" + c.getSpuName() + "」规格已失效，无法结算");
+            }
+            if (c.getQuantity() == null || c.getQuantity() < 1 || c.getQuantity() > MAX_QUANTITY) {
+                throw new BusinessException("商品「" + c.getSpuName() + "」购买数量不合法");
+            }
+            int available = c.getAvailable() == null ? 0 : c.getAvailable();
+            if (isCardKey(c)) {
+                available = (int) Math.min(available, cardKeyService.countAvailable(c.getSkuId()));
+            }
+            if (available < c.getQuantity()) {
+                throw new BusinessException("商品「" + c.getSpuName() + "」库存不足，当前可购买 " + Math.max(available, 0) + " 件");
+            }
+            if (c.getPrice() == null) {
+                throw new BusinessException("商品「" + c.getSpuName() + "」价格异常，无法结算");
+            }
+        }
+        return selected;
+    }
+
+    private List<ShopGroup> groupAndCalculate(List<CartItem> items, String regionCode) {
+        Map<Long, ShopGroup> map = new LinkedHashMap<>();
+        for (CartItem c : items) {
+            ShopGroup g = map.computeIfAbsent(c.getShopId(), k -> {
+                ShopGroup sg = new ShopGroup();
+                sg.shopId = k;
+                sg.shopName = c.getShopName();
+                return sg;
+            });
+            g.items.add(c);
+            BigDecimal subtotal = c.getPrice().multiply(BigDecimal.valueOf(c.getQuantity()))
+                    .setScale(2, RoundingMode.HALF_UP);
+            g.goodsAmount = g.goodsAmount.add(subtotal);
+        }
+        for (ShopGroup g : map.values()) {
+            g.goodsAmount = g.goodsAmount.setScale(2, RoundingMode.HALF_UP);
+            g.freightAmount = calcShopFreight(g, regionCode);
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    /** 按运费模板聚合计算单店铺运费：实体商品合并计件/计重并判断满额包邮；虚拟商品不计运费 */
+    private BigDecimal calcShopFreight(ShopGroup g, String regionCode) {
+        Map<Long, long[]> pieces = new LinkedHashMap<>();
+        Map<Long, long[]> weights = new LinkedHashMap<>();
+        Map<Long, BigDecimal> amounts = new LinkedHashMap<>();
+        for (CartItem c : g.items) {
+            if ("VIRTUAL".equals(c.getProductType())) continue;
+            if (c.getFreightTemplateId() == null) {
+                throw new BusinessException("商品「" + c.getSpuName() + "」未配置运费模板，暂无法结算");
+            }
+            long qty = c.getQuantity();
+            long weight = c.getWeightGrams() == null ? 0 : c.getWeightGrams();
+            pieces.computeIfAbsent(c.getFreightTemplateId(), k -> new long[1])[0] += qty;
+            weights.computeIfAbsent(c.getFreightTemplateId(), k -> new long[1])[0] += qty * weight;
+            BigDecimal subtotal = c.getPrice().multiply(BigDecimal.valueOf(qty));
+            amounts.merge(c.getFreightTemplateId(), subtotal, BigDecimal::add);
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (Long tplId : amounts.keySet()) {
+            try {
+                BigDecimal fee = freightService.calculate(tplId, regionCode,
+                        (int) pieces.get(tplId)[0], (int) weights.get(tplId)[0], amounts.get(tplId));
+                total = total.add(fee);
+            } catch (BusinessException e) {
+                throw new BusinessException("店铺「" + g.shopName + "」运费计算失败：" + e.getMessage());
+            }
+        }
+        return total.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    // ==================================================================
+    // 内部：视图组装
+    // ==================================================================
+
+    private Map<String, Object> buildPreviewView(List<ShopGroup> groups, String regionCode, Long addressId) {
+        List<Map<String, Object>> shopViews = new ArrayList<>();
+        BigDecimal totalGoods = BigDecimal.ZERO;
+        BigDecimal totalFreight = BigDecimal.ZERO;
+        int totalQuantity = 0;
+        int totalItems = 0;
+        for (ShopGroup g : groups) {
+            List<Map<String, Object>> itemViews = new ArrayList<>();
+            int qtySum = 0;
+            int physicalCount = 0;
+            for (CartItem c : g.items) {
+                boolean virtual = "VIRTUAL".equals(c.getProductType());
+                Map<String, Object> iv = new LinkedHashMap<>();
+                iv.put("cartItemId", c.getId());
+                iv.put("shopId", c.getShopId());
+                iv.put("shopName", c.getShopName());
+                iv.put("spuId", c.getSpuId());
+                iv.put("skuId", c.getSkuId());
+                iv.put("spuName", c.getSpuName());
+                iv.put("subtitle", c.getSubtitle());
+                iv.put("image", c.getSkuImage() != null && !c.getSkuImage().isBlank() ? c.getSkuImage() : c.getMainImage());
+                iv.put("skuCode", c.getSkuCode());
+                iv.put("spec", parseSpec(c.getSpecJson()));
+                iv.put("price", c.getPrice().setScale(2, RoundingMode.HALF_UP));
+                iv.put("quantity", c.getQuantity());
+                iv.put("subtotal", c.getPrice().multiply(BigDecimal.valueOf(c.getQuantity()))
+                        .setScale(2, RoundingMode.HALF_UP));
+                iv.put("productType", c.getProductType());
+                iv.put("virtual", virtual);
+                iv.put("cardKey", isCardKey(c));
+                itemViews.add(iv);
+                qtySum += c.getQuantity();
+                if (!virtual) physicalCount++;
+            }
+            BigDecimal payable = g.goodsAmount.add(g.freightAmount).setScale(2, RoundingMode.HALF_UP);
+            Map<String, Object> sv = new LinkedHashMap<>();
+            sv.put("shopId", g.shopId);
+            sv.put("shopName", g.shopName);
+            sv.put("items", itemViews);
+            sv.put("itemCount", g.items.size());
+            sv.put("totalQuantity", qtySum);
+            sv.put("physicalCount", physicalCount);
+            sv.put("goodsAmount", g.goodsAmount);
+            sv.put("freightAmount", g.freightAmount);
+            sv.put("payableAmount", payable);
+            shopViews.add(sv);
+            totalGoods = totalGoods.add(g.goodsAmount);
+            totalFreight = totalFreight.add(g.freightAmount);
+            totalQuantity += qtySum;
+            totalItems += g.items.size();
+        }
+        totalGoods = totalGoods.setScale(2, RoundingMode.HALF_UP);
+        totalFreight = totalFreight.setScale(2, RoundingMode.HALF_UP);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("addressId", addressId);
+        result.put("regionCode", regionCode == null ? "" : regionCode);
+        result.put("shops", shopViews);
+        result.put("shopCount", shopViews.size());
+        result.put("itemCount", totalItems);
+        result.put("totalQuantity", totalQuantity);
+        result.put("totalGoodsAmount", totalGoods);
+        result.put("totalFreightAmount", totalFreight);
+        result.put("payableAmount", totalGoods.add(totalFreight).setScale(2, RoundingMode.HALF_UP));
+        result.put("payTimeoutMinutes", configInt("order.pay_timeout_minutes", 30));
+        return result;
+    }
+
+    private Map<String, Object> buildSummary(OrderMain o) {
+        List<OrderSub> subs = orderSubMapper.listByOrderId(o.getId());
+        List<OrderItem> items = orderItemMapper.listByOrderId(o.getId());
+        Map<Long, List<OrderItem>> bySub = new LinkedHashMap<>();
+        int totalQty = 0;
+        for (OrderItem it : items) {
+            bySub.computeIfAbsent(it.getSubOrderId(), k -> new ArrayList<>()).add(it);
+            totalQty += it.getQuantity();
+        }
+        List<Map<String, Object>> shopViews = new ArrayList<>();
+        for (OrderSub s : subs) {
+            Map<String, Object> sv = new LinkedHashMap<>();
+            sv.put("subOrderId", s.getId());
+            sv.put("subOrderNo", s.getSubOrderNo());
+            sv.put("shopId", s.getShopId());
+            sv.put("shopName", s.getShopName());
+            sv.put("status", s.getStatus());
+            List<Map<String, Object>> ivs = new ArrayList<>();
+            for (OrderItem it : bySub.getOrDefault(s.getId(), List.of())) {
+                Map<String, Object> iv = new LinkedHashMap<>();
+                iv.put("id", it.getId());
+                iv.put("spuId", it.getSpuId());
+                iv.put("skuId", it.getSkuId());
+                iv.put("spuName", it.getSpuName());
+                iv.put("imageUrl", it.getImageUrl());
+                iv.put("spec", parseSpec(it.getSpecJson()));
+                iv.put("productType", it.getProductType());
+                iv.put("unitPrice", it.getUnitPrice());
+                iv.put("quantity", it.getQuantity());
+                iv.put("totalAmount", it.getTotalAmount());
+                ivs.add(iv);
+            }
+            sv.put("items", ivs);
+            shopViews.add(sv);
+        }
+        Map<String, Object> m = baseOrderView(o);
+        m.put("shopCount", subs.size());
+        m.put("itemCount", items.size());
+        m.put("totalQuantity", totalQty);
+        m.put("shops", shopViews);
+        return m;
+    }
+
+    private Map<String, Object> buildDetail(OrderMain o) {
+        List<OrderSub> subs = orderSubMapper.listByOrderId(o.getId());
+        List<OrderItem> items = orderItemMapper.listByOrderId(o.getId());
+        Map<Long, List<OrderItem>> bySub = new LinkedHashMap<>();
+        for (OrderItem it : items) {
+            bySub.computeIfAbsent(it.getSubOrderId(), k -> new ArrayList<>()).add(it);
+        }
+        // 卡密发放结果按订单明细分组
+        Map<Long, List<Map<String, Object>>> cardsByItem = new LinkedHashMap<>();
+        for (Map<String, Object> cv : orderCardMapper.listCardViewsByOrder(o.getId())) {
+            Long itemId = toLong(cv.get("orderItemId"));
+            if (itemId == null) continue;
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("id", cv.get("id"));
+            c.put("cardContent", cv.get("cardContent"));
+            c.put("usedAt", cv.get("usedAt"));
+            cardsByItem.computeIfAbsent(itemId, k -> new ArrayList<>()).add(c);
+        }
+        List<Map<String, Object>> subViews = new ArrayList<>();
+        for (OrderSub s : subs) {
+            Map<String, Object> sv = new LinkedHashMap<>();
+            sv.put("id", s.getId());
+            sv.put("orderId", s.getOrderId());
+            sv.put("orderNo", s.getOrderNo());
+            sv.put("subOrderNo", s.getSubOrderNo());
+            sv.put("shopId", s.getShopId());
+            sv.put("shopName", s.getShopName());
+            sv.put("status", s.getStatus());
+            sv.put("statusText", statusText(s.getStatus()));
+            sv.put("goodsAmount", s.getGoodsAmount());
+            sv.put("freightAmount", s.getFreightAmount());
+            sv.put("payableAmount", s.getPayableAmount());
+            List<Map<String, Object>> ivs = new ArrayList<>();
+            for (OrderItem it : bySub.getOrDefault(s.getId(), List.of())) {
+                Map<String, Object> iv = new LinkedHashMap<>();
+                iv.put("id", it.getId());
+                iv.put("orderId", it.getOrderId());
+                iv.put("subOrderId", it.getSubOrderId());
+                iv.put("shopId", it.getShopId());
+                iv.put("spuId", it.getSpuId());
+                iv.put("skuId", it.getSkuId());
+                iv.put("spuName", it.getSpuName());
+                iv.put("skuCode", it.getSkuCode());
+                iv.put("spec", parseSpec(it.getSpecJson()));
+                iv.put("imageUrl", it.getImageUrl());
+                iv.put("productType", it.getProductType());
+                iv.put("virtualDeliveryType", it.getVirtualDeliveryType());
+                iv.put("unitPrice", it.getUnitPrice());
+                iv.put("quantity", it.getQuantity());
+                iv.put("totalAmount", it.getTotalAmount());
+                iv.put("cards", cardsByItem.getOrDefault(it.getId(), List.of()));
+                ivs.add(iv);
+            }
+            sv.put("items", ivs);
+            subViews.add(sv);
+        }
+
+        List<Map<String, Object>> payments = new ArrayList<>();
+        for (PaymentRecord p : paymentMapper.listByOrderId(o.getId())) {
+            Map<String, Object> pm = new LinkedHashMap<>();
+            pm.put("id", p.getId());
+            pm.put("paymentNo", p.getPaymentNo());
+            pm.put("method", p.getMethod());
+            pm.put("methodText", "OFFLINE_TRANSFER".equals(p.getMethod()) ? "线下转账" : "模拟支付");
+            pm.put("amount", p.getAmount());
+            pm.put("status", p.getStatus());
+            pm.put("statusText", paymentStatusText(p.getStatus()));
+            pm.put("channelTxnNo", p.getChannelTxnNo());
+            pm.put("payerName", p.getPayerName());
+            pm.put("remark", p.getRemark());
+            pm.put("paidAt", p.getPaidAt());
+            pm.put("reviewedAt", p.getReviewedAt());
+            pm.put("reviewRemark", p.getReviewRemark());
+            pm.put("createdAt", p.getCreatedAt());
+            payments.add(pm);
+        }
+        List<Map<String, Object>> logs = new ArrayList<>();
+        for (OrderStatusLog l : statusLogMapper.listByOrderId(o.getId())) {
+            Map<String, Object> lm = new LinkedHashMap<>();
+            lm.put("id", l.getId());
+            lm.put("fromStatus", l.getFromStatus());
+            lm.put("fromStatusText", l.getFromStatus() == null ? null : statusText(l.getFromStatus()));
+            lm.put("toStatus", l.getToStatus());
+            lm.put("toStatusText", statusText(l.getToStatus()));
+            lm.put("operatorType", l.getOperatorType());
+            lm.put("operatorTypeText", operatorText(l.getOperatorType()));
+            lm.put("remark", l.getRemark());
+            lm.put("createdAt", l.getCreatedAt());
+            logs.add(lm);
+        }
+
+        Map<String, Object> m = baseOrderView(o);
+        Map<String, Object> receiver = new LinkedHashMap<>();
+        receiver.put("name", o.getReceiverName());
+        receiver.put("phone", o.getReceiverPhone());
+        receiver.put("provinceCode", o.getReceiverProvinceCode());
+        receiver.put("region", o.getReceiverRegion());
+        receiver.put("address", o.getReceiverAddress());
+        receiver.put("fullAddress", o.getReceiverRegion() + " " + o.getReceiverAddress());
+        m.put("receiver", receiver);
+        m.put("subOrders", subViews);
+        m.put("payments", payments);
+        m.put("statusLogs", logs);
+        long remaining = 0;
+        if ("PENDING_PAYMENT".equals(o.getStatus()) && o.getPayTimeoutAt() != null) {
+            remaining = Math.max(0, Duration.between(LocalDateTime.now(), o.getPayTimeoutAt()).getSeconds());
+        }
+        m.put("remainingSeconds", remaining);
+        return m;
+    }
+
+    private Map<String, Object> baseOrderView(OrderMain o) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", o.getId());
+        m.put("orderNo", o.getOrderNo());
+        m.put("status", o.getStatus());
+        m.put("statusText", statusText(o.getStatus()));
+        m.put("goodsAmount", o.getGoodsAmount());
+        m.put("freightAmount", o.getFreightAmount());
+        m.put("payableAmount", o.getPayableAmount());
+        m.put("paidAmount", o.getPaidAmount());
+        m.put("paymentMethod", o.getPaymentMethod());
+        m.put("paymentMethodText", o.getPaymentMethod() == null ? null
+                : ("OFFLINE_TRANSFER".equals(o.getPaymentMethod()) ? "线下转账" : "模拟支付"));
+        m.put("buyerRemark", o.getBuyerRemark());
+        m.put("payTimeoutAt", o.getPayTimeoutAt());
+        m.put("paidAt", o.getPaidAt());
+        m.put("cancelledAt", o.getCancelledAt());
+        m.put("cancelReason", o.getCancelReason());
+        m.put("createdAt", o.getCreatedAt());
+        m.put("updatedAt", o.getUpdatedAt());
+        return m;
+    }
+
+    private void log(Long orderId, Long subOrderId, String from, String to, String operatorType, Long operatorId, String remark) {
+        OrderStatusLog l = new OrderStatusLog();
+        l.setOrderId(orderId);
+        l.setSubOrderId(subOrderId);
+        l.setFromStatus(from);
+        l.setToStatus(to);
+        l.setOperatorType(operatorType);
+        l.setOperatorId(operatorId);
+        l.setRemark(remark != null && remark.length() > 255 ? remark.substring(0, 255) : remark);
+        statusLogMapper.insert(l);
+    }
+
+    // ==================================================================
+    // 工具
+    // ==================================================================
+
+    public String generateOrderNo() {
+        for (int i = 0; i < 5; i++) {
+            String no = "MM" + LocalDateTime.now().format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000));
+            if (orderMainMapper.findByOrderNo(no) == null) return no;
+        }
+        throw new BusinessException(500, "订单号生成失败，请重试");
+    }
+
+    public String generatePaymentNo() {
+        return "PAY" + LocalDateTime.now().format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000));
+    }
+
+    private int configInt(String key, int def) {
+        try {
+            String v = jdbcTemplate.queryForObject(
+                    "SELECT config_value FROM system_config WHERE config_key = ?", String.class, key);
+            return v == null ? def : Integer.parseInt(v.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private boolean isCardKey(CartItem c) {
+        return "VIRTUAL".equals(c.getProductType()) && "CARD_KEY".equals(c.getVirtualDeliveryType());
+    }
+
+    private String joinRegion(String province, String city, String district) {
+        StringBuilder sb = new StringBuilder();
+        if (province != null) sb.append(province);
+        if (city != null && !city.isBlank()) sb.append(city);
+        if (district != null && !district.isBlank()) sb.append(district);
+        return sb.toString();
+    }
+
+    private Map<String, Object> parseSpec(String specJson) {
+        if (specJson == null || specJson.isBlank()) return Map.of();
+        try {
+            return objectMapper.readValue(specJson, new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    private Long parseLong(Object v) {
+        if (v == null) return null;
+        try {
+            return Long.valueOf(v.toString());
+        } catch (Exception e) {
+            throw new BusinessException("参数格式错误");
+        }
+    }
+
+    private Long toLong(Object v) {
+        return v == null ? null : Long.valueOf(v.toString());
+    }
+
+    private List<Long> parseIds(Object raw) {
+        if (!(raw instanceof List<?> list)) return null;
+        List<Long> ids = new ArrayList<>();
+        for (Object o : list) {
+            if (o != null) ids.add(parseLong(o));
+        }
+        return ids;
+    }
+
+    public static String statusText(String status) {
+        if (status == null) return "";
+        return switch (status) {
+            case "PENDING_PAYMENT" -> "待支付";
+            case "PAYMENT_REVIEW" -> "线下转账审核中";
+            case "PAID" -> "已支付";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    private String paymentStatusText(String status) {
+        if (status == null) return "";
+        return switch (status) {
+            case "PENDING" -> "待审核";
+            case "SUCCESS" -> "支付成功";
+            case "FAILED" -> "审核驳回";
+            case "CANCELLED" -> "已取消";
+            default -> status;
+        };
+    }
+
+    private String operatorText(String type) {
+        if (type == null) return "";
+        return switch (type) {
+            case "BUYER" -> "买家";
+            case "MERCHANT" -> "商家";
+            case "PLATFORM" -> "平台";
+            case "SYSTEM" -> "系统";
+            default -> type;
+        };
+    }
+
+    private static class ShopGroup {
+        Long shopId;
+        String shopName;
+        List<CartItem> items = new ArrayList<>();
+        BigDecimal goodsAmount = BigDecimal.ZERO;
+        BigDecimal freightAmount = BigDecimal.ZERO;
+    }
+}

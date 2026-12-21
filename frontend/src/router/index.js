@@ -13,6 +13,10 @@ const routes = [
       { path: 'products/:id', name: 'productDetail', component: () => import('../views/mall/ProductDetail.vue'), meta: { public: true } },
       { path: 'shops/:id', name: 'shopPage', component: () => import('../views/mall/ShopPage.vue'), meta: { public: true } },
       { path: 'cart', name: 'cart', component: () => import('../views/mall/CartPage.vue') },
+      { path: 'checkout', name: 'checkout', component: () => import('../views/mall/Checkout.vue') },
+      { path: 'orders', name: 'orders', component: () => import('../views/mall/Orders.vue') },
+      { path: 'orders/:id', name: 'orderDetail', component: () => import('../views/mall/OrderDetail.vue') },
+      { path: 'addresses', name: 'addresses', component: () => import('../views/mall/Addresses.vue') },
       { path: 'merchant/apply', name: 'merchantApply', component: () => import('../views/mall/MerchantApply.vue') },
       { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') }
     ]
@@ -42,6 +46,7 @@ const routes = [
       { path: 'categories', name: 'adminCategories', component: () => import('../views/admin/Categories.vue'), meta: { permission: 'admin:category:manage' } },
       { path: 'brands', name: 'adminBrands', component: () => import('../views/admin/Brands.vue'), meta: { permission: 'admin:brand:manage' } },
       { path: 'products', name: 'adminProducts', component: () => import('../views/admin/ProductReview.vue'), meta: { permission: 'admin:product:review' } },
+      { path: 'payments', name: 'adminPayments', component: () => import('../views/admin/OfflinePayments.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
     ]
   },

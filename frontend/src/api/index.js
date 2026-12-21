@@ -275,3 +275,62 @@ export const adminProductApi = {
     return http.post(`/admin/products/${spuId}/unfreeze`, {})
   }
 }
+export const addressApi = {
+  list () {
+    return http.get('/addresses')
+  },
+  create (data) {
+    return http.post('/addresses', data)
+  },
+  update (id, data) {
+    return http.put(`/addresses/${id}`, data)
+  },
+  remove (id) {
+    return http.delete(`/addresses/${id}`)
+  },
+  setDefault (id) {
+    return http.post(`/addresses/${id}/default`)
+  }
+}
+
+export const orderApi = {
+  preview (data) {
+    return http.post('/orders/preview', data || {})
+  },
+  create (data) {
+    return http.post('/orders', data)
+  },
+  list (params) {
+    return http.get('/orders', { params })
+  },
+  detail (id) {
+    return http.get(`/orders/${id}`)
+  },
+  cancel (id, reason) {
+    return http.post(`/orders/${id}/cancel`, { reason })
+  },
+  payMock (id) {
+    return http.post(`/orders/${id}/pay/mock`)
+  },
+  payOffline (id, data) {
+    return http.post(`/orders/${id}/pay/offline`, data)
+  }
+}
+
+export const paymentApi = {
+  offlineInfo () {
+    return http.get('/payments/offline-info')
+  }
+}
+
+export const adminPaymentApi = {
+  offlineList (params) {
+    return http.get('/admin/payments/offline', { params })
+  },
+  approve (paymentId) {
+    return http.post(`/admin/payments/offline/${paymentId}/approve`)
+  },
+  reject (paymentId, reason) {
+    return http.post(`/admin/payments/offline/${paymentId}/reject`, { reason })
+  }
+}

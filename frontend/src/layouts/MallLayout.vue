@@ -19,6 +19,7 @@ const navItems = computed(() => {
     { label: '全部商品', path: '/products' }
   ]
   if (store.isLogin) {
+    items.push({ label: '我的订单', path: '/orders' })
     items.push({ label: '商家入驻', path: '/merchant/apply' })
     items.push({ label: '商家工作台', path: '/merchant/shops' })
   }

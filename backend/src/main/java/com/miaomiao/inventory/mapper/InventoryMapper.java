@@ -95,6 +95,12 @@ public interface InventoryMapper {
     @Update("UPDATE inventory_reservation SET status = #{to} WHERE id = #{id} AND status = #{from}")
     int casReservationStatus(@Param("id") Long id, @Param("from") String from, @Param("to") String to);
 
+    /** 线下转账审核期间延长预占有效期，避免库存预占先于订单审核过期 */
+    @Update("UPDATE inventory_reservation SET expire_at = #{expireAt} " +
+            "WHERE ref_type = #{refType} AND ref_id = #{refId} AND status = 'RESERVED'")
+    int updateReservationExpire(@Param("refType") String refType, @Param("refId") Long refId,
+                                @Param("expireAt") java.time.LocalDateTime expireAt);
+
     /** 查询所有已过期但仍预占的库存（用于定时释放） */
     @Select("SELECT * FROM inventory_reservation WHERE status = 'RESERVED' AND expire_at IS NOT NULL AND expire_at < NOW() LIMIT 100")
     List<InventoryReservation> findExpiredReservations();
