@@ -62,4 +62,4 @@ jobs:
       - name: 替换前端并重启后端
         run: |
           ssh -i ~/.ssh/ministock_deploy -p 26510 -o StrictHostKeyChecking=no root@sg-sgp11.altare.global \
-            "rm -rf /var/www/ministock/* && cp -r /root/dist-new/* /var/www/ministock/ && (pkill -f ministock-backend || true) && sleep 2 && /root/start-ministock.sh"
+            "rm -rf /var/www/ministock/* && cp -r /root/dist-new/* /var/www/ministock/ && (pkill -f '[m]inistock-backend' || true) && sleep 2 && /root/start-ministock.sh"
