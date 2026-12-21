@@ -1,46 +1,72 @@
-import {
-    createRouter,
-    createWebHistory
-} from 'vue-router'
-
-import Login from '../views/Login.vue'
-import Register from '../views/Register.vue'
-import UserHome from '../views/UserHome.vue'
-import AdminHome from '../views/AdminHome.vue'
+import { createRouter, createWebHistory } from 'vue-router'
+import { useUserStore } from '../stores/user'
 
 const routes = [
-
-    {
-        path: '/',
-        redirect: '/login'
-    },
-
-    {
-        path: '/login',
-        component: Login
-    },
-
-    {
-        path: '/register',
-        component: Register
-    },
-
-    {
-        path: '/user',
-        component: UserHome
-    },
-
-    {
-        path: '/admin',
-        component: AdminHome
-    }
-
+  { path: '/login', name: 'login', component: () => import('../views/mall/Login.vue'), meta: { public: true } },
+  { path: '/register', name: 'register', component: () => import('../views/mall/Register.vue'), meta: { public: true } },
+  {
+    path: '/',
+    component: () => import('../layouts/MallLayout.vue'),
+    children: [
+      { path: '', name: 'home', component: () => import('../views/mall/Home.vue'), meta: { public: true } },
+      { path: 'merchant/apply', name: 'merchantApply', component: () => import('../views/mall/MerchantApply.vue') },
+      { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') }
+    ]
+  },
+  {
+    path: '/merchant',
+    component: () => import('../layouts/MerchantLayout.vue'),
+    meta: { requiresMerchant: true },
+    children: [
+      { path: '', redirect: '/merchant/shops' },
+      { path: 'shops', name: 'merchantShops', component: () => import('../views/merchant/Workbench.vue') },
+      { path: 'shops/:id', name: 'merchantShopDetail', component: () => import('../views/merchant/ShopManage.vue'), props: true }
+    ]
+  },
+  {
+    path: '/admin',
+    component: () => import('../layouts/AdminLayout.vue'),
+    meta: { requiresPermission: 'admin:overview:view' },
+    children: [
+      { path: '', name: 'adminOverview', component: () => import('../views/admin/Overview.vue') },
+      { path: 'users', name: 'adminUsers', component: () => import('../views/admin/Users.vue'), meta: { permission: 'admin:user:manage' } },
+      { path: 'merchants', name: 'adminMerchants', component: () => import('../views/admin/Merchants.vue'), meta: { permission: 'admin:merchant:review' } },
+      { path: 'shops', name: 'adminShops', component: () => import('../views/admin/Shops.vue'), meta: { permission: 'admin:shop:manage' } },
+      { path: 'roles', name: 'adminRoles', component: () => import('../views/admin/Roles.vue'), meta: { permission: 'admin:role:manage' } },
+      { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
+    ]
+  },
+  { path: '/:pathMatch(.*)*', redirect: '/' }
 ]
 
-export default createRouter({
-
-    history: createWebHistory(),
-
-    routes
-
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: () => ({ top: 0 })
 })
+
+router.beforeEach(async (to) => {
+  const store = useUserStore()
+  await store.fetchMe()
+
+  if (to.meta.public) {
+    return true
+  }
+  if (!store.isLogin) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+  if (to.matched.some((r) => r.meta.requiresMerchant)) {
+    const merchant = await store.fetchMerchant()
+    await store.fetchShops()
+    if (!merchant || !store.shops.length) {
+      return { path: '/merchant/apply' }
+    }
+  }
+  const required = to.meta.requiresPermission || to.meta.permission
+  if (required && !store.hasPermission(required)) {
+    return { path: '/' }
+  }
+  return true
+})
+
+export default router

@@ -1,0 +1,54 @@
+package com.miaomiao.shop.mapper;
+
+import com.miaomiao.shop.entity.ShopStaff;
+import org.apache.ibatis.annotations.*;
+
+import java.util.List;
+
+@Mapper
+public interface ShopStaffMapper {
+
+    @Insert("""
+            INSERT INTO shop_staff(shop_id, user_id, role_id, title, status, invited_by)
+            VALUES(#{shopId}, #{userId}, #{roleId}, #{title}, #{status}, #{invitedBy})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insert(ShopStaff staff);
+
+    @Select("SELECT * FROM shop_staff WHERE shop_id = #{shopId} AND user_id = #{userId}")
+    ShopStaff findByShopAndUser(@Param("shopId") Long shopId, @Param("userId") Long userId);
+
+    @Select("SELECT * FROM shop_staff WHERE id = #{id}")
+    ShopStaff findById(Long id);
+
+    @Select("""
+            SELECT ss.*, u.username, u.nickname, r.code AS role_code, r.name AS role_name
+            FROM shop_staff ss
+            JOIN sys_user u ON u.id = ss.user_id
+            JOIN sys_role r ON r.id = ss.role_id
+            WHERE ss.shop_id = #{shopId}
+            ORDER BY FIELD(ss.status, 'ACTIVE', 'REMOVED'), ss.id
+            """)
+    List<ShopStaff> listByShop(Long shopId);
+
+    @Update("""
+            UPDATE shop_staff
+            SET role_id = #{roleId}, title = #{title}, status = #{status}
+            WHERE id = #{id}
+            """)
+    int update(ShopStaff staff);
+
+    @Select("""
+            SELECT COUNT(*) FROM shop_staff ss
+            JOIN sys_role_permission rp ON rp.role_id = ss.role_id
+            JOIN sys_permission p ON p.id = rp.permission_id
+            WHERE ss.shop_id = #{shopId} AND ss.user_id = #{userId}
+              AND ss.status = 'ACTIVE' AND p.code = #{permission}
+            """)
+    int countShopPermission(@Param("shopId") Long shopId,
+                            @Param("userId") Long userId,
+                            @Param("permission") String permission);
+
+    @Select("SELECT COUNT(*) FROM shop_staff WHERE user_id = #{userId} AND status = 'ACTIVE'")
+    int countActiveByUser(Long userId);
+}

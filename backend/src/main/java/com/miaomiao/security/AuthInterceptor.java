@@ -1,0 +1,69 @@
+package com.miaomiao.security;
+
+import com.miaomiao.common.ForbiddenException;
+import com.miaomiao.common.UnauthorizedException;
+import com.miaomiao.user.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+/**
+ * 统一登录认证 + 权限校验拦截器。
+ * 权限判断完全在后端完成，前端隐藏按钮仅用于体验优化。
+ */
+@Component
+@RequiredArgsConstructor
+public class AuthInterceptor implements HandlerInterceptor {
+
+    private final UserService userService;
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        // 放行 CORS 预检
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+        if (!(handler instanceof HandlerMethod handlerMethod)) {
+            return true;
+        }
+
+        // 公开接口
+        boolean isPublic = handlerMethod.hasMethodAnnotation(PublicApi.class)
+                || handlerMethod.getBeanType().isAnnotationPresent(PublicApi.class);
+        if (isPublic) {
+            return true;
+        }
+
+        HttpSession session = request.getSession(false);
+        Object userIdObj = session == null ? null : session.getAttribute("userId");
+        if (userIdObj == null) {
+            throw new UnauthorizedException("请先登录");
+        }
+
+        Long userId = Long.valueOf(userIdObj.toString());
+        LoginUser loginUser = userService.buildLoginUser(userId);
+        if (loginUser == null) {
+            session.invalidate();
+            throw new UnauthorizedException("账号不存在或已被禁用");
+        }
+        AuthContext.set(loginUser);
+
+        RequirePermission required = handlerMethod.getMethodAnnotation(RequirePermission.class);
+        if (required == null) {
+            required = handlerMethod.getBeanType().getAnnotation(RequirePermission.class);
+        }
+        if (required != null && !loginUser.hasPermission(required.value())) {
+            throw new ForbiddenException("无权访问该功能");
+        }
+        return true;
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+        AuthContext.clear();
+    }
+}

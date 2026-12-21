@@ -1,0 +1,21 @@
+# 日志与构建产物
+*.log
+compile.log
+test.log
+package.log
+backend-run.log
+backend-run-err.log
+
+# 本地数据库备份（含用户数据，禁止提交）
+backup/
+
+# 依赖与 IDE
+frontend/node_modules/
+.idea/
+.vscode/
+*.iml
+
+# 旧版遗留
+MiniStock/
+frontend/dist/
+

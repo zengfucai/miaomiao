@@ -1,0 +1,150 @@
+package com.miaomiao.merchant.service;
+
+import com.miaomiao.audit.service.AuditService;
+import com.miaomiao.common.BusinessException;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.common.WebUtils;
+import com.miaomiao.merchant.dto.MerchantApplyRequest;
+import com.miaomiao.merchant.entity.Merchant;
+import com.miaomiao.merchant.entity.MerchantApplication;
+import com.miaomiao.merchant.mapper.MerchantApplicationMapper;
+import com.miaomiao.merchant.mapper.MerchantMapper;
+import com.miaomiao.user.service.UserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class MerchantService {
+
+    private final MerchantMapper merchantMapper;
+    private final MerchantApplicationMapper applicationMapper;
+    private final UserService userService;
+    private final AuditService auditService;
+
+    @Transactional
+    public MerchantApplication apply(Long userId, MerchantApplyRequest req) {
+        Merchant existing = merchantMapper.findByUserId(userId);
+        if (existing != null && "NORMAL".equals(existing.getStatus())) {
+            throw new BusinessException("您已经完成商家入驻，无需重复申请");
+        }
+        List<MerchantApplication> mine = applicationMapper.findByUserId(userId);
+        boolean hasPending = mine.stream().anyMatch(a -> "PENDING".equals(a.getStatus()));
+        if (hasPending) {
+            throw new BusinessException("您已有一条待审核的入驻申请，请耐心等待");
+        }
+
+        MerchantApplication app = new MerchantApplication();
+        app.setUserId(userId);
+        app.setMerchantName(req.getMerchantName().trim());
+        app.setMerchantType(req.getMerchantType() == null ? "INDIVIDUAL" : req.getMerchantType());
+        app.setContactName(req.getContactName().trim());
+        app.setContactPhone(req.getContactPhone().trim());
+        app.setLicenseNo(blankToNull(req.getLicenseNo()));
+        app.setLicenseImage(blankToNull(req.getLicenseImage()));
+        app.setDescription(blankToNull(req.getDescription()));
+        app.setStatus("PENDING");
+        applicationMapper.insert(app);
+        return app;
+    }
+
+    public List<MerchantApplication> myApplications(Long userId) {
+        return applicationMapper.findByUserId(userId);
+    }
+
+    public Merchant myMerchant(Long userId) {
+        return merchantMapper.findByUserId(userId);
+    }
+
+    /** 获取当前用户已审核通过且状态正常的商家主体，否则抛出业务异常 */
+    public Merchant requireMerchant(Long userId) {
+        Merchant merchant = merchantMapper.findByUserId(userId);
+        if (merchant == null) {
+            throw new BusinessException("您还不是商家，请先提交商家入驻申请并通过审核");
+        }
+        if (!"NORMAL".equals(merchant.getStatus())) {
+            throw new BusinessException("商家账号当前不可用：" + statusLabel(merchant.getStatus()));
+        }
+        return merchant;
+    }
+
+    public boolean isMerchant(Long userId) {
+        Merchant merchant = merchantMapper.findByUserId(userId);
+        return merchant != null && "NORMAL".equals(merchant.getStatus());
+    }
+
+    public PageResult<MerchantApplication> listApplications(String status, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        List<MerchantApplication> list = applicationMapper.search(status, (safePage - 1) * safeSize, safeSize);
+        long total = applicationMapper.countSearch(status);
+        return new PageResult<>(list, total, safePage, safeSize);
+    }
+
+    @Transactional
+    public Merchant approve(Long operatorId, Long applicationId) {
+        MerchantApplication app = applicationMapper.findById(applicationId);
+        if (app == null) {
+            throw new BusinessException("入驻申请不存在");
+        }
+        if (!"PENDING".equals(app.getStatus())) {
+            throw new BusinessException("该申请已处理，不能重复审核");
+        }
+        if (merchantMapper.findByUserId(app.getUserId()) != null) {
+            throw new BusinessException("该用户已有商家主体，无法重复创建");
+        }
+        int updated = applicationMapper.review(applicationId, "APPROVED", null, operatorId);
+        if (updated == 0) {
+            throw new BusinessException("该申请已处理，不能重复审核");
+        }
+
+        Merchant merchant = new Merchant();
+        merchant.setUserId(app.getUserId());
+        merchant.setMerchantName(app.getMerchantName());
+        merchant.setMerchantType(app.getMerchantType());
+        merchant.setContactName(app.getContactName());
+        merchant.setContactPhone(app.getContactPhone());
+        merchant.setLicenseNo(app.getLicenseNo());
+        merchant.setLicenseImage(app.getLicenseImage());
+        merchant.setDescription(app.getDescription());
+        merchant.setStatus("NORMAL");
+        merchantMapper.insert(merchant);
+
+        userService.grantRole(app.getUserId(), UserService.ROLE_MERCHANT, "MEMBER");
+        auditService.record("MERCHANT_APPROVE", "MERCHANT_APPLICATION", applicationId,
+                "merchantId=" + merchant.getId() + ", userId=" + app.getUserId(), WebUtils.currentIp());
+        return merchant;
+    }
+
+    @Transactional
+    public void reject(Long operatorId, Long applicationId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("请填写驳回原因");
+        }
+        MerchantApplication app = applicationMapper.findById(applicationId);
+        if (app == null) {
+            throw new BusinessException("入驻申请不存在");
+        }
+        int updated = applicationMapper.review(applicationId, "REJECTED", reason.trim(), operatorId);
+        if (updated == 0) {
+            throw new BusinessException("该申请已处理，不能重复审核");
+        }
+        auditService.record("MERCHANT_REJECT", "MERCHANT_APPLICATION", applicationId,
+                "reason=" + reason, WebUtils.currentIp());
+    }
+
+    private String statusLabel(String status) {
+        return switch (status) {
+            case "DISABLED" -> "已停用";
+            case "FROZEN" -> "已冻结";
+            default -> status;
+        };
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

@@ -1,0 +1,102 @@
+<script setup>
+import { onMounted, reactive, ref } from 'vue'
+import { adminApi } from '../../api'
+
+const tab = ref('audit')
+const loading = ref(false)
+const logs = ref([])
+const total = ref(0)
+const query = reactive({ action: '', page: 1, size: 20 })
+const loginLogs = ref([])
+
+const actionLabels = {
+  USER_STATUS_UPDATE: '修改用户状态',
+  USER_ROLE_ASSIGN: '分配平台角色',
+  ROLE_PERMISSION_UPDATE: '修改角色权限',
+  MERCHANT_APPROVE: '通过商家入驻',
+  MERCHANT_REJECT: '驳回商家入驻',
+  SHOP_APPROVE: '通过店铺审核',
+  SHOP_REJECT: '驳回店铺审核',
+  SHOP_STATUS_UPDATE: '修改店铺状态',
+  SHOP_STAFF_INVITE: '邀请店铺员工',
+  SHOP_STAFF_UPDATE: '修改店铺员工'
+}
+
+async function loadAudit () {
+  loading.value = true
+  try {
+    const data = await adminApi.auditLogs({ ...query, action: query.action || undefined })
+    logs.value = data.list
+    total.value = data.total
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadLogin () {
+  loading.value = true
+  try {
+    loginLogs.value = await adminApi.loginLogs()
+  } finally {
+    loading.value = false
+  }
+}
+
+function switchTab () {
+  if (tab.value === 'audit') loadAudit()
+  else loadLogin()
+}
+
+onMounted(loadAudit)
+</script>
+
+<template>
+  <div class="mm-card">
+    <h2 class="mm-title">审计与登录日志</h2>
+    <el-tabs v-model="tab" @tab-change="switchTab">
+      <el-tab-pane label="操作日志" name="audit">
+        <div class="mm-toolbar">
+          <el-select v-model="query.action" placeholder="全部动作" clearable style="width: 200px" @change="() => { query.page = 1; loadAudit() }">
+            <el-option v-for="(label, key) in actionLabels" :key="key" :label="label" :value="key" />
+          </el-select>
+        </div>
+        <el-table v-loading="loading" :data="logs" size="small">
+          <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column prop="operatorName" label="操作人" width="110" />
+          <el-table-column label="动作" width="140">
+            <template #default="{ row }">{{ actionLabels[row.action] || row.action }}</template>
+          </el-table-column>
+          <el-table-column prop="targetType" label="对象类型" width="160" />
+          <el-table-column prop="targetId" label="对象ID" width="90" />
+          <el-table-column prop="detail" label="详情" min-width="220" />
+          <el-table-column prop="ip" label="IP" width="130" />
+          <el-table-column prop="createdAt" label="时间" width="170" />
+        </el-table>
+        <div class="mm-pagination">
+          <el-pagination
+            v-model:current-page="query.page"
+            v-model:page-size="query.size"
+            :total="total"
+            layout="total, prev, pager, next"
+            @current-change="loadAudit"
+          />
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="登录日志" name="login">
+        <el-table v-loading="loading" :data="loginLogs" size="small">
+          <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column prop="username" label="用户名" width="130" />
+          <el-table-column label="结果" width="90">
+            <template #default="{ row }">
+              <el-tag :type="row.success ? 'success' : 'danger'">{{ row.success ? '成功' : '失败' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="failReason" label="失败原因" min-width="150" />
+          <el-table-column prop="ip" label="IP" width="140" />
+          <el-table-column prop="createdAt" label="时间" width="170" />
+        </el-table>
+      </el-tab-pane>
+    </el-tabs>
+  </div>
+</template>

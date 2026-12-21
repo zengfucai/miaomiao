@@ -1,8 +1,19 @@
-# MiniStock 自动部署：push 到 main 后，GitHub 自动打包前后端并上传到 Altare 服务器重启
-# 放到仓库的 .github/workflows/deploy.yml
-# 只需要一个 Secret：SSH_PRIVATE_KEY（专用部署私钥的全部内容，不要发到聊天里）
+# 喵喵购物 MiaoMiao Shopping 自动部署
+# push 到 main（或手动 workflow_dispatch）后：
+#   1. Maven 打包后端 -> miaomiao-backend-1.0.0.jar
+#   2. npm 构建前端 -> frontend/dist
+#   3. 通过 SSH 上传到服务器，替换前端静态资源并重启后端
+#
+# 需要在 GitHub 仓库 Secrets 中配置：
+#   SSH_PRIVATE_KEY  专用部署私钥全部内容
+#
+# 注意：
+#   - 数据库迁移脚本不会在部署时自动执行，请先手动在服务器 MySQL 执行 database/migrations/ 下新增的 SQL。
+#   - 服务器 nginx 站点目录沿用 /var/www/ministock（与现有 nginx 配置一致）；
+#     以后把 nginx root 改为 /var/www/miaomiao 时，同步修改下面 WEB_ROOT 即可。
+#   - 启动脚本沿用服务器现有的 /root/start-ministock.sh，部署时会自动把脚本里的旧 jar 名替换为新 jar 名。
 
-name: Deploy MiniStock
+name: Deploy MiaoMiao Shopping
 
 on:
   push:
@@ -10,8 +21,17 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-ministock
+  group: deploy-miaomiao
   cancel-in-progress: false
+
+env:
+  SSH_HOST: sg-sgp11.altare.global
+  SSH_PORT: '26510'
+  SSH_USER: root
+  BACKEND_JAR: miaomiao-backend-1.0.0.jar
+  OLD_BACKEND_JAR: ministock-backend-1.0.0.jar
+  WEB_ROOT: /var/www/ministock
+  START_SCRIPT: /root/start-ministock.sh
 
 jobs:
   build-and-deploy:
@@ -48,18 +68,34 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/ministock_deploy
-          chmod 600 ~/.ssh/ministock_deploy
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/miaomiao_deploy
+          chmod 600 ~/.ssh/miaomiao_deploy
 
-      - name: 上传 jar 和前端 dist
+      - name: 上传后端 jar 和前端 dist
         run: |
-          SSH="ssh -i ~/.ssh/ministock_deploy -p 26510 -o StrictHostKeyChecking=no root@sg-sgp11.altare.global"
-          SCP="scp -i ~/.ssh/ministock_deploy -P 26510 -o StrictHostKeyChecking=no"
+          SSH="ssh -i ~/.ssh/miaomiao_deploy -p $SSH_PORT -o StrictHostKeyChecking=no $SSH_USER@$SSH_HOST"
+          SCP="scp -i ~/.ssh/miaomiao_deploy -P $SSH_PORT -o StrictHostKeyChecking=no"
           $SSH "rm -rf /root/dist-new"
-          $SCP backend/target/ministock-backend-1.0.0.jar root@sg-sgp11.altare.global:/root/
-          $SCP -r frontend/dist root@sg-sgp11.altare.global:/root/dist-new
+          $SCP backend/target/$BACKEND_JAR $SSH_USER@$SSH_HOST:/root/
+          $SCP -r frontend/dist $SSH_USER@$SSH_HOST:/root/dist-new
 
       - name: 替换前端并重启后端
         run: |
-          ssh -i ~/.ssh/ministock_deploy -p 26510 -o StrictHostKeyChecking=no root@sg-sgp11.altare.global \
-            "rm -rf /var/www/ministock/* && cp -r /root/dist-new/* /var/www/ministock/ && (pkill -f '[m]inistock-backend' || true) && sleep 2 && /root/start-ministock.sh"
+          ssh -i ~/.ssh/miaomiao_deploy -p $SSH_PORT -o StrictHostKeyChecking=no $SSH_USER@$SSH_HOST "
+            set -e
+            mkdir -p $WEB_ROOT
+            rm -rf $WEB_ROOT/*
+            cp -r /root/dist-new/* $WEB_ROOT/
+            rm -rf /root/dist-new
+            if [ -f $START_SCRIPT ]; then
+              sed -i 's/$OLD_BACKEND_JAR/$BACKEND_JAR/g' $START_SCRIPT
+            fi
+            pkill -f '[m]iaomiao-backend' || true
+            pkill -f '[m]inistock-backend' || true
+            sleep 2
+            if [ -f $START_SCRIPT ]; then
+              bash $START_SCRIPT
+            else
+              nohup java -jar /root/$BACKEND_JAR > /root/miaomiao.log 2>&1 &
+            fi
+          "

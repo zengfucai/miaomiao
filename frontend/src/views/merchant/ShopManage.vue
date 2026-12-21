@@ -1,0 +1,292 @@
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { shopApi } from '../../api'
+import { useUserStore } from '../../stores/user'
+
+const props = defineProps({ id: { type: String, required: true } })
+const shopId = computed(() => Number(props.id))
+const router = useRouter()
+const store = useUserStore()
+
+const loading = ref(false)
+const shop = ref(null)
+const shopForm = reactive({ shopName: '', logoUrl: '', bannerUrl: '', announcement: '', description: '' })
+const savingShop = ref(false)
+
+const staffList = ref([])
+const roles = ref([])
+const staffError = ref('')
+const inviteVisible = ref(false)
+const inviteForm = reactive({ username: '', roleCode: '', title: '' })
+const inviteSubmitting = ref(false)
+
+const statusMap = {
+  PENDING: { label: '待审核', type: 'warning' },
+  OPEN: { label: '营业中', type: 'success' },
+  REJECTED: { label: '已驳回', type: 'danger' },
+  SUSPENDED: { label: '已暂停', type: 'danger' },
+  CLOSED: { label: '已关闭', type: 'info' }
+}
+
+// 负责人拥有全部权限；员工按后端返回的权限集合判断（仅用于界面提示，最终由后端强制校验）
+const isOwner = computed(() => shop.value?.identity === 'OWNER')
+const has = (perm) => isOwner.value || store.hasPermission(perm)
+
+async function load () {
+  loading.value = true
+  try {
+    const detail = await shopApi.detail(shopId.value)
+    shop.value = detail
+    Object.assign(shopForm, {
+      shopName: detail.shopName,
+      logoUrl: detail.logoUrl || '',
+      bannerUrl: detail.bannerUrl || '',
+      announcement: detail.announcement || '',
+      description: detail.description || ''
+    })
+    roles.value = await shopApi.roles(shopId.value).catch(() => [])
+    await loadStaff()
+  } catch (e) {
+    router.replace('/merchant/shops')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadStaff () {
+  staffError.value = ''
+  try {
+    staffList.value = await shopApi.staff(shopId.value)
+  } catch (e) {
+    staffList.value = []
+    staffError.value = e.message || '无权限查看员工'
+  }
+}
+
+async function saveShop () {
+  if (!shopForm.shopName.trim()) {
+    ElMessage.warning('店铺名称不能为空')
+    return
+  }
+  savingShop.value = true
+  try {
+    await shopApi.update(shopId.value, shopForm)
+    ElMessage.success('店铺资料已保存')
+    await load()
+  } finally {
+    savingShop.value = false
+  }
+}
+
+async function openInvite () {
+  inviteForm.username = ''
+  inviteForm.roleCode = ''
+  inviteForm.title = ''
+  inviteVisible.value = true
+}
+
+async function submitInvite () {
+  if (!inviteForm.username.trim()) {
+    ElMessage.warning('请输入用户名')
+    return
+  }
+  if (!inviteForm.roleCode) {
+    ElMessage.warning('请选择角色')
+    return
+  }
+  inviteSubmitting.value = true
+  try {
+    await shopApi.invite(shopId.value, inviteForm)
+    ElMessage.success('员工已加入店铺')
+    inviteVisible.value = false
+    await loadStaff()
+  } finally {
+    inviteSubmitting.value = false
+  }
+}
+
+async function changeStaffRole (row, roleCode) {
+  await shopApi.updateStaff(shopId.value, row.id, { roleCode })
+  ElMessage.success('角色已更新')
+  await loadStaff()
+}
+
+async function toggleStaff (row) {
+  const next = row.status === 'ACTIVE' ? 'REMOVED' : 'ACTIVE'
+  if (next === 'REMOVED') {
+    await ElMessageBox.confirm(`确定移除员工 ${row.nickname || row.username} 吗？`, '提示', { type: 'warning' })
+  }
+  await shopApi.updateStaff(shopId.value, row.id, { status: next })
+  ElMessage.success(next === 'ACTIVE' ? '已恢复在职' : '已移除')
+  await loadStaff()
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div v-loading="loading">
+    <div class="mm-card">
+      <div class="head">
+        <div>
+          <h2 class="mm-title">{{ shop?.shopName || '店铺详情' }}</h2>
+          <div class="mm-muted">
+            商家主体：{{ shop?.merchantName }} · 我的身份：{{ isOwner ? '商家负责人' : (shop?.myRoleName || '员工') }}
+          </div>
+        </div>
+        <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
+          {{ statusMap[shop.status]?.label || shop.status }}
+        </el-tag>
+      </div>
+      <el-alert
+        v-if="shop?.status === 'REJECTED' && shop?.rejectReason"
+        :title="`审核驳回原因：${shop.rejectReason}`"
+        type="error"
+        :closable="false"
+        show-icon
+        class="mb16"
+      />
+    </div>
+
+    <div class="mm-card">
+      <h3 class="sub-title">店铺资料</h3>
+      <el-form :model="shopForm" label-width="96px" class="form">
+        <el-form-item label="店铺名称">
+          <el-input v-model="shopForm.shopName" :disabled="!has('shop:setting:manage')" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="Logo 地址">
+          <el-input v-model="shopForm.logoUrl" :disabled="!has('shop:setting:manage')" />
+        </el-form-item>
+        <el-form-item label="Banner 地址">
+          <el-input v-model="shopForm.bannerUrl" :disabled="!has('shop:setting:manage')" />
+        </el-form-item>
+        <el-form-item label="店铺公告">
+          <el-input v-model="shopForm.announcement" type="textarea" :rows="2" :disabled="!has('shop:setting:manage')" />
+        </el-form-item>
+        <el-form-item label="店铺简介">
+          <el-input v-model="shopForm.description" type="textarea" :rows="3" :disabled="!has('shop:setting:manage')" />
+        </el-form-item>
+        <el-form-item v-if="has('shop:setting:manage')">
+          <el-button type="primary" :loading="savingShop" @click="saveShop">保存修改</el-button>
+        </el-form-item>
+        <el-alert v-else title="你没有店铺设置权限，如需修改请联系店铺负责人授权。" type="info" :closable="false" />
+      </el-form>
+    </div>
+
+    <div class="mm-card">
+      <div class="staff-head">
+        <h3 class="sub-title">店铺员工与权限</h3>
+        <el-button v-if="has('shop:staff:manage')" type="primary" @click="openInvite">邀请员工</el-button>
+      </div>
+
+      <el-alert v-if="staffError" :title="staffError" type="warning" :closable="false" show-icon />
+      <el-table v-else :data="staffList" size="small">
+        <el-table-column label="员工" min-width="140">
+          <template #default="{ row }">
+            <div>{{ row.nickname || row.username }}</div>
+            <div class="mm-muted">@{{ row.username }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="title" label="岗位" width="120">
+          <template #default="{ row }">{{ row.title || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="角色（权限组）" min-width="160">
+          <template #default="{ row }">
+            <el-select
+              v-if="has('shop:staff:manage') && row.roleCode !== 'SHOP_OWNER'"
+              :model-value="row.roleCode"
+              size="small"
+              @change="(val) => changeStaffRole(row, val)"
+            >
+              <el-option v-for="r in roles" :key="r.code" :label="r.name" :value="r.code" :disabled="r.code === 'SHOP_OWNER'" />
+            </el-select>
+            <el-tag v-else>{{ row.roleName }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
+              {{ row.status === 'ACTIVE' ? '在职' : '已移除' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="has('shop:staff:manage')" label="操作" width="100">
+          <template #default="{ row }">
+            <el-button v-if="row.roleCode !== 'SHOP_OWNER'" link type="primary" @click="toggleStaff(row)">
+              {{ row.status === 'ACTIVE' ? '移除' : '恢复' }}
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <el-dialog v-model="inviteVisible" title="邀请员工加入店铺" width="460px">
+      <el-form :model="inviteForm" label-width="80px">
+        <el-form-item label="用户名">
+          <el-input v-model="inviteForm.username" placeholder="对方在喵喵购物的注册用户名" />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select v-model="inviteForm.roleCode" placeholder="选择权限组" style="width: 100%">
+            <el-option
+              v-for="r in roles.filter((x) => x.code !== 'SHOP_OWNER')"
+              :key="r.code"
+              :label="r.name"
+              :value="r.code"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="岗位名称">
+          <el-input v-model="inviteForm.title" placeholder="选填，如：商品专员" maxlength="50" />
+        </el-form-item>
+      </el-form>
+      <el-alert
+        title="角色权限说明：商品运营=商品+库存；订单履约=订单+发货+售后+客服；店铺财务=财务查看+财务操作；客服=客服管理"
+        type="info"
+        :closable="false"
+      />
+      <template #footer>
+        <el-button @click="inviteVisible = false">取消</el-button>
+        <el-button type="primary" :loading="inviteSubmitting" @click="submitInvite">确认邀请</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.head .mm-title {
+  margin-bottom: 6px;
+}
+
+.mb16 {
+  margin-top: 12px;
+}
+
+.sub-title {
+  margin: 0 0 16px;
+  font-size: 16px;
+}
+
+.form {
+  max-width: 640px;
+}
+
+.staff-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.staff-head .sub-title {
+  margin: 0;
+}
+</style>

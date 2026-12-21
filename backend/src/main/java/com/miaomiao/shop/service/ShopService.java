@@ -1,0 +1,331 @@
+package com.miaomiao.shop.service;
+
+import com.miaomiao.audit.service.AuditService;
+import com.miaomiao.common.BusinessException;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.common.WebUtils;
+import com.miaomiao.merchant.entity.Merchant;
+import com.miaomiao.merchant.mapper.MerchantMapper;
+import com.miaomiao.merchant.service.MerchantService;
+import com.miaomiao.shop.dto.CreateShopRequest;
+import com.miaomiao.shop.dto.InviteStaffRequest;
+import com.miaomiao.shop.dto.UpdateShopRequest;
+import com.miaomiao.shop.dto.UpdateStaffRequest;
+import com.miaomiao.shop.entity.Shop;
+import com.miaomiao.shop.entity.ShopStaff;
+import com.miaomiao.shop.mapper.ShopMapper;
+import com.miaomiao.shop.mapper.ShopStaffMapper;
+import com.miaomiao.user.entity.SysRole;
+import com.miaomiao.user.entity.SysUser;
+import com.miaomiao.user.mapper.RoleMapper;
+import com.miaomiao.user.mapper.UserMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+@RequiredArgsConstructor
+public class ShopService {
+
+    private static final String ROLE_SHOP_OWNER = "SHOP_OWNER";
+    private static final List<String> ALLOWED_SHOP_STATUSES = List.of("OPEN", "SUSPENDED", "CLOSED");
+
+    private final ShopMapper shopMapper;
+    private final ShopStaffMapper shopStaffMapper;
+    private final MerchantMapper merchantMapper;
+    private final MerchantService merchantService;
+    private final ShopAccessService shopAccess;
+    private final RoleMapper roleMapper;
+    private final UserMapper userMapper;
+    private final AuditService auditService;
+
+    // ------------------------------------------------------------------
+    // 商家：创建 / 查看店铺
+    // ------------------------------------------------------------------
+
+    @Transactional
+    public Shop createShop(Long userId, CreateShopRequest req) {
+        Merchant merchant = merchantService.requireMerchant(userId);
+
+        Shop shop = new Shop();
+        shop.setMerchantId(merchant.getId());
+        shop.setShopName(req.getShopName().trim());
+        shop.setLogoUrl(blankToNull(req.getLogoUrl()));
+        shop.setBannerUrl(blankToNull(req.getBannerUrl()));
+        shop.setAnnouncement(blankToNull(req.getAnnouncement()));
+        shop.setDescription(blankToNull(req.getDescription()));
+        shop.setShopType("THIRD_PARTY");
+        shop.setStatus("PENDING");
+        shopMapper.insert(shop);
+
+        // 商家负责人自动成为该店铺的 SHOP_OWNER，纳入统一的店铺员工/权限模型
+        SysRole ownerRole = shopAccess.requireShopRole(ROLE_SHOP_OWNER);
+        ShopStaff owner = new ShopStaff();
+        owner.setShopId(shop.getId());
+        owner.setUserId(userId);
+        owner.setRoleId(ownerRole.getId());
+        owner.setTitle("店铺负责人");
+        owner.setStatus("ACTIVE");
+        owner.setInvitedBy(userId);
+        shopStaffMapper.insert(owner);
+
+        return shopMapper.findById(shop.getId());
+    }
+
+    /** 我名下（自有或作为员工被授权）的所有店铺，附带我的身份和岗位 */
+    public List<Map<String, Object>> listMyShops(Long userId) {
+        Map<Long, Map<String, Object>> result = new LinkedHashMap<>();
+
+        Merchant merchant = merchantMapper.findByUserId(userId);
+        if (merchant != null) {
+            for (Shop shop : shopMapper.findByMerchantId(merchant.getId())) {
+                Map<String, Object> item = toShopItem(shop);
+                item.put("identity", "OWNER");
+                item.put("identityName", "商家负责人");
+                item.put("shopsPermissionAll", true);
+                result.put(shop.getId(), item);
+            }
+        }
+        for (Shop shop : shopMapper.findByStaffUserId(userId)) {
+            if (result.containsKey(shop.getId())) {
+                continue;
+            }
+            ShopStaff staff = shopStaffMapper.findByShopAndUser(shop.getId(), userId);
+            Map<String, Object> item = toShopItem(shop);
+            item.put("identity", "STAFF");
+            item.put("identityName", staff == null ? "员工" : staff.getTitle() == null ? "员工" : staff.getTitle());
+            item.put("roleCode", staff == null ? null : staff.getRoleId());
+            item.put("shopsPermissionAll", false);
+            result.put(shop.getId(), item);
+        }
+        return new ArrayList<>(result.values());
+    }
+
+    public Map<String, Object> getShopDetail(Long userId, Long shopId) {
+        shopAccess.requireShopAccess(userId, shopId);
+        Shop shop = shopMapper.findById(shopId);
+
+        Map<String, Object> data = toShopItem(shop);
+        boolean owner = shopAccess.isMerchantOwner(userId, shop);
+        data.put("identity", owner ? "OWNER" : "STAFF");
+        ShopStaff staff = shopStaffMapper.findByShopAndUser(shopId, userId);
+        data.put("myRoleCode", staff == null ? null : roleIdToCode(staff.getRoleId()));
+        data.put("myRoleName", staff == null ? null : roleIdToName(staff.getRoleId()));
+        return data;
+    }
+
+    // ------------------------------------------------------------------
+    // 店铺资料
+    // ------------------------------------------------------------------
+
+    public Shop updateShop(Long userId, Long shopId, UpdateShopRequest req) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:setting:manage");
+        Shop shop = shopMapper.findById(shopId);
+        if ("CLOSED".equals(shop.getStatus())) {
+            throw new BusinessException("店铺已关闭，无法修改资料");
+        }
+        shop.setShopName(req.getShopName().trim());
+        shop.setLogoUrl(blankToNull(req.getLogoUrl()));
+        shop.setBannerUrl(blankToNull(req.getBannerUrl()));
+        shop.setAnnouncement(blankToNull(req.getAnnouncement()));
+        shop.setDescription(blankToNull(req.getDescription()));
+        shopMapper.updateInfo(shop);
+        return shopMapper.findById(shopId);
+    }
+
+    // ------------------------------------------------------------------
+    // 店铺员工管理
+    // ------------------------------------------------------------------
+
+    @Transactional
+    public ShopStaff inviteStaff(Long operatorId, Long shopId, InviteStaffRequest req) {
+        shopAccess.requireShopPermission(operatorId, shopId, "shop:staff:manage");
+        Shop shop = shopAccess.requireShop(shopId);
+        if (!"OPEN".equals(shop.getStatus()) && !"PENDING".equals(shop.getStatus())) {
+            throw new BusinessException("当前店铺状态不允许邀请员工");
+        }
+        SysRole role = shopAccess.requireShopRole(req.getRoleCode());
+        if (ROLE_SHOP_OWNER.equals(role.getCode())) {
+            throw new BusinessException("店铺负责人角色不可通过邀请分配");
+        }
+        SysUser target = userMapper.findByUsername(req.getUsername().trim());
+        if (target == null) {
+            throw new BusinessException("被邀请的用户不存在");
+        }
+        if (!"NORMAL".equals(target.getStatus())) {
+            throw new BusinessException("被邀请的账号已被禁用");
+        }
+        if (target.getId().equals(operatorId)) {
+            throw new BusinessException("不能邀请自己");
+        }
+        if (shopAccess.isMerchantOwner(target.getId(), shop)) {
+            throw new BusinessException("该用户已是店铺负责人");
+        }
+        ShopStaff existing = shopStaffMapper.findByShopAndUser(shopId, target.getId());
+        if (existing != null && "ACTIVE".equals(existing.getStatus())) {
+            throw new BusinessException("该用户已是本店员工");
+        }
+        if (existing != null) {
+            existing.setRoleId(role.getId());
+            existing.setTitle(blankToNull(req.getTitle()));
+            existing.setStatus("ACTIVE");
+            shopStaffMapper.update(existing);
+        } else {
+            existing = new ShopStaff();
+            existing.setShopId(shopId);
+            existing.setUserId(target.getId());
+            existing.setRoleId(role.getId());
+            existing.setTitle(blankToNull(req.getTitle()));
+            existing.setStatus("ACTIVE");
+            existing.setInvitedBy(operatorId);
+            shopStaffMapper.insert(existing);
+        }
+        auditService.record("SHOP_STAFF_INVITE", "SHOP", shopId,
+                "userId=" + target.getId() + ", role=" + role.getCode(), WebUtils.currentIp());
+        return shopStaffMapper.findByShopAndUser(shopId, target.getId());
+    }
+
+    public List<Map<String, Object>> listStaff(Long userId, Long shopId) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:staff:manage");
+        return shopStaffMapper.listByShop(shopId).stream().map(this::toStaffItem).toList();
+    }
+
+    @Transactional
+    public void updateStaff(Long operatorId, Long shopId, Long staffId, UpdateStaffRequest req) {
+        shopAccess.requireShopPermission(operatorId, shopId, "shop:staff:manage");
+        ShopStaff staff = shopStaffMapper.findById(staffId);
+        if (staff == null || !staff.getShopId().equals(shopId)) {
+            throw new BusinessException("员工记录不存在");
+        }
+        if (staff.getUserId().equals(operatorId)) {
+            throw new BusinessException("不能修改自己的员工权限");
+        }
+        SysRole currentRole = roleMapper.findById(staff.getRoleId());
+        if (currentRole != null && ROLE_SHOP_OWNER.equals(currentRole.getCode())) {
+            throw new BusinessException("不能修改店铺负责人的权限");
+        }
+        if (req.getRoleCode() != null && !req.getRoleCode().isBlank()) {
+            SysRole role = shopAccess.requireShopRole(req.getRoleCode());
+            if (ROLE_SHOP_OWNER.equals(role.getCode())) {
+                throw new BusinessException("不能将员工设置为店铺负责人");
+            }
+            staff.setRoleId(role.getId());
+        }
+        if (req.getTitle() != null) {
+            staff.setTitle(blankToNull(req.getTitle()));
+        }
+        if (req.getStatus() != null && !req.getStatus().isBlank()) {
+            staff.setStatus(req.getStatus());
+        }
+        shopStaffMapper.update(staff);
+        auditService.record("SHOP_STAFF_UPDATE", "SHOP", shopId,
+                "staffId=" + staffId + ", roleId=" + staff.getRoleId() + ", status=" + staff.getStatus(),
+                WebUtils.currentIp());
+    }
+
+    public void removeStaff(Long operatorId, Long shopId, Long staffId) {
+        UpdateStaffRequest req = new UpdateStaffRequest();
+        req.setStatus("REMOVED");
+        updateStaff(operatorId, shopId, staffId, req);
+    }
+
+    // ------------------------------------------------------------------
+    // 平台端：店铺管理 / 审核
+    // ------------------------------------------------------------------
+
+    public PageResult<Shop> adminSearchShops(String status, String keyword, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        List<Shop> list = shopMapper.search(status, keyword, (safePage - 1) * safeSize, safeSize);
+        long total = shopMapper.countSearch(status, keyword);
+        return new PageResult<>(list, total, safePage, safeSize);
+    }
+
+    public void approveShop(Long operatorId, Long shopId) {
+        Shop shop = shopAccess.requireShop(shopId);
+        if (!"PENDING".equals(shop.getStatus())) {
+            throw new BusinessException("当前店铺不是待审核状态");
+        }
+        shopMapper.review(shopId, "OPEN", null, operatorId);
+        auditService.record("SHOP_APPROVE", "SHOP", shopId, "shopName=" + shop.getShopName(), WebUtils.currentIp());
+    }
+
+    public void rejectShop(Long operatorId, Long shopId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("请填写驳回原因");
+        }
+        Shop shop = shopAccess.requireShop(shopId);
+        if (!"PENDING".equals(shop.getStatus())) {
+            throw new BusinessException("当前店铺不是待审核状态");
+        }
+        shopMapper.review(shopId, "REJECTED", reason.trim(), operatorId);
+        auditService.record("SHOP_REJECT", "SHOP", shopId, "reason=" + reason, WebUtils.currentIp());
+    }
+
+    public void adminUpdateShopStatus(Long operatorId, Long shopId, String status, String reason) {
+        if (!ALLOWED_SHOP_STATUSES.contains(status)) {
+            throw new BusinessException("店铺状态只能为 OPEN / SUSPENDED / CLOSED");
+        }
+        Shop shop = shopAccess.requireShop(shopId);
+        if ("SELF".equals(shop.getShopType()) && !"OPEN".equals(status)) {
+            throw new BusinessException("平台自营店铺不可停用或关闭");
+        }
+        shopMapper.updateStatus(shopId, status);
+        auditService.record("SHOP_STATUS_UPDATE", "SHOP", shopId,
+                "status=" + status + (reason == null ? "" : ", reason=" + reason), WebUtils.currentIp());
+    }
+
+    // ------------------------------------------------------------------
+    // 辅助
+    // ------------------------------------------------------------------
+
+    private Map<String, Object> toShopItem(Shop shop) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", shop.getId());
+        item.put("merchantId", shop.getMerchantId());
+        item.put("merchantName", shop.getMerchantName());
+        item.put("shopName", shop.getShopName());
+        item.put("logoUrl", shop.getLogoUrl());
+        item.put("bannerUrl", shop.getBannerUrl());
+        item.put("announcement", shop.getAnnouncement());
+        item.put("description", shop.getDescription());
+        item.put("shopType", shop.getShopType());
+        item.put("status", shop.getStatus());
+        item.put("rejectReason", shop.getRejectReason());
+        item.put("createdAt", shop.getCreatedAt());
+        return item;
+    }
+
+    private Map<String, Object> toStaffItem(ShopStaff staff) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", staff.getId());
+        item.put("userId", staff.getUserId());
+        item.put("username", staff.getUsername());
+        item.put("nickname", staff.getNickname());
+        item.put("roleCode", staff.getRoleCode());
+        item.put("roleName", staff.getRoleName());
+        item.put("title", staff.getTitle());
+        item.put("status", staff.getStatus());
+        item.put("createdAt", staff.getCreatedAt());
+        return item;
+    }
+
+    private String roleIdToCode(Long roleId) {
+        SysRole role = roleMapper.findById(roleId);
+        return role == null ? null : role.getCode();
+    }
+
+    private String roleIdToName(Long roleId) {
+        SysRole role = roleMapper.findById(roleId);
+        return role == null ? null : role.getName();
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

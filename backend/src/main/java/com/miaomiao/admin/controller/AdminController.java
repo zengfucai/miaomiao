@@ -1,0 +1,192 @@
+package com.miaomiao.admin.controller;
+
+import com.miaomiao.merchant.entity.MerchantApplication;
+import com.miaomiao.merchant.service.MerchantService;
+import com.miaomiao.audit.service.AuditService;
+import com.miaomiao.common.ApiResponse;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.security.AuthContext;
+import com.miaomiao.security.LoginUser;
+import com.miaomiao.security.RequirePermission;
+import com.miaomiao.shop.entity.Shop;
+import com.miaomiao.shop.mapper.ShopMapper;
+import com.miaomiao.shop.service.ShopService;
+import com.miaomiao.user.dto.AssignRolesRequest;
+import com.miaomiao.user.entity.SysPermission;
+import com.miaomiao.user.entity.SysRole;
+import com.miaomiao.user.mapper.RoleMapper;
+import com.miaomiao.user.mapper.UserMapper;
+import com.miaomiao.user.service.UserService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 平台管理后台接口。所有接口均通过 @RequirePermission 在后端强制校验权限。
+ */
+@RestController
+@RequestMapping("/api/admin")
+@RequiredArgsConstructor
+public class AdminController {
+
+    private final UserService userService;
+    private final RoleMapper roleMapper;
+    private final UserMapper userMapper;
+    private final MerchantService merchantService;
+    private final ShopService shopService;
+    private final ShopMapper shopMapper;
+    private final AuditService auditService;
+
+    @GetMapping("/overview")
+    @RequirePermission("admin:overview:view")
+    public ApiResponse<Map<String, Object>> overview() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("totalUsers", userMapper.countAll());
+        data.put("normalUsers", userMapper.countByStatus("NORMAL"));
+        data.put("disabledUsers", userMapper.countByStatus("DISABLED"));
+        data.put("pendingMerchantApplications", merchantService.listApplications("PENDING", 1, 1).getTotal());
+        data.put("totalMerchants", merchantService.listApplications(null, 1, 1).getTotal());
+        data.put("pendingShops", shopMapper.countByStatus("PENDING"));
+        data.put("totalShops", shopMapper.countAll());
+        data.put("openShops", shopMapper.countByStatus("OPEN"));
+        return ApiResponse.ok(data);
+    }
+
+    // ---------------- 用户管理 ----------------
+
+    @GetMapping("/users")
+    @RequirePermission("admin:user:manage")
+    public ApiResponse<PageResult<Map<String, Object>>> users(@RequestParam(required = false) String keyword,
+                                                              @RequestParam(required = false) String status,
+                                                              @RequestParam(defaultValue = "1") int page,
+                                                              @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(userService.searchUsers(keyword, status, page, size));
+    }
+
+    @PutMapping("/users/{id}/status")
+    @RequirePermission("admin:user:manage")
+    public ApiResponse<Void> updateUserStatus(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        userService.updateStatus(AuthContext.currentUserId(), id, body.get("status"));
+        return ApiResponse.ok();
+    }
+
+    @PutMapping("/users/{id}/platform-roles")
+    @RequirePermission("admin:role:manage")
+    public ApiResponse<Void> assignRoles(@PathVariable Long id, @Valid @RequestBody AssignRolesRequest req) {
+        userService.assignPlatformRoles(AuthContext.currentUserId(), id, req.getRoleCodes());
+        return ApiResponse.ok();
+    }
+
+    // ---------------- 角色权限 ----------------
+
+    @GetMapping("/roles")
+    @RequirePermission("admin:role:manage")
+    public ApiResponse<List<Map<String, Object>>> roles() {
+        return ApiResponse.ok(roleMapper.findAll().stream().map(r -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", r.getId());
+            item.put("code", r.getCode());
+            item.put("name", r.getName());
+            item.put("scope", r.getScope());
+            item.put("description", r.getDescription());
+            item.put("permissionIds", roleMapper.findPermissionIdsByRoleId(r.getId()));
+            return item;
+        }).toList());
+    }
+
+    @GetMapping("/permissions")
+    @RequirePermission("admin:role:manage")
+    public ApiResponse<List<SysPermission>> permissions() {
+        return ApiResponse.ok(roleMapper.findAllPermissions());
+    }
+
+    @PutMapping("/roles/{id}/permissions")
+    @RequirePermission("admin:role:manage")
+    public ApiResponse<Void> updateRolePermissions(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Object raw = body.get("permissionIds");
+        List<Long> ids = raw instanceof List<?> list
+                ? list.stream().map(o -> Long.valueOf(o.toString())).toList()
+                : List.of();
+        userService.updateRolePermissions(id, ids);
+        return ApiResponse.ok();
+    }
+
+    // ---------------- 商家入驻审核 ----------------
+
+    @GetMapping("/merchant-applications")
+    @RequirePermission("admin:merchant:review")
+    public ApiResponse<PageResult<MerchantApplication>> merchantApplications(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(merchantService.listApplications(status, page, size));
+    }
+
+    @PostMapping("/merchant-applications/{id}/approve")
+    @RequirePermission("admin:merchant:review")
+    public ApiResponse<Void> approveMerchant(@PathVariable Long id) {
+        merchantService.approve(AuthContext.currentUserId(), id);
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/merchant-applications/{id}/reject")
+    @RequirePermission("admin:merchant:review")
+    public ApiResponse<Void> rejectMerchant(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        merchantService.reject(AuthContext.currentUserId(), id, body.get("reason"));
+        return ApiResponse.ok();
+    }
+
+    // ---------------- 店铺管理 ----------------
+
+    @GetMapping("/shops")
+    @RequirePermission("admin:shop:manage")
+    public ApiResponse<PageResult<Shop>> shops(@RequestParam(required = false) String status,
+                                               @RequestParam(required = false) String keyword,
+                                               @RequestParam(defaultValue = "1") int page,
+                                               @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(shopService.adminSearchShops(status, keyword, page, size));
+    }
+
+    @PostMapping("/shops/{id}/approve")
+    @RequirePermission("admin:shop:manage")
+    public ApiResponse<Void> approveShop(@PathVariable Long id) {
+        shopService.approveShop(AuthContext.currentUserId(), id);
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/shops/{id}/reject")
+    @RequirePermission("admin:shop:manage")
+    public ApiResponse<Void> rejectShop(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        shopService.rejectShop(AuthContext.currentUserId(), id, body.get("reason"));
+        return ApiResponse.ok();
+    }
+
+    @PutMapping("/shops/{id}/status")
+    @RequirePermission("admin:shop:manage")
+    public ApiResponse<Void> updateShopStatus(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        shopService.adminUpdateShopStatus(AuthContext.currentUserId(), id, body.get("status"), body.get("reason"));
+        return ApiResponse.ok();
+    }
+
+    // ---------------- 审计与登录日志 ----------------
+
+    @GetMapping("/audit-logs")
+    @RequirePermission("admin:audit:view")
+    public ApiResponse<PageResult<com.miaomiao.audit.entity.AuditLog>> auditLogs(
+            @RequestParam(required = false) String action,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(auditService.search(action, null, page, size));
+    }
+
+    @GetMapping("/login-logs")
+    @RequirePermission("admin:audit:view")
+    public ApiResponse<List<com.miaomiao.user.entity.SysLoginLog>> loginLogs() {
+        LoginUser current = AuthContext.require();
+        return ApiResponse.ok(userService.recentLoginLogs());
+    }
+}

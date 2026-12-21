@@ -1,0 +1,94 @@
+import { defineStore } from 'pinia'
+import { authApi, merchantApi } from '../api'
+
+export const useUserStore = defineStore('user', {
+  state: () => ({
+    loaded: false,
+    user: null,
+    roles: [],
+    permissions: [],
+    shops: [],
+    merchant: null
+  }),
+  getters: {
+    isLogin: (state) => !!state.user,
+    isMerchant: (state) => state.roles.includes('MERCHANT'),
+    isPlatformUser: (state) => state.permissions.some((p) => p.startsWith('admin:'))
+  },
+  actions: {
+    setSession (data) {
+      this.user = {
+        userId: data.userId,
+        username: data.username,
+        nickname: data.nickname,
+        phone: data.phone,
+        email: data.email,
+        createdAt: data.createdAt
+      }
+      this.roles = data.roles || []
+      this.permissions = data.permissions || []
+      this.loaded = true
+    },
+    async fetchMe (force = false) {
+      if (this.loaded && !force) {
+        return this.user
+      }
+      try {
+        const data = await authApi.me()
+        this.setSession(data)
+        return this.user
+      } catch (e) {
+        this.clear()
+        return null
+      }
+    },
+    async login (form) {
+      const data = await authApi.login(form)
+      this.setSession(data)
+      return data
+    },
+    async fetchShops () {
+      if (!this.user) {
+        this.shops = []
+        return []
+      }
+      try {
+        this.shops = await merchantApi.shops()
+      } catch (e) {
+        this.shops = []
+      }
+      return this.shops
+    },
+    async fetchMerchant () {
+      if (!this.user) {
+        this.merchant = null
+        return null
+      }
+      try {
+        this.merchant = await merchantApi.my()
+      } catch (e) {
+        this.merchant = null
+      }
+      return this.merchant
+    },
+    hasPermission (code) {
+      return this.permissions.includes(code)
+    },
+    clear () {
+      this.user = null
+      this.roles = []
+      this.permissions = []
+      this.shops = []
+      this.merchant = null
+      this.loaded = true
+    },
+    async logout () {
+      try {
+        await authApi.logout()
+      } catch (e) {
+        // 忽略登出接口异常
+      }
+      this.clear()
+    }
+  }
+})
