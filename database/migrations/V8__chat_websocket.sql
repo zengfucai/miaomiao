@@ -18,7 +18,14 @@ CREATE TABLE IF NOT EXISTS chat_message (
 ) ENGINE = InnoDB COMMENT = '站内聊天消息';
 
 -- 订单子单记录优惠券分摊抵扣，供结算与对账口径扣减（商家承担优惠）
-ALTER TABLE order_sub ADD COLUMN coupon_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT '优惠券分摊抵扣金额' AFTER refunded_amount;
+-- 幂等：旧库可能已存在该列，重复执行迁移时跳过
+SET @mm_db := DATABASE();
+SET @mm_sql := IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = @mm_db AND TABLE_NAME = 'order_sub' AND COLUMN_NAME = 'coupon_amount') = 0,
+    'ALTER TABLE order_sub ADD COLUMN coupon_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT ''优惠券分摊抵扣金额'' AFTER refunded_amount',
+    'SELECT 1');
+PREPARE mm_stmt FROM @mm_sql; EXECUTE mm_stmt; DEALLOCATE PREPARE mm_stmt;
 
 INSERT INTO schema_migration (version, description) VALUES
     ('V8__chat_websocket', '阶段7二期：WebSocket 实时聊天消息表')
