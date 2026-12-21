@@ -48,4 +48,28 @@ miaomiao:
 
 logging:
   level:
-    com.miaomiao: INFO
+    com.miaomiao: ${LOG_LEVEL_APP:INFO}
+  pattern:
+    level: "%5p [%X{requestId:-}]"
+
+management:
+  info:
+    env:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: ${MANAGEMENT_ENDPOINTS_EXPOSURE:health,info}
+  endpoint:
+    health:
+      show-details: ${MANAGEMENT_HEALTH_SHOW_DETAILS:never}
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: true
+
+info:
+  app:
+    name: miaomiao-shopping
+    version: ${APP_VERSION:1.0.0}

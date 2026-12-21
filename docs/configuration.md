@@ -27,6 +27,9 @@
 | `WS_ALLOWED_ORIGIN_PATTERNS` | WebSocket 允许的 Origin，英文逗号分隔 | `*` |
 | `SESSION_COOKIE_SAME_SITE` / `SESSION_COOKIE_SECURE` | 会话 Cookie 策略 | `lax` / `false` |
 | `MM_ADMIN_USERNAME` / `MM_ADMIN_PASSWORD` | 首次初始化超级管理员 | 本地开发默认 |
+| `MANAGEMENT_ENDPOINTS_EXPOSURE` | Actuator 暴露端点（逗号分隔） | `health,info` |
+| `MANAGEMENT_HEALTH_SHOW_DETAILS` | 健康检查是否展示依赖明细 | `never` |
+| `LOG_LEVEL_APP` | 业务包日志级别 | `INFO` |
 
 `CorsConfig` 不再包含任何域名或 IP 字面量，只读取 `miaomiao.cors.allowed-origin-patterns`。同域反向代理部署时可将该变量留空。
 
@@ -83,6 +86,7 @@ export CORS_ALLOWED_ORIGIN_PATTERNS='https://your-domain.example'
 | Variable | `DEPLOY_SSH_HOST` / `DEPLOY_SSH_PORT` / `DEPLOY_SSH_USER` | 部署目标服务器 |
 | Variable | `DEPLOY_WEB_ROOT` / `DEPLOY_START_SCRIPT` | 站点目录与启动脚本 |
 | Variable | `FRONTEND_API_BASE_URL` / `FRONTEND_WS_BASE_URL` / `FRONTEND_FILE_BASE_URL` | 前端构建时注入的服务地址 |
+| Variable | `BACKEND_SERVER_PORT` | 部署后健康检查访问的后端本机端口（默认 `8080`，需与后端实际监听端口一致） |
 | Variable | `FRONTEND_APP_BASE_PATH` / `FRONTEND_APP_TITLE` / `FRONTEND_API_TIMEOUT` | 站点基础路径、标题、超时 |
 | Secret | `SSH_PRIVATE_KEY` | 部署私钥 |
 | Secret | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 自动迁移数据库连接 |

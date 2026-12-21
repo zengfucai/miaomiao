@@ -18,6 +18,22 @@ if ! command -v mysql >/dev/null 2>&1; then
 fi
 
 DB_PORT="${DB_PORT:-3306}"
+
+# 迁移前自动逻辑备份（保留最近 7 份），失败则中止部署，避免数据库变更不可回滚
+if command -v mysqldump >/dev/null 2>&1; then
+  BACKUP_DIR="${DB_BACKUP_DIR:-/root/miaomiao-backups}"
+  mkdir -p "$BACKUP_DIR"
+  BACKUP_FILE="$BACKUP_DIR/${DB_NAME}-$(date +%Y%m%d-%H%M%S).sql"
+  echo "[migrate] 迁移前备份 -> $BACKUP_FILE"
+  mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" \
+    --default-character-set=utf8mb4 --single-transaction --routines --triggers --events \
+    --set-gtid-purged=OFF --no-tablespaces "$DB_NAME" > "$BACKUP_FILE"
+  # 清理超过 7 份的旧备份
+  ls -1t "$BACKUP_DIR"/"${DB_NAME}"-*.sql 2>/dev/null | tail -n +8 | xargs -r rm -f
+else
+  echo "[migrate] 未找到 mysqldump，跳过迁移前备份"
+fi
+
 for f in $(ls "$MIG_DIR"/*.sql 2>/dev/null | sort); do
   echo "[migrate] 执行 $f"
   mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" --default-character-set=utf8mb4 "$DB_NAME" < "$f"
