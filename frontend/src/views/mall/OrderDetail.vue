@@ -513,6 +513,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="sub-foot">
                 <span>货款 ¥{{ Number(sub.goodsAmount).toFixed(2) }}</span>
+                <span v-if="Number(sub.couponAmount) > 0" class="sub-discount">优惠券 ¥{{ Number(sub.couponAmount).toFixed(2) }}</span>
                 <span>运费 {{ Number(sub.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(sub.freightAmount).toFixed(2) }}</span>
                 <span>小计 <b>¥{{ Number(sub.payableAmount).toFixed(2) }}</b></span>
               </div>
@@ -544,6 +545,10 @@ onBeforeUnmount(() => {
             <h2 class="section-title">💰 金额明细</h2>
             <div class="amount-line"><span>商品总额</span><span>¥{{ Number(order.goodsAmount).toFixed(2) }}</span></div>
             <div class="amount-line"><span>运费总额</span><span>{{ Number(order.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(order.freightAmount).toFixed(2) }}</span></div>
+            <div v-if="Number(order.coupon?.discountAmount || 0) > 0" class="amount-line discount">
+              <span>优惠券{{ order.coupon?.couponName ? '·' + order.coupon.couponName : '' }}</span>
+              <span>- ¥{{ Number(order.coupon.discountAmount).toFixed(2) }}</span>
+            </div>
             <div class="amount-line total"><span>应付总额</span><span class="big">¥{{ Number(order.payableAmount).toFixed(2) }}</span></div>
             <div v-if="order.paidAt" class="amount-line paid"><span>实付金额</span><span>¥{{ Number(order.paidAmount).toFixed(2) }}</span></div>
             <div v-if="Number(order.refundedAmount || 0) > 0" class="amount-line refund"><span>已退款金额</span><span>- ¥{{ Number(order.refundedAmount).toFixed(2) }}</span></div>
@@ -1416,5 +1421,10 @@ onBeforeUnmount(() => {
   .banner-right {
     width: 100%;
   }
+}
+
+.sub-discount,
+.amount-line.discount {
+  color: #d97706;
 }
 </style>

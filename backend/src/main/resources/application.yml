@@ -27,6 +27,9 @@ spring:
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 强制数据库会话时区为北京时间，保证 NOW()/CURRENT_TIMESTAMP 与 JVM 一致
+      connection-init-sql: SET time_zone = '+08:00'
   jackson:
     time-zone: Asia/Shanghai
     date-format: yyyy-MM-dd HH:mm:ss
@@ -36,12 +39,19 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:123456}
       timeout: 800ms
+  servlet:
+    multipart:
+      max-file-size: 8MB
+      max-request-size: 10MB
 
 mybatis:
   configuration:
     map-underscore-to-camel-case: true
 
 miaomiao:
+  upload:
+    # 图片上传持久化目录；独立于前端部署目录，避免发版时被清理
+    dir: ${MM_UPLOAD_DIR:/var/lib/miaomiao/uploads}
   cors:
     # 允许跨域的前端来源（支持通配符），多个用英文逗号分隔；同域反向代理部署可留空
     allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,https://*.zengyu6239.cc.cd}

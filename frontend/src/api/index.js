@@ -15,6 +15,14 @@ export const authApi = {
   }
 }
 
+export const fileApi = {
+  uploadImage (file) {
+    const fd = new FormData()
+    fd.append('file', file)
+    return http.post('/files/images', fd, { timeout: 60000 })
+  }
+}
+
 export const userApi = {
   updateProfile (data) {
     return http.put('/user/profile', data)

@@ -10,9 +10,9 @@ public interface OrderItemMapper {
 
     @Insert("""
             INSERT INTO order_item(order_id, sub_order_id, shop_id, spu_id, sku_id, spu_name, sku_code, spec_json,
-                                   image_url, product_type, virtual_delivery_type, unit_price, quantity, total_amount)
+                                   image_url, product_type, virtual_delivery_type, unit_price, quantity, total_amount, coupon_amount)
             VALUES(#{orderId}, #{subOrderId}, #{shopId}, #{spuId}, #{skuId}, #{spuName}, #{skuCode}, #{specJson},
-                   #{imageUrl}, #{productType}, #{virtualDeliveryType}, #{unitPrice}, #{quantity}, #{totalAmount})
+                   #{imageUrl}, #{productType}, #{virtualDeliveryType}, #{unitPrice}, #{quantity}, #{totalAmount}, #{couponAmount})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(OrderItem item);

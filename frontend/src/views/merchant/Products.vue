@@ -7,8 +7,11 @@ import {
   sellerProductApi,
   freightApi,
   inventoryApi,
-  cardApi
+  cardApi,
+  fileApi
 } from '../../api'
+import { resolveFileUrl } from '../../config'
+import { compressImage } from '../../utils/image'
 
 const props = defineProps({ id: { type: String, required: true } })
 const shopId = computed(() => Number(props.id))
@@ -73,6 +76,7 @@ const form = reactive({
   name: '',
   subtitle: '',
   mainImage: '',
+  images: [],
   description: '',
   productType: 'PHYSICAL',
   freightTemplateId: null,
@@ -110,6 +114,7 @@ function openCreate () {
     name: '',
     subtitle: '',
     mainImage: '',
+    images: [],
     description: '',
     productType: 'PHYSICAL',
     freightTemplateId: freightTemplates.value.find((t) => t.status === 'ACTIVE')?.id || null,
@@ -128,12 +133,15 @@ async function openEdit (row) {
   const detail = await sellerProductApi.detail(shopId.value, row.id)
   const spu = detail.spu
   editingId.value = row.id
+  const existingImages = Array.isArray(spu.images) ? [...spu.images] : []
+  if (spu.mainImage && !existingImages.includes(spu.mainImage)) existingImages.unshift(spu.mainImage)
   Object.assign(form, {
     categoryId: spu.categoryId,
     brandId: spu.brandId,
     name: spu.name,
     subtitle: spu.subtitle || '',
-    mainImage: spu.mainImage || '',
+    mainImage: spu.mainImage || existingImages[0] || '',
+    images: existingImages,
     description: spu.description || '',
     productType: spu.productType,
     freightTemplateId: spu.freightTemplateId,
@@ -220,6 +228,71 @@ function skuPayload (s) {
   }
 }
 
+const mainUploading = ref(false)
+const mainFileInput = ref(null)
+
+function triggerMainPick () {
+  if (mainUploading.value) return
+  mainFileInput.value?.click()
+}
+
+async function onMainFilesPicked (event) {
+  const files = Array.from(event.target?.files || [])
+  if (event.target) event.target.value = ''
+  if (!files.length) return
+  mainUploading.value = true
+  let uploaded = 0
+  try {
+    for (const file of files) {
+      if (form.images.length >= 8) {
+        ElMessage.warning('商品图片最多上传 8 张')
+        break
+      }
+      try {
+        const compressed = await compressImage(file)
+        const res = await fileApi.uploadImage(compressed)
+        if (res?.url) {
+          form.images.push(res.url)
+          if (!form.mainImage) form.mainImage = res.url
+          uploaded++
+        }
+      } catch (err) {
+        ElMessage.error(`${file.name || '图片'}：${err?.message || '上传失败'}`)
+      }
+    }
+  } finally {
+    mainUploading.value = false
+  }
+  if (uploaded) ElMessage.success(`已上传 ${uploaded} 张图片`)
+}
+
+function setMainImage (url) {
+  const idx = form.images.indexOf(url)
+  if (idx > 0) {
+    form.images.splice(idx, 1)
+    form.images.unshift(url)
+  }
+  form.mainImage = url
+}
+
+function removeImage (url) {
+  form.images = form.images.filter((x) => x !== url)
+  if (form.mainImage === url) form.mainImage = form.images[0] || ''
+}
+
+async function uploadSkuImage (row, { file }) {
+  row._uploading = true
+  try {
+    const compressed = await compressImage(file)
+    const res = await fileApi.uploadImage(compressed)
+    row.imageUrl = res.url
+  } catch (err) {
+    ElMessage.error(err?.message || '图片上传失败')
+  } finally {
+    row._uploading = false
+  }
+}
+
 async function saveProduct () {
   if (!form.categoryId) return ElMessage.warning('请选择分类')
   if (!form.name.trim()) return ElMessage.warning('请填写商品名称')
@@ -232,8 +305,8 @@ async function saveProduct () {
     brandId: form.brandId || null,
     name: form.name.trim(),
     subtitle: form.subtitle,
-    mainImage: form.mainImage,
-    images: [],
+    mainImage: form.mainImage || form.images[0] || '',
+    images: form.images,
     description: form.description,
     productType: form.productType,
     specDefs: form.specDefs
@@ -511,8 +584,31 @@ onMounted(async () => {
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="主图地址">
-          <el-input v-model="form.mainImage" placeholder="图片 URL（可选）" />
+        <el-form-item label="商品图片">
+          <div class="image-uploader">
+            <div v-if="form.images.length" class="image-grid">
+              <div v-for="url in form.images" :key="url" class="image-item" :class="{ main: url === form.mainImage }">
+                <img :src="resolveFileUrl(url)" alt="商品图片" />
+                <span v-if="url === form.mainImage" class="main-badge">主图</span>
+                <div class="image-actions">
+                  <el-button v-if="url !== form.mainImage" link size="small" @click="setMainImage(url)">设为主图</el-button>
+                  <el-button link size="small" type="danger" @click="removeImage(url)">移除</el-button>
+                </div>
+              </div>
+              <button v-if="form.images.length < 8" type="button" class="image-add" :disabled="mainUploading" @click="triggerMainPick">
+                <span class="plus">+</span>
+                <span>{{ mainUploading ? '上传中…' : '继续添加' }}</span>
+              </button>
+            </div>
+            <div v-else class="image-empty">
+              <button type="button" class="image-add" :disabled="mainUploading" @click="triggerMainPick">
+                <span class="plus">+</span>
+                <span>{{ mainUploading ? '上传中…' : '上传商品图片' }}</span>
+              </button>
+              <div class="mm-muted upload-tip">支持 JPG / PNG / GIF / WebP，可一次选择多张；上传前自动压缩，最长边 1600px，单张不超过 5MB，最多 8 张，第一张默认为主图。</div>
+            </div>
+            <input ref="mainFileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden @change="onMainFilesPicked" />
+          </div>
         </el-form-item>
         <el-form-item label="商品类型">
           <el-radio-group v-model="form.productType">
@@ -589,6 +685,21 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column label="规格（颜色=红,尺码=L）" min-width="180">
             <template #default="{ row }"><el-input v-model="row._specText" size="small" /></template>
+          </el-table-column>
+          <el-table-column label="图片" width="100">
+            <template #default="{ row }">
+              <div class="sku-image">
+                <img v-if="row.imageUrl" :src="resolveFileUrl(row.imageUrl)" alt="SKU 图片" />
+                <el-upload
+                  :show-file-list="false"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  :http-request="(opt) => uploadSkuImage(row, opt)"
+                >
+                  <el-button link type="primary" size="small" :loading="row._uploading">{{ row.imageUrl ? '更换' : '上传' }}</el-button>
+                </el-upload>
+                <el-button v-if="row.imageUrl" link type="danger" size="small" @click="row.imageUrl = ''">清除</el-button>
+              </div>
+            </template>
           </el-table-column>
           <el-table-column label="售价" width="120">
             <template #default="{ row }"><el-input-number v-model="row.price" :min="0" :precision="2" size="small" controls-position="right" /></template>
@@ -785,6 +896,145 @@ onMounted(async () => {
   gap: 10px;
   margin-bottom: 10px;
   flex-wrap: wrap;
+}
+
+.image-uploader {
+  width: 100%;
+}
+
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+
+.image-item {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  background: #f8fafc;
+}
+
+.image-item.main {
+  border: 2px solid #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.12);
+}
+
+.image-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.main-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: #fff;
+  background: #f59e0b;
+  border-bottom-right-radius: 8px;
+}
+
+.image-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px;
+  background: rgba(15, 23, 42, 0.72);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.image-item:hover .image-actions,
+.image-item:focus-within .image-actions {
+  opacity: 1;
+}
+
+.image-actions .el-button {
+  color: #fff;
+  margin: 0;
+}
+
+.image-actions .el-button.is-danger {
+  color: #fca5a5;
+}
+
+.image-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 120px;
+  height: 120px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.image-add:hover:not(:disabled) {
+  border-color: #f59e0b;
+  color: #d97706;
+  background: #fffbeb;
+}
+
+.image-add:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.image-add .plus {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.image-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.upload-tip {
+  max-width: 420px;
+  font-size: 12px;
+  line-height: 1.7;
+  padding-top: 4px;
+}
+
+.sku-image {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.sku-image img {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid #e5e7eb;
+}
+
+@media (hover: none) {
+  .image-actions {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 768px) {

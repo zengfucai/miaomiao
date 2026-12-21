@@ -20,6 +20,7 @@ import com.miaomiao.order.entity.OrderSub;
 import com.miaomiao.order.mapper.OrderMainMapper;
 import com.miaomiao.order.mapper.OrderStatusLogMapper;
 import com.miaomiao.order.mapper.OrderSubMapper;
+import com.miaomiao.operation.service.OperationService;
 import com.miaomiao.order.service.OrderService;
 import com.miaomiao.shop.service.ShopAccessService;
 import com.miaomiao.wallet.service.WalletService;
@@ -60,6 +61,7 @@ public class AftersaleService {
     private final ShopAccessService shopAccess;
     private final FinanceService financeService;
     private final WalletService walletService;
+    private final OperationService operationService;
     private final ObjectMapper objectMapper;
 
     // ==================================================================
@@ -119,9 +121,25 @@ public class AftersaleService {
         if (evidence != null && evidence.length() > 500) {
             throw new BusinessException("凭证说明不能超过 500 个字符");
         }
-        BigDecimal refundAmount = "EXCHANGE".equals(type)
-                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-                : item.getUnitPrice().multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal refundAmount;
+        if ("EXCHANGE".equals(type)) {
+            refundAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        } else {
+            // 按优惠券分摊后的商品实付金额计算退款：部分退款按剩余数量比例，退完最后一件时结清剩余实付
+            BigDecimal paidCap = nzDec(item.getTotalAmount()).subtract(resolveItemCoupon(item, sub))
+                    .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal refundedGoods = nzDec(item.getRefundedAmount()).min(paidCap);
+            BigDecimal remainingPaid = paidCap.subtract(refundedGoods).max(BigDecimal.ZERO);
+            int remainingQty = item.getQuantity() - refundedQty;
+            if (remainingQty <= 0) remainingQty = quantity;
+            if (quantity >= remainingQty) {
+                refundAmount = remainingPaid.setScale(2, RoundingMode.HALF_UP);
+            } else {
+                refundAmount = remainingPaid.multiply(BigDecimal.valueOf(quantity))
+                        .divide(BigDecimal.valueOf(remainingQty), 2, RoundingMode.HALF_UP)
+                        .min(remainingPaid).setScale(2, RoundingMode.HALF_UP);
+            }
+        }
 
         AfterSale a = new AfterSale();
         a.setAfterSaleNo(generateNo("AS"));
@@ -453,6 +471,11 @@ public class AftersaleService {
         }
         fulfillmentService.recomputeMainStatus(a.getOrderId(), operatorType, operatorId, "售后退款完成");
         financeService.onOrderItemRefunded(a.getSubOrderId(), a.getOrderItemId(), operatorType, operatorId, a.getId(), rr.getId());
+        // 整单全部退款后释放优惠券（未过期且未使用时可再次使用）
+        OrderMain mainAfter = orderMainMapper.findById(a.getOrderId());
+        if (mainAfter != null && "REFUNDED".equals(mainAfter.getStatus())) {
+            operationService.releaseCouponForOrder(a.getOrderId());
+        }
     }
 
     // ==================================================================
@@ -646,6 +669,21 @@ public class AftersaleService {
         } catch (Exception e) {
             throw new BusinessException(message);
         }
+    }
+
+    private BigDecimal resolveItemCoupon(OrderItem item, OrderSub sub) {
+        BigDecimal stored = nzDec(item.getCouponAmount());
+        if (stored.signum() > 0) return stored;
+        if (sub == null) return BigDecimal.ZERO;
+        BigDecimal subCoupon = nzDec(sub.getCouponAmount());
+        BigDecimal goods = nzDec(sub.getGoodsAmount());
+        BigDecimal total = nzDec(item.getTotalAmount());
+        if (subCoupon.signum() <= 0 || goods.signum() <= 0 || total.signum() <= 0) return BigDecimal.ZERO;
+        return subCoupon.multiply(total).divide(goods, 2, RoundingMode.HALF_UP).min(total).max(BigDecimal.ZERO);
+    }
+
+    private BigDecimal nzDec(BigDecimal v) {
+        return v == null ? BigDecimal.ZERO : v;
     }
 
     private int nz(Integer v) {

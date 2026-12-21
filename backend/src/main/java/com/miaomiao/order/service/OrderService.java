@@ -80,7 +80,25 @@ public class OrderService {
         }
         List<CartItem> items = resolveCheckoutItems(userId, parseIds(body == null ? null : body.get("itemIds")));
         List<ShopGroup> groups = groupAndCalculate(items, regionCode);
-        return buildPreviewView(groups, regionCode, addressId);
+        BigDecimal totalGoods = BigDecimal.ZERO;
+        BigDecimal totalFreight = BigDecimal.ZERO;
+        Map<Long, BigDecimal> goodsByShop = new LinkedHashMap<>();
+        for (ShopGroup g : groups) {
+            totalGoods = totalGoods.add(g.goodsAmount);
+            totalFreight = totalFreight.add(g.freightAmount);
+            goodsByShop.put(g.shopId, g.goodsAmount);
+        }
+        totalGoods = totalGoods.setScale(2, RoundingMode.HALF_UP);
+        totalFreight = totalFreight.setScale(2, RoundingMode.HALF_UP);
+        Long userCouponId = parseLong(body == null ? null : body.get("userCouponId"));
+        Map<String, Object> coupon = operationService.prepareCoupon(userId, userCouponId, totalGoods, totalFreight, goodsByShop);
+        Map<Long, BigDecimal> shopDiscounts = normalizeShopDiscounts(groups, coupon);
+        BigDecimal couponDiscount = sumDiscounts(shopDiscounts);
+        if (coupon != null) {
+            coupon.put("discount", couponDiscount);
+            coupon.put("shopDiscounts", shopDiscounts);
+        }
+        return buildPreviewView(groups, regionCode, addressId, coupon, shopDiscounts, couponDiscount);
     }
 
     // ==================================================================
@@ -118,9 +136,14 @@ public class OrderService {
         for (ShopGroup g : groups) goodsByShop.put(g.shopId, g.goodsAmount);
         Long userCouponId = parseLong(body.get("userCouponId"));
         Map<String, Object> coupon = operationService.prepareCoupon(userId, userCouponId, totalGoods, totalFreight, goodsByShop);
+        Map<Long, BigDecimal> shopDiscounts = normalizeShopDiscounts(groups, coupon);
+        BigDecimal couponDiscount = sumDiscounts(shopDiscounts);
         if (coupon != null) {
-            payable = payable.subtract((BigDecimal) coupon.get("discount")).setScale(2, RoundingMode.HALF_UP);
+            coupon.put("discount", couponDiscount);
+            coupon.put("shopDiscounts", shopDiscounts);
         }
+        payable = payable.subtract(couponDiscount).setScale(2, RoundingMode.HALF_UP);
+        if (payable.compareTo(new BigDecimal("0.01")) < 0) payable = new BigDecimal("0.01");
 
         String region = joinRegion(address.getProvince(), address.getCity(), address.getDistrict());
         String fullAddress = region + " " + address.getDetail();
@@ -155,12 +178,7 @@ public class OrderService {
             sub.setStatus("PENDING_PAYMENT");
             sub.setGoodsAmount(g.goodsAmount);
             sub.setFreightAmount(g.freightAmount);
-            BigDecimal subDiscount = BigDecimal.ZERO;
-            if (coupon != null) {
-                Object sd = ((Map<?, ?>) coupon.get("shopDiscounts")).get(g.shopId);
-                if (sd instanceof BigDecimal bd) subDiscount = bd;
-                else if (sd != null) subDiscount = new BigDecimal(sd.toString());
-            }
+            BigDecimal subDiscount = shopDiscounts.getOrDefault(g.shopId, BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
             BigDecimal subPayable = g.goodsAmount.add(g.freightAmount).subtract(subDiscount).setScale(2, RoundingMode.HALF_UP);
             if (subPayable.compareTo(new BigDecimal("0.01")) < 0) subPayable = new BigDecimal("0.01");
             sub.setPayableAmount(subPayable);
@@ -172,6 +190,7 @@ public class OrderService {
             sub.setBuyerRemark(buyerRemark);
             orderSubMapper.insert(sub);
 
+            Map<Long, BigDecimal> itemCoupons = allocateItemCoupons(g, subDiscount);
             for (CartItem ci : g.items) {
                 BigDecimal unitPrice = ci.getPrice().setScale(2, RoundingMode.HALF_UP);
                 BigDecimal totalAmount = unitPrice.multiply(BigDecimal.valueOf(ci.getQuantity()))
@@ -192,6 +211,7 @@ public class OrderService {
                 oi.setUnitPrice(unitPrice);
                 oi.setQuantity(ci.getQuantity());
                 oi.setTotalAmount(totalAmount);
+                oi.setCouponAmount(itemCoupons.getOrDefault(ci.getId(), BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
                 orderItemMapper.insert(oi);
 
                 // 以订单明细为预占单据，同 SKU 也彼此隔离；过期时间比支付截止多 5 分钟宽限，由订单超时任务先取消订单释放
@@ -416,10 +436,13 @@ public class OrderService {
     // 内部：视图组装
     // ==================================================================
 
-    private Map<String, Object> buildPreviewView(List<ShopGroup> groups, String regionCode, Long addressId) {
+    private Map<String, Object> buildPreviewView(List<ShopGroup> groups, String regionCode, Long addressId,
+                                                 Map<String, Object> coupon, Map<Long, BigDecimal> shopDiscounts,
+                                                 BigDecimal couponDiscount) {
         List<Map<String, Object>> shopViews = new ArrayList<>();
         BigDecimal totalGoods = BigDecimal.ZERO;
         BigDecimal totalFreight = BigDecimal.ZERO;
+        BigDecimal totalDiscount = BigDecimal.ZERO;
         int totalQuantity = 0;
         int totalItems = 0;
         for (ShopGroup g : groups) {
@@ -450,7 +473,10 @@ public class OrderService {
                 qtySum += c.getQuantity();
                 if (!virtual) physicalCount++;
             }
-            BigDecimal payable = g.goodsAmount.add(g.freightAmount).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal shopDiscount = shopDiscounts == null ? BigDecimal.ZERO
+                    : shopDiscounts.getOrDefault(g.shopId, BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal payable = g.goodsAmount.add(g.freightAmount).subtract(shopDiscount).setScale(2, RoundingMode.HALF_UP);
+            if (payable.compareTo(new BigDecimal("0.01")) < 0) payable = new BigDecimal("0.01");
             Map<String, Object> sv = new LinkedHashMap<>();
             sv.put("shopId", g.shopId);
             sv.put("shopName", g.shopName);
@@ -460,15 +486,26 @@ public class OrderService {
             sv.put("physicalCount", physicalCount);
             sv.put("goodsAmount", g.goodsAmount);
             sv.put("freightAmount", g.freightAmount);
+            sv.put("couponAmount", shopDiscount);
             sv.put("payableAmount", payable);
             shopViews.add(sv);
             totalGoods = totalGoods.add(g.goodsAmount);
             totalFreight = totalFreight.add(g.freightAmount);
+            totalDiscount = totalDiscount.add(shopDiscount);
             totalQuantity += qtySum;
             totalItems += g.items.size();
         }
         totalGoods = totalGoods.setScale(2, RoundingMode.HALF_UP);
         totalFreight = totalFreight.setScale(2, RoundingMode.HALF_UP);
+        totalDiscount = totalDiscount.setScale(2, RoundingMode.HALF_UP);
+        Map<String, Object> couponView = null;
+        if (coupon != null) {
+            couponView = new LinkedHashMap<>();
+            couponView.put("userCouponId", coupon.get("userCouponId"));
+            couponView.put("couponName", coupon.get("couponName"));
+            couponView.put("couponType", coupon.get("couponType"));
+            couponView.put("discount", totalDiscount);
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("addressId", addressId);
         result.put("regionCode", regionCode == null ? "" : regionCode);
@@ -478,9 +515,64 @@ public class OrderService {
         result.put("totalQuantity", totalQuantity);
         result.put("totalGoodsAmount", totalGoods);
         result.put("totalFreightAmount", totalFreight);
-        result.put("payableAmount", totalGoods.add(totalFreight).setScale(2, RoundingMode.HALF_UP));
+        result.put("couponDiscount", totalDiscount);
+        result.put("coupon", couponView);
+        result.put("userCouponId", coupon == null ? null : coupon.get("userCouponId"));
+        result.put("payableAmount", totalGoods.add(totalFreight).subtract(totalDiscount).setScale(2, RoundingMode.HALF_UP)
+                .max(new BigDecimal("0.01")));
         result.put("payTimeoutMinutes", configInt("order.pay_timeout_minutes", 30));
         return result;
+    }
+
+    /** 将优惠券按店铺分摊结果做上限保护，确保每个子单至少保留 0.01 元实付 */
+    private Map<Long, BigDecimal> normalizeShopDiscounts(List<ShopGroup> groups, Map<String, Object> coupon) {
+        Map<Long, BigDecimal> out = new LinkedHashMap<>();
+        if (coupon == null) return out;
+        Map<?, ?> raw = (Map<?, ?>) coupon.get("shopDiscounts");
+        if (raw == null) return out;
+        for (ShopGroup g : groups) {
+            Object v = raw.get(g.shopId);
+            BigDecimal d = BigDecimal.ZERO;
+            if (v instanceof BigDecimal bd) d = bd;
+            else if (v != null) d = new BigDecimal(v.toString());
+            BigDecimal max = g.goodsAmount.add(g.freightAmount).subtract(new BigDecimal("0.01")).max(BigDecimal.ZERO);
+            if (d.compareTo(max) > 0) d = max;
+            out.put(g.shopId, d.setScale(2, RoundingMode.HALF_UP).max(BigDecimal.ZERO));
+        }
+        return out;
+    }
+
+    private BigDecimal sumDiscounts(Map<Long, BigDecimal> discounts) {
+        BigDecimal total = BigDecimal.ZERO;
+        if (discounts != null) {
+            for (BigDecimal v : discounts.values()) total = total.add(v == null ? BigDecimal.ZERO : v);
+        }
+        return total.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** 将店铺级优惠金额按商品小计比例分摊到订单明细（尾差归入最后一条明细） */
+    private Map<Long, BigDecimal> allocateItemCoupons(ShopGroup g, BigDecimal subDiscount) {
+        Map<Long, BigDecimal> res = new LinkedHashMap<>();
+        BigDecimal discount = subDiscount == null ? BigDecimal.ZERO : subDiscount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal remaining = discount;
+        BigDecimal goods = g.goodsAmount == null ? BigDecimal.ZERO : g.goodsAmount;
+        for (int i = 0; i < g.items.size(); i++) {
+            CartItem ci = g.items.get(i);
+            BigDecimal itemTotal = ci.getPrice().multiply(BigDecimal.valueOf(ci.getQuantity()))
+                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal part = BigDecimal.ZERO;
+            if (remaining.signum() > 0 && goods.signum() > 0) {
+                if (i == g.items.size() - 1) {
+                    part = remaining.min(itemTotal);
+                } else {
+                    part = discount.multiply(itemTotal).divide(goods, 2, RoundingMode.HALF_UP)
+                            .min(remaining).min(itemTotal).max(BigDecimal.ZERO);
+                    remaining = remaining.subtract(part);
+                }
+            }
+            res.put(ci.getId(), part.setScale(2, RoundingMode.HALF_UP));
+        }
+        return res;
     }
 
     private Map<String, Object> buildSummary(OrderMain o) {
@@ -586,6 +678,7 @@ public class OrderService {
             sv.put("statusText", subStatusText(s.getStatus()));
             sv.put("goodsAmount", s.getGoodsAmount());
             sv.put("freightAmount", s.getFreightAmount());
+            sv.put("couponAmount", s.getCouponAmount() == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : s.getCouponAmount());
             sv.put("payableAmount", s.getPayableAmount());
             sv.put("refundedAmount", s.getRefundedAmount());
             sv.put("shippedAt", s.getShippedAt());
@@ -610,6 +703,7 @@ public class OrderService {
                 iv.put("unitPrice", it.getUnitPrice());
                 iv.put("quantity", it.getQuantity());
                 iv.put("totalAmount", it.getTotalAmount());
+                iv.put("couponAmount", it.getCouponAmount() == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : it.getCouponAmount());
                 int shippedQty = it.getShippedQuantity() == null ? 0 : it.getShippedQuantity();
                 int refundedQty = it.getRefundedQuantity() == null ? 0 : it.getRefundedQuantity();
                 iv.put("shippedQuantity", shippedQty);

@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Location, ArrowLeft, Lock } from '@element-plus/icons-vue'
-import { orderApi, addressApi, walletApi } from '../../api'
+import { orderApi, addressApi, walletApi, operationApi } from '../../api'
 import { useCartStore } from '../../stores/cart'
 import AddressFormDialog from '../../components/AddressFormDialog.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
@@ -23,6 +23,9 @@ const selectedAddressId = ref(null)
 const preview = ref(null)
 const buyerRemark = ref('')
 const dialogVisible = ref(false)
+const myCoupons = ref([])
+const couponsLoading = ref(false)
+const selectedCouponId = ref(null)
 
 // 支付方式：喵币支付已开放，微信/支付宝暂未开放
 const payMethod = ref('WALLET')
@@ -37,8 +40,60 @@ const walletLoaded = ref(false)
 const walletError = ref(false)
 
 const payable = computed(() => Number(preview.value?.payableAmount || 0))
+const couponDiscount = computed(() => Number(preview.value?.couponDiscount || 0))
 const walletEnough = computed(() => walletLoaded.value && walletBalance.value >= payable.value)
 const walletShort = computed(() => Math.max(0, payable.value - walletBalance.value))
+
+function parseTime (value) {
+  if (!value) return null
+  if (Array.isArray(value)) {
+    return new Date(value[0], (value[1] || 1) - 1, value[2] || 1, value[3] || 0, value[4] || 0, value[5] || 0).getTime()
+  }
+  const t = Date.parse(String(value).replace(' ', 'T'))
+  return Number.isNaN(t) ? null : t
+}
+
+function couponUsable (c) {
+  if (!c || c.status !== 'UNUSED' || c.displayStatus === 'EXPIRED') return false
+  const now = Date.now()
+  const start = parseTime(c.startAt)
+  const end = parseTime(c.endAt)
+  if (start && start > now) return false
+  if (end && end < now) return false
+  const min = Number(c.minAmount || 0)
+  if (c.type === 'SHOP') {
+    const shop = shops.value.find((s) => Number(s.shopId) === Number(c.shopId))
+    return !!shop && Number(shop.goodsAmount || 0) >= min
+  }
+  return Number(preview.value?.totalGoodsAmount || 0) >= min
+}
+
+const usableCoupons = computed(() => myCoupons.value.filter(couponUsable))
+const selectedCoupon = computed(() => usableCoupons.value.find((c) => c.id === selectedCouponId.value) || null)
+
+function formatCouponDate (value) {
+  if (!value) return ''
+  return String(value).replace('T', ' ').slice(0, 10)
+}
+
+async function loadCoupons () {
+  couponsLoading.value = true
+  try {
+    myCoupons.value = await operationApi.myCoupons('UNUSED')
+  } catch (e) {
+    myCoupons.value = []
+  } finally {
+    couponsLoading.value = false
+  }
+}
+
+function chooseCoupon (id) {
+  if (previewLoading.value) return
+  const next = id || null
+  if (selectedCouponId.value === next) return
+  selectedCouponId.value = next
+  loadPreview()
+}
 
 async function fetchWallet () {
   walletLoading.value = true
@@ -103,7 +158,19 @@ async function loadPreview () {
     const payload = {}
     if (itemIds.value.length) payload.itemIds = itemIds.value
     if (selectedAddressId.value) payload.addressId = selectedAddressId.value
-    preview.value = await orderApi.preview(payload)
+    if (selectedCouponId.value) payload.userCouponId = selectedCouponId.value
+    try {
+      preview.value = await orderApi.preview(payload)
+    } catch (e) {
+      // 优惠券失效/不满足门槛时自动取消选券并恢复无券预览
+      if (payload.userCouponId) {
+        selectedCouponId.value = null
+        delete payload.userCouponId
+        preview.value = await orderApi.preview(payload)
+      } else {
+        throw e
+      }
+    }
   } catch (e) {
     if (!preview.value) error.value = true
   } finally {
@@ -163,7 +230,8 @@ async function submitOrder () {
   try {
     const payload = {
       addressId: selectedAddressId.value,
-      buyerRemark: buyerRemark.value.trim() || undefined
+      buyerRemark: buyerRemark.value.trim() || undefined,
+      userCouponId: selectedCouponId.value || undefined
     }
     if (itemIds.value.length) payload.itemIds = itemIds.value
     const order = await orderApi.create(payload)
@@ -190,7 +258,7 @@ async function submitOrder () {
 }
 
 onMounted(() => {
-  init()
+  init().then(loadCoupons)
   fetchWallet()
 })
 </script>
@@ -286,6 +354,7 @@ onMounted(() => {
             </div>
             <div class="shop-foot">
               <span>货款 ¥{{ Number(shop.goodsAmount).toFixed(2) }}</span>
+              <span v-if="Number(shop.couponAmount) > 0" class="shop-discount">优惠券 -¥{{ Number(shop.couponAmount).toFixed(2) }}</span>
               <span>
                 运费
                 <b :class="{ free: Number(shop.freightAmount) === 0 }">
@@ -293,6 +362,49 @@ onMounted(() => {
                 </b>
               </span>
             </div>
+          </div>
+        </div>
+        <!-- 优惠券 -->
+        <div class="mm-card section-card coupon-card">
+          <div class="section-head">
+            <h2>🎟️ 优惠券</h2>
+            <div class="head-actions">
+              <span v-if="couponDiscount > 0" class="coupon-saved">已省 ¥{{ couponDiscount.toFixed(2) }}</span>
+              <el-button text type="primary" size="small" @click="router.push('/coupons')">去领券</el-button>
+            </div>
+          </div>
+          <div v-if="couponsLoading" class="coupon-loading">优惠券加载中…</div>
+          <div v-else-if="!usableCoupons.length" class="coupon-empty">
+            <template v-if="myCoupons.length">当前商品暂不满足已有优惠券的使用条件</template>
+            <template v-else>暂无可用优惠券，<button type="button" class="link-btn" @click="router.push('/coupons')">去领券中心看看</button></template>
+          </div>
+          <div v-else class="coupon-list">
+            <button
+              type="button"
+              class="coupon-opt none"
+              :class="{ active: !selectedCouponId }"
+              :disabled="previewLoading"
+              @click="chooseCoupon(null)"
+            >
+              <span class="coupon-none-text">不使用优惠券</span>
+              <span class="coupon-radio">{{ !selectedCouponId ? '✓' : '' }}</span>
+            </button>
+            <button
+              v-for="c in usableCoupons"
+              :key="c.id"
+              type="button"
+              class="coupon-opt"
+              :class="{ active: selectedCouponId === c.id }"
+              :disabled="previewLoading"
+              @click="chooseCoupon(c.id)"
+            >
+              <span class="coupon-amount"><small>¥</small>{{ Number(c.amount).toFixed(0) }}<i>满{{ Number(c.minAmount).toFixed(0) }}可用</i></span>
+              <span class="coupon-info">
+                <b>{{ c.name }}</b>
+                <small>{{ c.type === 'SHOP' ? c.shopName + ' · 店铺券' : '平台通用券' }} · {{ formatCouponDate(c.endAt) }} 到期</small>
+              </span>
+              <span class="coupon-radio">{{ selectedCouponId === c.id ? '✓' : '' }}</span>
+            </button>
           </div>
         </div>
       <!-- 支付方式 -->
@@ -354,6 +466,10 @@ onMounted(() => {
             <span>运费总额</span>
             <span>{{ Number(preview?.totalFreightAmount || 0) === 0 ? '¥0.00（包邮）' : '¥' + Number(preview?.totalFreightAmount || 0).toFixed(2) }}</span>
           </div>
+          <div v-if="couponDiscount > 0" class="amount-row discount">
+            <span>优惠券{{ selectedCoupon?.name ? '（' + selectedCoupon.name + '）' : '' }}</span>
+            <span>-¥{{ couponDiscount.toFixed(2) }}</span>
+          </div>
           <div class="amount-row total">
             <span>应付总额</span>
             <span class="total-price">¥{{ Number(preview?.payableAmount || 0).toFixed(2) }}</span>
@@ -393,6 +509,167 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 优惠券 */
+.coupon-saved {
+  font-size: 12px;
+  font-weight: 600;
+  color: #d97706;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
+.coupon-loading,
+.coupon-empty {
+  font-size: 13px;
+  color: var(--mm-text-secondary);
+  padding: 6px 0;
+}
+
+.link-btn {
+  border: none;
+  background: transparent;
+  color: var(--mm-color-primary);
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+}
+
+.coupon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coupon-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--mm-radius-md);
+  border: 1.5px solid var(--mm-border);
+  background: var(--mm-bg-card);
+  cursor: pointer;
+  transition: border-color var(--mm-transition), background var(--mm-transition), box-shadow var(--mm-transition);
+}
+
+.coupon-opt:hover:not(:disabled) {
+  border-color: var(--mm-color-primary);
+}
+
+.coupon-opt.active {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.12);
+}
+
+.coupon-opt:disabled {
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.coupon-amount {
+  flex-shrink: 0;
+  width: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #d97706;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  border-right: 1px dashed #fcd34d;
+  padding-right: 10px;
+}
+
+.coupon-amount small {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.coupon-amount i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  color: #b45309;
+  margin-top: 3px;
+}
+
+.coupon-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.coupon-info b {
+  font-size: 14px;
+  color: var(--mm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coupon-info small {
+  font-size: 12px;
+  color: var(--mm-text-2);
+}
+
+.coupon-radio {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--mm-border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.coupon-opt.active .coupon-radio {
+  background: #f59e0b;
+  border-color: #f59e0b;
+}
+
+.coupon-none-text {
+  flex: 1;
+  font-size: 13px;
+  color: var(--mm-text-2);
+}
+
+.shop-discount {
+  color: #d97706;
+  font-weight: 500;
+}
+
+.amount-row.discount {
+  color: #d97706;
+}
+
+.amount-row.discount span:last-child {
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .coupon-opt {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .coupon-amount {
+    width: 68px;
+    font-size: 21px;
+  }
+}
+
 /* 支付方式 */
 .pay-options {
   display: grid;
