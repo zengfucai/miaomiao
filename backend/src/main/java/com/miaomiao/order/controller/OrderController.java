@@ -62,12 +62,6 @@ public class OrderController {
         return ApiResponse.ok(paymentService.pay(AuthContext.currentUserId(), id, method));
     }
 
-    /** 模拟支付：即时成功 */
-    @PostMapping("/{id}/pay/mock")
-    public ApiResponse<Map<String, Object>> payMock(@PathVariable Long id) {
-        return ApiResponse.ok(paymentService.payMock(AuthContext.currentUserId(), id));
-    }
-
     /** 买家确认收货：可不传 subOrderId 一次确认全部已发货子订单 */
     @PostMapping("/{id}/confirm-receipt")
     public ApiResponse<Map<String, Object>> confirmReceipt(@PathVariable Long id,

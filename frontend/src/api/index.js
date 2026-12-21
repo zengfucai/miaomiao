@@ -309,9 +309,7 @@ export const orderApi = {
   cancel (id, reason) {
     return http.post(`/orders/${id}/cancel`, { reason })
   },
-  payMock (id) {
-    return http.post(`/orders/${id}/pay/mock`)
-  },
+  
   /** 统一支付：method = WALLET / WECHAT / ALIPAY */
   pay (id, method) {
     return http.post(`/orders/${id}/pay`, { method })

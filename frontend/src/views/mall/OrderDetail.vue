@@ -229,21 +229,7 @@ function fallbackCopy (text, done) {
   document.body.removeChild(ta)
 }
 
-async function payMock () {
-  await ElMessageBox.confirm(
-    `确认使用模拟支付支付 ¥${Number(order.value.payableAmount).toFixed(2)} 吗？演示环境将即时到账。`,
-    '模拟支付',
-    { type: 'info', confirmButtonText: '确认支付', cancelButtonText: '取消' }
-  )
-  paying.value = true
-  try {
-    const data = await orderApi.payMock(order.value.id)
-    applyOrder(data)
-    ElMessage.success('支付成功！')
-  } finally {
-    paying.value = false
-  }
-}
+
 
 async function openOffline () {
   offlineDialog.value = true

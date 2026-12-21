@@ -115,47 +115,6 @@ public class PaymentService {
     }
 
     // ==================================================================
-    // 模拟支付
-    // ==================================================================
-
-    @Transactional
-    public Map<String, Object> payMock(Long userId, Long orderId) {
-        OrderMain order = lockOwnedOrder(userId, orderId);
-        String status = order.getStatus();
-        if ("PAID".equals(status)) {
-            throw new BusinessException("订单已支付，请勿重复支付");
-        }
-        if ("PAYMENT_REVIEW".equals(status)) {
-            throw new BusinessException("线下转账凭证已提交，正在等待平台审核，暂不能重复支付");
-        }
-        if ("CANCELLED".equals(status)) {
-            throw new BusinessException("订单已取消，无法支付");
-        }
-        if (!"PENDING_PAYMENT".equals(status)) {
-            throw new BusinessException("当前订单状态不可支付");
-        }
-        LocalDateTime now = LocalDateTime.now();
-        if (order.getPayTimeoutAt() != null && now.isAfter(order.getPayTimeoutAt())) {
-            throw new BusinessException("订单已超时未支付，请重新下单");
-        }
-        PaymentRecord pay = new PaymentRecord();
-        pay.setPaymentNo(orderService.generatePaymentNo());
-        pay.setOrderId(order.getId());
-        pay.setOrderNo(order.getOrderNo());
-        pay.setUserId(userId);
-        pay.setMethod("MOCK");
-        pay.setAmount(order.getPayableAmount());
-        pay.setStatus("SUCCESS");
-        pay.setChannelTxnNo("MOCK-" + pay.getPaymentNo());
-        pay.setRemark("模拟支付（演示环境即时到账）");
-        pay.setPaidAt(now);
-        paymentMapper.insert(pay);
-
-        completePayment(order, "PENDING_PAYMENT", "MOCK", now, "BUYER", userId, "模拟支付成功");
-        return orderService.detailById(orderId);
-    }
-
-    // ==================================================================
     // 线下转账：买家提交凭证
     // ==================================================================
 
