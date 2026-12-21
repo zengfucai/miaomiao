@@ -4,7 +4,7 @@ import { useUserStore } from '../stores/user'
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'mall' } },
   { path: '/register', name: 'register', component: () => import('../views/mall/Register.vue'), meta: { public: true, portal: 'mall' } },
-  { path: '/merchant/login', name: 'merchantLogin', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'merchant' } },
+  { path: '/merchant/login', name: 'merchantLogin', component: () => import('../views/mall/MerchantLogin.vue'), meta: { public: true, portal: 'merchant' } },
   { path: '/admin/login', name: 'adminLogin', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'admin' } },
   {
     path: '/',
