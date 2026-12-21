@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <springProperty scope="context" name="LOG_LEVEL_APP" source="logging.level.com.miaomiao" defaultValue="INFO"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <!-- 日志时间统一按北京时间输出，避免宿主机/容器时区不同导致排查误判 -->
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS,Asia/Shanghai} %5p [%X{requestId:-}] %-40.40logger{39} : %m%n</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+    <logger name="com.miaomiao" level="${LOG_LEVEL_APP}"/>
+</configuration>

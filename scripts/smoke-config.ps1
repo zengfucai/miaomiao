@@ -12,6 +12,18 @@ $mysqlPassword = if ($env:SMOKE_DB_PASSWORD) { $env:SMOKE_DB_PASSWORD } else { "
 $mysqlDb = if ($env:SMOKE_DB_NAME) { $env:SMOKE_DB_NAME } else { "miaomiao" }
 $smokeMysqlArgs = @("-h$mysqlHost", "-P$mysqlPort", "-u$mysqlUser", "-p$mysqlPassword", "--default-character-set=utf8mb4", $mysqlDb)
 
+# 通过真实钱包链路支付订单：创建充值单 -> 提交转账凭证（北京时间） -> 管理员审核 -> 钱包支付
+function Pay-WithWallet($session, $admin, $orderId) {
+    $amount = [decimal](GetApi "/orders/$orderId" $session).data.payableAmount
+    $rc = Post "/wallet/recharge-orders" @{ amount = $amount } $session
+    $rcId = $rc.data.id
+    if (-not $rcId) { throw "创建充值单失败" }
+    $now = [DateTime]::UtcNow.AddHours(8).ToString("yyyy-MM-dd HH:mm:ss")
+    Post "/wallet/recharge-orders/$rcId/confirm-transfer" @{ transferAmount = $amount; transferTime = $now } $session | Out-Null
+    Post "/admin/wallet/recharge-orders/$rcId/approve" @{} $admin | Out-Null
+    return Post "/orders/$orderId/pay" @{ method = "WALLET" } $session
+}
+
 function Invoke-SmokeSql([string]$sql) {
     $prevErr = $ErrorActionPreference
     $ErrorActionPreference = "Continue"

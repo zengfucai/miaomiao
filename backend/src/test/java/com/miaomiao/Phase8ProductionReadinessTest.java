@@ -64,14 +64,13 @@ class Phase8ProductionReadinessTest {
                 "/api/admin/audit-logs",
                 "/api/admin/finance/overview",
                 "/api/admin/finance/reconciliations",
-                "/api/admin/payments/offline",
+                "/api/admin/wallet/recharge-orders",
                 "/api/admin/operation/stats",
                 "/api/merchant/shops",
                 "/api/orders",
                 "/api/cart",
                 "/api/notifications",
-                "/api/chat/conversations",
-                "/api/payments/offline-info"
+                "/api/chat/conversations"
         );
         for (String path : protectedGets) {
             mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
@@ -93,7 +92,7 @@ class Phase8ProductionReadinessTest {
                 "/api/admin/finance/withdrawals",
                 "/api/admin/finance/ledger",
                 "/api/admin/finance/reconciliations",
-                "/api/admin/payments/offline",
+                "/api/admin/wallet/recharge-orders",
                 "/api/admin/operation/stats",
                 "/api/admin/operation/coupons",
                 "/api/admin/products/pending")) {
@@ -116,7 +115,9 @@ class Phase8ProductionReadinessTest {
         mockMvc.perform(get("/api/shops/" + shopId + "/coupons").session(buyer)).andExpect(status().isForbidden());
 
         // 买家不能支付/查看不存在的他人订单（统一 404，避免探测他人订单）
-        mockMvc.perform(post("/api/orders/999999999/pay/mock").session(buyer)).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/orders/999999999/pay").session(buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"method\":\"WALLET\"}"))
+                .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/orders/999999999").session(buyer)).andExpect(status().isNotFound());
 
         // 买家尝试直接调用写接口提升权限/伪造审核：401/403

@@ -370,7 +370,9 @@ class Phase4IntegrationTest {
         assertStock(pB[1], 5, 0, 0);
 
         // 取消后不可支付、不可重复取消
-        mockMvc.perform(post("/api/orders/" + orderId + "/pay/mock").session(buyer)).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/orders/" + orderId + "/pay").session(buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"method\":\"WALLET\"}"))
+                .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/orders/" + orderId + "/cancel").session(buyer)).andExpect(status().isBadRequest());
     }
 
@@ -397,17 +399,10 @@ class Phase4IntegrationTest {
         assertStock(pA[1], 9, 1, 0);
         assertStock(pB[1], 3, 2, 0);
 
-        // 未支付时线下信息接口可用
-        mockMvc.perform(get("/api/payments/offline-info").session(buyer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accountNo").isNotEmpty());
-
-        // 模拟支付
-        MvcResult paidRes = mockMvc.perform(post("/api/orders/" + orderId + "/pay/mock").session(buyer))
-                .andExpect(status().isOk()).andReturn();
-        JsonNode paid = json(paidRes).path("data");
+        // 先用真实充值链路给钱包充值，再用喵币支付
+        JsonNode paid = PaymentTestSupport.payWithWallet(mockMvc, objectMapper, buyer, order);
         assertEquals("PAID", paid.path("status").asText());
-        assertEquals("MOCK", paid.path("paymentMethod").asText());
+        assertEquals("WALLET", paid.path("paymentMethod").asText());
         assertFalse(paid.path("paidAt").isNull());
         assertEquals(0, new BigDecimal(paid.path("payableAmount").asText())
                 .compareTo(new BigDecimal(paid.path("paidAmount").asText())));
@@ -431,7 +426,9 @@ class Phase4IntegrationTest {
         }
         assertEquals(2, cardsFound);
         // 重复支付被拒绝
-        mockMvc.perform(post("/api/orders/" + orderId + "/pay/mock").session(buyer)).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/orders/" + orderId + "/pay").session(buyer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"method\":\"WALLET\"}"))
+                .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/orders/" + orderId + "/cancel").session(buyer)).andExpect(status().isBadRequest());
         // 已支付后支付单与卡密不重复
         assertEquals(1, jdbcTemplate.queryForObject(
@@ -442,111 +439,6 @@ class Phase4IntegrationTest {
                 "SELECT COUNT(*) FROM card_key WHERE ref_type = 'ORDER_ITEM' AND ref_id IN " +
                         "(SELECT id FROM order_item WHERE order_id = ? AND sku_id = ?) AND status = 'USED'",
                 Integer.class, orderId, pB[1]));
-    }
-
-    @Test
-    void offlineTransferSubmitRejectResubmitApprove() throws Exception {
-        Object[] ctx = setupOpenShop();
-        MockHttpSession owner = (MockHttpSession) ctx[0];
-        long shopId = (Long) ctx[1];
-        MockHttpSession admin = (MockHttpSession) ctx[2];
-        long tpl = createFreightTemplate(owner, shopId);
-        long[] p = publishPhysicalProduct(owner, admin, shopId, tpl, uniq("阶段四转账实体"));
-
-        MockHttpSession buyer = registerAndLogin(uniq("p4offline"));
-        long addrId = createAddress(buyer, "孙七", true);
-        addCart(buyer, p[2], 1); // 蓝色 29.90 + 运费 5.00 = 34.90
-        JsonNode order = createOrder(buyer, addrId, null);
-        long orderId = order.path("id").asLong();
-        assertEquals(0, new BigDecimal("34.90").compareTo(new BigDecimal(order.path("payableAmount").asText())));
-        assertStock(p[2], 4, 1, 0);
-
-        // 普通买家无权访问平台审核接口
-        mockMvc.perform(get("/api/admin/payments/offline").session(buyer)).andExpect(status().isForbidden());
-
-        // 金额不一致被拒绝
-        Map<String, Object> bad = new LinkedHashMap<>();
-        bad.put("payerName", "孙七");
-        bad.put("transferNo", "TXN-BAD-001");
-        bad.put("amount", new BigDecimal("30.00"));
-        mockMvc.perform(post("/api/orders/" + orderId + "/pay/offline").session(buyer)
-                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(bad)))
-                .andExpect(status().isBadRequest());
-
-        // 提交线下转账凭证
-        Map<String, Object> sub = new LinkedHashMap<>();
-        sub.put("payerName", "孙七");
-        sub.put("transferNo", "TXN-OFF-001");
-        sub.put("remark", "工商银行手机银行转账");
-        sub.put("amount", new BigDecimal("34.90"));
-        MvcResult submitted = mockMvc.perform(post("/api/orders/" + orderId + "/pay/offline").session(buyer)
-                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(sub)))
-                .andExpect(status().isOk()).andReturn();
-        JsonNode sd = json(submitted).path("data");
-        assertEquals("PAYMENT_REVIEW", sd.path("status").asText());
-        assertEquals("OFFLINE_TRANSFER", sd.path("paymentMethod").asText());
-        assertEquals("PENDING", sd.path("payments").get(0).path("status").asText());
-        for (JsonNode s : sd.path("subOrders")) assertEquals("PAYMENT_REVIEW", s.path("status").asText());
-        assertStock(p[2], 4, 1, 0);
-        long paymentId = sd.path("payments").get(0).path("id").asLong();
-
-        // 审核期间不可重复提交、不可取消、不可模拟支付
-        mockMvc.perform(post("/api/orders/" + orderId + "/pay/offline").session(buyer)
-                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(sub)))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(post("/api/orders/" + orderId + "/cancel").session(buyer)).andExpect(status().isBadRequest());
-        mockMvc.perform(post("/api/orders/" + orderId + "/pay/mock").session(buyer)).andExpect(status().isBadRequest());
-
-        // 平台财务待审核列表可见
-        MvcResult listRes = mockMvc.perform(get("/api/admin/payments/offline?status=PENDING&size=100").session(admin))
-                .andExpect(status().isOk()).andReturn();
-        boolean found = false;
-        for (JsonNode row : json(listRes).path("data").path("list")) {
-            if (row.path("id").asLong() == paymentId) {
-                found = true;
-                assertEquals("PAYMENT_REVIEW", row.path("orderStatus").asText());
-                assertEquals("TXN-OFF-001", row.path("channelTxnNo").asText());
-            }
-        }
-        assertTrue(found, "待审核列表应包含刚提交的线下转账单");
-
-        // 平台驳回 → 回待支付、支付单 FAILED、库存仍预占
-        mockMvc.perform(post("/api/admin/payments/offline/" + paymentId + "/reject").session(admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"未查询到到账记录\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("PENDING_PAYMENT"))
-                .andExpect(jsonPath("$.data.cancelReason").doesNotExist());
-        assertEquals("FAILED", jdbcTemplate.queryForObject(
-                "SELECT status FROM payment_record WHERE id = ?", String.class, paymentId));
-        assertStock(p[2], 4, 1, 0);
-
-        // 重新提交
-        Map<String, Object> sub2 = new LinkedHashMap<>();
-        sub2.put("payerName", "孙七");
-        sub2.put("transferNo", "TXN-OFF-002");
-        sub2.put("amount", new BigDecimal("34.90"));
-        MvcResult resub = mockMvc.perform(post("/api/orders/" + orderId + "/pay/offline").session(buyer)
-                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(sub2)))
-                .andExpect(status().isOk()).andReturn();
-        long paymentId2 = json(resub).path("data").path("payments").get(0).path("id").asLong();
-        assertEquals("PAYMENT_REVIEW", json(resub).path("data").path("status").asText());
-
-        // 平台确认到账 → 订单 PAID、库存转已售、子订单 PAID
-        MvcResult approved = mockMvc.perform(post("/api/admin/payments/offline/" + paymentId2 + "/approve").session(admin))
-                .andExpect(status().isOk()).andReturn();
-        JsonNode ad = json(approved).path("data");
-        assertEquals("PAID", ad.path("status").asText());
-        assertEquals("OFFLINE_TRANSFER", ad.path("paymentMethod").asText());
-        assertEquals("SUCCESS", ad.path("payments").get(0).path("status").asText());
-        for (JsonNode s : ad.path("subOrders")) assertEquals("PAID", s.path("status").asText());
-        assertStock(p[2], 4, 0, 1);
-
-        // 重复审核被拒绝
-        mockMvc.perform(post("/api/admin/payments/offline/" + paymentId2 + "/approve").session(admin))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(post("/api/admin/payments/offline/" + paymentId2 + "/reject").session(admin)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"重复操作\"}"))
-                .andExpect(status().isBadRequest());
     }
 
     @Test

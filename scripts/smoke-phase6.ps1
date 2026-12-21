@@ -36,6 +36,9 @@ function Num($v) { return [decimal]([math]::Round([decimal]$v, 2)) }
 
 $admin = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 Post "/auth/login" @{ username = "admin"; password = "Admin@123456" } $admin | Out-Null
+# 对账是全库累计数据：先取北京时间当天的基线，结束时用增量断言，避免受历史数据影响
+$today = [DateTime]::UtcNow.AddHours(8).ToString("yyyy-MM-dd")
+$reconBase = (Post "/admin/finance/reconciliations/generate" @{ startDate = $today; endDate = $today } $admin).data
 
 # ---------- 准备店铺与商品 ----------
 $mName = "s6m_$suffix"
@@ -68,7 +71,7 @@ $addr = Post "/addresses" @{ receiverName = "王五"; phone = "13800138000"; pro
 Post "/cart/items" @{ skuId = $skuId; quantity = 2 } $buyer | Out-Null
 $o = Post "/orders" @{ addressId = $addr.data.id; buyerRemark = "阶段6财务冒烟" } $buyer
 $orderId = $o.data.id
-Post "/orders/$orderId/pay/mock" @{} $buyer | Out-Null
+Pay-WithWallet $buyer $admin $orderId | Out-Null
 $detail = (GetApi "/orders/$orderId" $buyer).data
 $sub = $detail.subOrders | Where-Object { $_.shopId -eq $shopId }
 $subId = $sub.id
@@ -119,10 +122,15 @@ $ledger = GetApi "/shops/$shopId/finance/ledger?page=1&size=20" $merchant
 Check "资金流水包含结算、提现、退款调整共 6 条" ($ledger.data.total -eq 6 -and @($ledger.data.list | Where-Object { $_.type -eq "REFUND_ADJUSTMENT" }).Count -eq 1)
 
 # ---------- 平台对账与总览 ----------
-$today = Get-Date -Format "yyyy-MM-dd"
 $recon = Post "/admin/finance/reconciliations/generate" @{ startDate = $today; endDate = $today } $admin
-Check "平台对账账平（差异 0，收款 47.00，退款 20.00，净收款 27.00）" ($recon.data.status -eq "BALANCED" -and (Num $recon.data.checkDiff) -eq 0 -and (Num $recon.data.paidAmount) -eq 47 -and (Num $recon.data.refundedAmount) -eq 20 -and (Num $recon.data.netCollected) -eq 27)
-Check "对账佣金 1.00 + 结算总额 26.00 = 净收款 27.00，未结算 0" ((Num $recon.data.commissionAmount) -eq 1 -and (Num $recon.data.settlementTotal) -eq 26 -and (Num $recon.data.unsettledAmount) -eq 0)
+$dPaid = (Num $recon.data.paidAmount) - (Num $reconBase.paidAmount)
+$dRefund = (Num $recon.data.refundedAmount) - (Num $reconBase.refundedAmount)
+$dNet = (Num $recon.data.netCollected) - (Num $reconBase.netCollected)
+$dComm = (Num $recon.data.commissionAmount) - (Num $reconBase.commissionAmount)
+$dSettle = (Num $recon.data.settlementTotal) - (Num $reconBase.settlementTotal)
+$dUnsettled = (Num $recon.data.unsettledAmount) - (Num $reconBase.unsettledAmount)
+Check "平台对账账平（差异 0，本单收款 47.00，退款 20.00，净收款 27.00）" ($recon.data.status -eq "BALANCED" -and (Num $recon.data.checkDiff) -eq 0 -and $dPaid -eq 47 -and $dRefund -eq 20 -and $dNet -eq 27)
+Check "对账本单佣金 1.00 + 结算总额 26.00 = 净收款 27.00，未结算 0" ($dComm -eq 1 -and $dSettle -eq 26 -and $dUnsettled -eq 0)
 $overview = GetApi "/admin/finance/overview" $admin
 Check "财务总览累计佣金 >= 1.00 且累计提现 >= 20.00" ((Num $overview.data.totalCommission) -ge 1 -and (Num $overview.data.totalWithdrawn) -ge 20)
 Check "对账记录列表可查询" ((GetApi "/admin/finance/reconciliations?page=1&size=10" $admin).data.total -ge 1)

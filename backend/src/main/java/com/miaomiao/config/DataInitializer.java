@@ -35,6 +35,11 @@ public class DataInitializer implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         SysUser existing = userMapper.findByUsername(adminUsername);
         if (existing == null) {
+            if (adminPassword == null || adminPassword.isBlank()) {
+                // 生产环境未配置初始管理员密码时拒绝创建空密码超级管理员
+                throw new IllegalStateException("数据库中不存在超级管理员 [" + adminUsername
+                        + "]，且未配置 miaomiao.init.admin-password（MM_ADMIN_PASSWORD），拒绝创建空密码管理员");
+            }
             SysUser admin = new SysUser();
             admin.setUsername(adminUsername);
             admin.setPassword(passwordEncoder.encode(adminPassword));

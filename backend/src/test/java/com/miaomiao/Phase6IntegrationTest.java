@@ -157,10 +157,8 @@ class Phase6IntegrationTest {
         MvcResult res = mockMvc.perform(post("/api/orders").session(buyer).contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("addressId", addressId))))
                 .andExpect(status().isOk()).andReturn();
-        long orderId = json(res).path("data").path("id").asLong();
-        MvcResult paid = mockMvc.perform(post("/api/orders/" + orderId + "/pay/mock").session(buyer))
-                .andExpect(status().isOk()).andReturn();
-        return json(paid).path("data");
+        JsonNode created = json(res).path("data");
+        return PaymentTestSupport.payWithWallet(mockMvc, objectMapper, buyer, created);
     }
 
     private JsonNode orderDetail(MockHttpSession buyer, long orderId) throws Exception {

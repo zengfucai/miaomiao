@@ -111,7 +111,7 @@ Post "/cart/items" @{ skuId = $redSku; quantity = 2 } $buyer | Out-Null
 Post "/cart/items" @{ skuId = $vSkuId; quantity = 1 } $buyer | Out-Null
 $oA = Post "/orders" @{ addressId = $addrId; buyerRemark = "阶段5冒烟A" } $buyer
 $oAId = $oA.data.id
-$payA = Post "/orders/$oAId/pay/mock" @{} $buyer
+$payA = Pay-WithWallet $buyer $admin $oAId
 $dA = (GetApi "/orders/$oAId" $buyer).data
 $subPhysA = $dA.subOrders | Where-Object { $_.shopId -eq $shopId }
 $subCardA = $dA.subOrders | Where-Object { $_.shopId -eq $shop2Id }
@@ -190,7 +190,7 @@ Check "已退款售后单不可撤销 400" ((StatusOf "/aftersales/$asA1Id/cance
 Post "/cart/items" @{ skuId = $redSku; quantity = 1 } $buyer | Out-Null
 $oB = Post "/orders" @{ addressId = $addrId; buyerRemark = "阶段5冒烟B" } $buyer
 $oBId = $oB.data.id
-Post "/orders/$oBId/pay/mock" @{} $buyer | Out-Null
+Pay-WithWallet $buyer $admin $oBId | Out-Null
 $dB = (GetApi "/orders/$oBId" $buyer).data
 $subB = $dB.subOrders | Where-Object { $_.shopId -eq $shopId }
 $itemB = $subB.items[0]
@@ -211,7 +211,7 @@ Check "未发货仅退款回补可售库存：红 avail=$($invRedB.available)/so
 Post "/cart/items" @{ skuId = $redSku; quantity = 2 } $buyer | Out-Null
 $oC = Post "/orders" @{ addressId = $addrId; buyerRemark = "阶段5冒烟C" } $buyer
 $oCId = $oC.data.id
-Post "/orders/$oCId/pay/mock" @{} $buyer | Out-Null
+Pay-WithWallet $buyer $admin $oCId | Out-Null
 $dC = (GetApi "/orders/$oCId" $buyer).data
 $subC = $dC.subOrders | Where-Object { $_.shopId -eq $shopId }
 $itemC = $subC.items[0]
@@ -254,7 +254,7 @@ Check "买家售后列表累计 5 条（含已撤销 1 条）" ($allMyAs.data.to
 Post "/cart/items" @{ skuId = $blueSku; quantity = 1 } $buyer | Out-Null
 $oD = Post "/orders" @{ addressId = $addrId; buyerRemark = "阶段5冒烟D自动确认" } $buyer
 $oDId = $oD.data.id
-Post "/orders/$oDId/pay/mock" @{} $buyer | Out-Null
+Pay-WithWallet $buyer $admin $oDId | Out-Null
 $dD = (GetApi "/orders/$oDId" $buyer).data
 $subD = $dD.subOrders | Where-Object { $_.shopId -eq $shopId }
 $itemD = $subD.items[0]

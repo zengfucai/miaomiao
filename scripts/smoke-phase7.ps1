@@ -40,7 +40,7 @@ function StatusOf($url, $session, $method = "GET", $body = $null) {
     catch { try { return [int]$_.Exception.Response.StatusCode.value__ } catch { return 0 } }
 }
 function Num($v) { return [decimal]([math]::Round([decimal]$v, 2)) }
-function NowStr($offsetMinutes) { return (Get-Date).AddMinutes($offsetMinutes).ToString("yyyy-MM-dd HH:mm:ss") }
+function NowStr($offsetMinutes) { return [DateTime]::UtcNow.AddHours(8).AddMinutes($offsetMinutes).ToString("yyyy-MM-dd HH:mm:ss") }
 
 # ---------- 准备店铺与商品 ----------
 $admin = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -107,7 +107,7 @@ Post "/cart/items" @{ skuId = $skuId; quantity = 2 } $buyer | Out-Null
 $o2 = Post "/orders" @{ addressId = $addr.data.id; userCouponId = $ucId; buyerRemark = "阶段7评价冒烟" } $buyer
 $orderId2 = $o2.data.id
 Check "退回的券可再次下单抵扣（应付 187.00）" ((Num $o2.data.payableAmount) -eq 187)
-Post "/orders/$orderId2/pay/mock" @{} $buyer | Out-Null
+Pay-WithWallet $buyer $admin $orderId2 | Out-Null
 $detail = (GetApi "/orders/$orderId2" $buyer).data
 $sub = $detail.subOrders | Where-Object { $_.shopId -eq $shopId }
 $itemId = $sub.items[0].id

@@ -140,50 +140,34 @@ $o1c = Post "/orders/$o1Id/cancel" @{ reason = "冒烟测试取消" } $buyer
 $invRed = (GetApi "/shops/$shopId/skus/$redSku/inventory" $merchant).data
 $invCard = (GetApi "/shops/$shop2Id/skus/$vSkuId/inventory" $merchant).data
 Check "取消订单后状态=$($o1c.data.status)，库存全部释放" ($o1c.data.status -eq "CANCELLED" -and $invRed.available -eq 10 -and $invRed.reserved -eq 0 -and $invCard.available -eq 5 -and $invCard.reserved -eq 0)
-Check "已取消订单不可支付/不可重复取消" ((StatusOf "/orders/$o1Id/pay/mock" $buyer "POST" @{}) -eq 400 -and (StatusOf "/orders/$o1Id/cancel" $buyer "POST" @{}) -eq 400)
+Check "已取消订单不可支付/不可重复取消" ((StatusOf "/orders/$o1Id/pay" $buyer "POST" @{ method = "WALLET" }) -eq 400 -and (StatusOf "/orders/$o1Id/cancel" $buyer "POST" @{}) -eq 400)
 
-# ---------- 模拟支付 + 卡密发放 ----------
+# ---------- 钱包支付 + 卡密发放 ----------
 Post "/cart/items" @{ skuId = $redSku; quantity = 1 } $buyer | Out-Null
 Post "/cart/items" @{ skuId = $vSkuId; quantity = 2 } $buyer | Out-Null
 $o2 = Post "/orders" @{ addressId = $addrAId } $buyer
 $o2Id = $o2.data.id
-$paid = Post "/orders/$o2Id/pay/mock" @{} $buyer
+$paid = Pay-WithWallet $buyer $admin $o2Id
 $invRed = (GetApi "/shops/$shopId/skus/$redSku/inventory" $merchant).data
 $invCard = (GetApi "/shops/$shop2Id/skus/$vSkuId/inventory" $merchant).data
-Check "模拟支付成功：状态=$($paid.data.status) 方式=$($paid.data.paymentMethod) 实付=$($paid.data.paidAmount)" ($paid.data.status -eq "PAID" -and $paid.data.paymentMethod -eq "MOCK" -and (Money $paid.data.paidAmount) -eq 48.9)
+Check "钱包支付成功：状态=$($paid.data.status) 方式=$($paid.data.paymentMethod) 实付=$($paid.data.paidAmount)" ($paid.data.status -eq "PAID" -and $paid.data.paymentMethod -eq "WALLET" -and (Money $paid.data.paidAmount) -eq 48.9)
 $cardItems = @($paid.data.subOrders | ForEach-Object { $_.items } | Where-Object { $_.productType -eq "VIRTUAL" })
 Check "支付后卡密发放 2 张：$($cardItems[0].cards.cardContent -join ',')" ($cardItems[0].cards.Count -eq 2 -and $cardItems[0].cards[0].cardContent -like "S4*")
 Check "支付后库存转已售：红 avail=$($invRed.available)/sold=$($invRed.sold)，卡密 avail=$($invCard.available)/sold=$($invCard.sold)" ($invRed.available -eq 9 -and $invRed.sold -eq 1 -and $invCard.available -eq 3 -and $invCard.sold -eq 2)
 Check "所有子订单状态均为 PAID" (@($paid.data.subOrders | Where-Object { $_.status -ne "PAID" }).Count -eq 0)
-Check "重复模拟支付返回 400" ((StatusOf "/orders/$o2Id/pay/mock" $buyer "POST" @{}) -eq 400)
+Check "重复钱包支付返回 400" ((StatusOf "/orders/$o2Id/pay" $buyer "POST" @{ method = "WALLET" }) -eq 400)
 Check "已支付订单不可取消 400" ((StatusOf "/orders/$o2Id/cancel" $buyer "POST" @{}) -eq 400)
 
-# ---------- 线下转账：提交 / 驳回 / 重提 / 通过 ----------
+# ---------- 钱包余额不足拦截 + 充值后支付 ----------
 Post "/cart/items" @{ skuId = $blueSku; quantity = 1 } $buyer | Out-Null
 $o3 = Post "/orders" @{ addressId = $addrAId } $buyer
 $o3Id = $o3.data.id
-Check "线下转账订单应付 34.90（29.90 + 5.00 运费）" ((Money $o3.data.payableAmount) -eq 34.9)
-$offInfo = GetApi "/payments/offline-info" $buyer
-Check "线下转账收款信息可读取（户名/账号/银行/提示齐全）" ([bool]$offInfo.data.accountName -and [bool]$offInfo.data.accountNo -and [bool]$offInfo.data.bankName -and [bool]$offInfo.data.tip)
-Check "转账金额不一致返回 400" ((StatusOf "/orders/$o3Id/pay/offline" $buyer "POST" @{ payerName = "王五"; transferNo = "TXN-$suffix-BAD"; amount = 30 }) -eq 400)
-$sub1 = Post "/orders/$o3Id/pay/offline" @{ payerName = "王五"; transferNo = "TXN-$suffix-001"; remark = "手机银行转账"; amount = 34.9 } $buyer
-$payId1 = $sub1.data.payments[0].id
-Check "提交线下转账凭证：订单=$($sub1.data.status) 支付单=$($sub1.data.payments[0].status)" ($sub1.data.status -eq "PAYMENT_REVIEW" -and $sub1.data.payments[0].status -eq "PENDING")
-Check "审核中不可重复提交/取消/模拟支付" ((StatusOf "/orders/$o3Id/pay/offline" $buyer "POST" @{ payerName = "王五"; transferNo = "TXN-X-2"; amount = 34.9 }) -eq 400 -and (StatusOf "/orders/$o3Id/cancel" $buyer "POST" @{}) -eq 400 -and (StatusOf "/orders/$o3Id/pay/mock" $buyer "POST" @{}) -eq 400)
-Check "普通买家访问平台审核列表返回 403" ((StatusOf "/admin/payments/offline" $buyer) -eq 403)
-$pendingList = GetApi "/admin/payments/offline?status=PENDING&size=100" $admin
-$hitPay = @($pendingList.data.list | Where-Object { $_.id -eq $payId1 }).Count
-Check "平台待审核列表包含该支付单（$hitPay）" ($hitPay -eq 1)
-
-$rej = Post "/admin/payments/offline/$payId1/reject" @{ reason = "未查询到对应金额到账" } $admin
-Check "平台驳回后订单回到待支付：$($rej.data.status) 支付记录=$($rej.data.payments[0].status)" ($rej.data.status -eq "PENDING_PAYMENT" -and $rej.data.payments[0].status -eq "FAILED")
-$sub2 = Post "/orders/$o3Id/pay/offline" @{ payerName = "王五"; transferNo = "TXN-$suffix-002"; amount = 34.9 } $buyer
-$payId2 = $sub2.data.payments[0].id
-Check "重新提交转账凭证成功 paymentId=$payId2 状态=$($sub2.data.status)" ($sub2.data.status -eq "PAYMENT_REVIEW" -and $payId2 -ne $payId1)
-$appr = Post "/admin/payments/offline/$payId2/approve" @{} $admin
+Check "钱包支付订单应付 34.90（29.90 + 5.00 运费）" ((Money $o3.data.payableAmount) -eq 34.9)
+Check "钱包余额不足支付返回 402" ((StatusOf "/orders/$o3Id/pay" $buyer "POST" @{ method = "WALLET" }) -eq 402)
+$appr = Pay-WithWallet $buyer $admin $o3Id
 $invBlue = (GetApi "/shops/$shopId/skus/$blueSku/inventory" $merchant).data
-Check "平台确认到账后订单已支付，子订单全 PAID，蓝色库存转已售（avail=$($invBlue.available)/sold=$($invBlue.sold)）" ($appr.data.status -eq "PAID" -and @($appr.data.subOrders | Where-Object { $_.status -ne "PAID" }).Count -eq 0 -and $invBlue.available -eq 4 -and $invBlue.sold -eq 1)
-Check "重复审核返回 400" ((StatusOf "/admin/payments/offline/$payId2/approve" $admin "POST" @{}) -eq 400)
+Check "钱包支付后订单已支付，子订单全 PAID，蓝色库存转已售（avail=$($invBlue.available)/sold=$($invBlue.sold)）" ($appr.data.status -eq "PAID" -and $appr.data.paymentMethod -eq "WALLET" -and @($appr.data.subOrders | Where-Object { $_.status -ne "PAID" }).Count -eq 0 -and $invBlue.available -eq 4 -and $invBlue.sold -eq 1)
+Check "已支付订单重复支付返回 400" ((StatusOf "/orders/$o3Id/pay" $buyer "POST" @{ method = "WALLET" }) -eq 400)
 
 # ---------- 订单列表/搜索/过滤 ----------
 $allOrders = GetApi "/orders?page=1&size=10" $buyer
