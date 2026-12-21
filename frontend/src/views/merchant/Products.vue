@@ -786,4 +786,27 @@ onMounted(async () => {
   margin-bottom: 10px;
   flex-wrap: wrap;
 }
+
+@media (max-width: 768px) {
+  .head-actions {
+    width: 100%;
+  }
+
+  .head-actions .el-button {
+    flex: 1;
+    margin-left: 0;
+  }
+
+  .spec-row {
+    flex-wrap: wrap;
+  }
+
+  .spec-row > .el-input:first-child {
+    width: 100% !important;
+  }
+
+  .spec-tools {
+    flex-wrap: wrap;
+  }
+}
 </style>

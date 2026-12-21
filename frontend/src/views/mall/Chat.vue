@@ -369,9 +369,20 @@ onUnmounted(() => {
 .contact-name { font-size: 14px; font-weight: 600; color: #1f2937; }
 .contact-sub { font-size: 12px; color: #94a3b8; }
 @media (max-width: 760px) {
-  .chat-shell { height: 74vh; }
-  .sidebar { width: 118px; }
+  .chat-page { padding: 12px 10px calc(20px + env(safe-area-inset-bottom)); }
+  .chat-shell { height: calc(100vh - 260px); min-height: 460px; border-radius: 14px; }
+  .sidebar { width: 112px; }
   .conv-last, .conv-time, .conn-state { display: none; }
-  .side-head { flex-direction: column; gap: 8px; }
+  .side-head { flex-direction: column; gap: 8px; padding: 12px 8px 6px; }
+  .side-title { font-size: 15px; }
+  .conv-item { padding: 8px 6px; gap: 6px; }
+  .conv-name { font-size: 12px; }
+  .chat-head { padding: 10px 12px; }
+  .peer-name { font-size: 14px; }
+  .msg-area { padding: 12px; gap: 10px; }
+  .msg-row { max-width: 88%; }
+  .composer { padding: 8px 10px 10px; }
+  .composer-foot { gap: 8px; }
+  .tip { display: none; }
 }
 </style>

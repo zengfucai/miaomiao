@@ -279,4 +279,16 @@ onMounted(() => {
 .hint { font-size: 12px; color: #94a3b8; margin-top: 4px; }
 .home-card { max-width: 920px; }
 :deep(.el-card) { border-radius: 12px; }
+
+@media (max-width: 768px) {
+  .head h2 { font-size: 20px; }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-card { padding: 14px; }
+  .stat-card .val { font-size: 21px; }
+  .stat-card .label { font-size: 12px; }
+  .home-card { max-width: 100%; }
+  .home-card :deep(.el-form-item) { margin-bottom: 14px; }
+  .home-card :deep(.el-input-number),
+  .home-card :deep(.el-date-editor.el-input) { width: 100% !important; }
+}
 </style>

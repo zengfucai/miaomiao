@@ -384,4 +384,93 @@ onMounted(load)
   display: flex;
   gap: 8px;
 }
+
+@media (max-width: 768px) {
+  .page-title {
+    font-size: 20px;
+  }
+
+  .head-search {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .head-search .el-input {
+    flex: 1 1 160px;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  .head-search .el-button {
+    margin-left: 0;
+  }
+
+  .tab-card {
+    padding: 8px 10px;
+    margin-bottom: 12px;
+  }
+
+  .status-tabs {
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .status-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .order-head {
+    padding: 10px 12px;
+  }
+
+  .order-meta {
+    gap: 4px 10px;
+    font-size: 12px;
+  }
+
+  .order-body {
+    padding: 4px 12px;
+  }
+
+  .mini-item {
+    gap: 10px;
+  }
+
+  .mini-img {
+    width: 46px;
+    height: 46px;
+  }
+
+  .mini-name {
+    font-size: 13px;
+  }
+
+  .mini-price {
+    font-size: 12px;
+  }
+
+  .order-foot {
+    padding: 10px 12px;
+  }
+
+  .foot-summary {
+    width: 100%;
+    font-size: 12px;
+    line-height: 1.7;
+  }
+
+  .payable {
+    display: block;
+    margin-left: 0;
+  }
+
+  .foot-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .foot-actions :deep(.el-button) {
+    margin-left: 0;
+  }
+}
 </style>

@@ -82,4 +82,14 @@ onMounted(load)
 .time { margin-left: auto; font-size: 12px; color: #94a3b8; }
 .content { margin-top: 6px; font-size: 13px; color: #475569; line-height: 1.6; }
 .pager { display: flex; justify-content: center; margin-top: 18px; }
+@media (max-width: 768px) {
+  .notify-page { padding: 14px 12px calc(28px + env(safe-area-inset-bottom)); }
+  .head { gap: 10px; flex-wrap: wrap; }
+  .head h2 { font-size: 20px; }
+  .head :deep(.el-button) { margin-left: auto; }
+  .item { padding: 12px 12px; gap: 8px; }
+  .top { gap: 4px 8px; }
+  .time { margin-left: 0; width: 100%; }
+  .content { font-size: 13px; word-break: break-word; }
+}
 </style>

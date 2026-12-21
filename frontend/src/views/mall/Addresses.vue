@@ -193,4 +193,54 @@ onMounted(load)
   border-top: 1px dashed var(--mm-border);
   padding-top: 10px;
 }
+
+.card-top {
+  flex-wrap: wrap;
+}
+
+.actions {
+  margin-left: auto;
+}
+
+@media (max-width: 768px) {
+  .page-title {
+    font-size: 20px;
+  }
+
+  .head-actions {
+    width: 100%;
+  }
+
+  .head-actions :deep(.el-button) {
+    flex: 1;
+    margin-left: 0;
+  }
+
+  .address-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .address-card {
+    padding: 14px;
+  }
+
+  .receiver {
+    gap: 6px 10px;
+  }
+
+  .actions :deep(.el-button) {
+    padding: 4px 6px;
+    min-height: 32px;
+  }
+
+  .addr-text {
+    font-size: 13px;
+    margin: 10px 0;
+  }
+
+  .card-foot {
+    font-size: 12px;
+  }
+}
 </style>

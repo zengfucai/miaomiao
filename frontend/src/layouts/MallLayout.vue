@@ -45,6 +45,8 @@ const mobileTabs = computed(() => [
   { label: '我的', path: store.isLogin ? '/account' : '/login', icon: User }
 ])
 
+const showTabbar = computed(() => !['/chat', '/checkout'].includes(route.path))
+
 function isMobileActive (tab) {
   if (tab.label === '首页') return route.path === '/'
   if (tab.label === '商品') return route.path === '/products' || route.path.startsWith('/products/')
@@ -211,7 +213,7 @@ onUnmounted(() => {
       <div class="footer-sub">平台自营 + 第三方商家 · 实体商品与虚拟商品统一购物车</div>
     </footer>
 
-    <nav class="mobile-tabbar" aria-label="移动端主导航">
+    <nav v-if="showTabbar" class="mobile-tabbar" aria-label="移动端主导航">
       <router-link
         v-for="tab in mobileTabs"
         :key="tab.label"

@@ -113,5 +113,72 @@ onMounted(async () => { await Promise.all([loadAvailable(), loadMine()]) })
 .name { font-size: 16px; font-weight: 600; color: #1f2937; margin-bottom: 6px; }
 .meta { font-size: 12px; color: #64748b; line-height: 1.7; word-break: break-all; }
 .right { width: 108px; flex: none; display: flex; align-items: center; justify-content: center; padding: 8px; }
-@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .coupon-page {
+    padding: 14px 12px calc(28px + env(safe-area-inset-bottom));
+  }
+
+  .page-head {
+    align-items: stretch;
+    margin-bottom: 14px;
+  }
+
+  .page-head h2 {
+    font-size: 20px;
+  }
+
+  .page-head :deep(.el-radio-group) {
+    display: flex;
+    width: 100%;
+  }
+
+  .page-head :deep(.el-radio-button) {
+    flex: 1;
+  }
+
+  .page-head :deep(.el-radio-button__inner) {
+    width: 100%;
+  }
+
+  .filter {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .left {
+    width: 92px;
+    padding: 12px 4px;
+  }
+
+  .amount {
+    font-size: 28px;
+  }
+
+  .mid {
+    padding: 12px 10px;
+  }
+
+  .name {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .right {
+    width: 82px;
+    padding: 6px;
+  }
+
+  .right :deep(.el-button) {
+    padding: 0 10px;
+    min-height: 32px;
+    font-size: 12px;
+  }
+}
 </style>

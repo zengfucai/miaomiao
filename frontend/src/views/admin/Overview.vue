@@ -125,4 +125,33 @@ onMounted(async () => {
 .mt16 {
   margin-top: 16px;
 }
+
+@media (max-width: 768px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .stat-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .stat-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 18px;
+  }
+
+  .stat-value {
+    font-size: 20px;
+  }
+
+  .stat-card .mm-muted {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+}
 </style>

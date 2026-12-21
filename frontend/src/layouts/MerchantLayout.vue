@@ -154,6 +154,9 @@ async function handleLogout () {
   }
 
   .sidebar {
+    position: sticky;
+    top: 56px;
+    z-index: 20;
     width: 100%;
     flex-direction: row;
     gap: 6px;
@@ -162,6 +165,7 @@ async function handleLogout () {
     background: #fff;
     border-bottom: 1px solid var(--mm-border);
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   .sidebar::-webkit-scrollbar {

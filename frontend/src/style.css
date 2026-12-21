@@ -412,6 +412,106 @@ select {
   .el-table .cell {
     padding: 0 10px;
   }
+
+  .el-table .el-button + .el-button {
+    margin-left: 8px;
+  }
+
+  .el-pagination__total {
+    display: none;
+  }
+
+  .el-pagination {
+    justify-content: center;
+  }
+
+  .pager {
+    justify-content: center !important;
+  }
+
+  /* 普通页面/工作台头部在手机端纵向排列，搜索框与操作按钮自动换行 */
+  .page-head,
+  .finance-head {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .page-head > .el-button {
+    align-self: flex-start;
+  }
+
+  .head {
+    flex-wrap: wrap !important;
+  }
+
+  .head > div:first-child {
+    min-width: 0;
+    flex: 1 1 200px;
+  }
+
+  .head-actions,
+  .head-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .head-actions .el-input,
+  .head-search .el-input,
+  .head-actions .el-select,
+  .head-search .el-select {
+    flex: 1 1 150px;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  .head-actions .el-button,
+  .head-search .el-button {
+    margin-left: 0;
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .filters .el-input,
+  .filters .el-select {
+    flex: 1 1 140px;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  .filters .el-button {
+    margin-left: 0;
+  }
+
+  /* 抽屉在手机上全宽，避免固定宽度超出视口 */
+  .el-drawer {
+    width: 100% !important;
+    max-width: 100vw !important;
+  }
+
+  .el-drawer__body {
+    padding: 16px;
+    overflow-x: hidden;
+  }
+
+  /* 弹窗内两列栅格在手机上改为单列 */
+  .el-dialog .el-col-12,
+  .el-dialog .el-col-6 {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
+
+  .el-dialog .el-form-item .el-input-number,
+  .el-dialog .el-form-item .el-date-editor.el-input {
+    max-width: 100%;
+  }
 }
 
 @media (max-width: 480px) {

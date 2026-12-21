@@ -128,7 +128,13 @@ async function submit () {
 <style scoped>
 .city-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   width: 100%;
+}
+
+.city-row .el-input {
+  flex: 1 1 130px;
+  min-width: 0;
 }
 </style>
