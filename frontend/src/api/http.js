@@ -1,4 +1,4 @@
-import axios from 'axios'
+﻿import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { appConfig } from '../config'
 
@@ -17,6 +17,7 @@ export function setUnauthorizedHandler (handler) {
 http.interceptors.response.use(
   (response) => {
     const data = response.data
+    if (data instanceof Blob) return data
     if (data && data.success === false) {
       const message = data.message || '请求失败'
       if (!response.config.silent) {

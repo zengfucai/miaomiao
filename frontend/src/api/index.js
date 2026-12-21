@@ -1,4 +1,4 @@
-import http from './http'
+﻿import http from './http'
 
 export const authApi = {
   register (data) {
@@ -75,6 +75,12 @@ export const shopApi = {
 }
 
 export const adminApi = {
+  dashboard () {
+    return http.get('/admin/dashboard')
+  },
+  financeExport (params) {
+    return http.get('/admin/dashboard/finance-export', { params, responseType: 'blob' })
+  },
   overview () {
     return http.get('/admin/overview')
   },
@@ -349,6 +355,9 @@ export const orderApi = {
   },
   detail (id) {
     return http.get(`/orders/${id}`)
+  },
+  logisticsTrack (orderId, deliveryId) {
+    return http.get(`/orders/${orderId}/deliveries/${deliveryId}/track`)
   },
   cancel (id, reason) {
     return http.post(`/orders/${id}/cancel`, { reason })

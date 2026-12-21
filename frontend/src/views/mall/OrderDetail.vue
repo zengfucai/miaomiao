@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { resolveFileUrl } from '../../config'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -173,11 +173,26 @@ async function load () {
   try {
     const data = await orderApi.detail(route.params.id)
     applyOrder(data)
+    syncLogistics(data)
   } catch (e) {
     error.value = true
   } finally {
     loading.value = false
   }
+}
+
+async function syncLogistics (data) {
+  const deliveries = []
+  for (const sub of (data.subs || [])) {
+    for (const d of (sub.deliveries || [])) deliveries.push(d)
+  }
+  await Promise.all(deliveries.map(async (d) => {
+    try {
+      const res = await orderApi.logisticsTrack(route.params.id, d.id)
+      const tracks = (res?.tracks || []).slice().sort((a, b) => String(b.traceTime || '').localeCompare(String(a.traceTime || '')))
+      if (tracks.length) d.traces = tracks
+    } catch (e) { /* 物流接口不可用时保留本地轨迹 */ }
+  }))
 }
 
 async function reload () {
