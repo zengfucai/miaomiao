@@ -265,7 +265,7 @@ onMounted(load)
 
 .tab-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-2) var(--mm-space-3);
   margin-bottom: var(--mm-space-4);
@@ -323,9 +323,14 @@ onMounted(load)
 
 .order-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   overflow: hidden;
+  transition: box-shadow var(--mm-transition);
+}
+
+.order-card:hover {
+  box-shadow: var(--mm-shadow-hover);
 }
 
 .order-head {

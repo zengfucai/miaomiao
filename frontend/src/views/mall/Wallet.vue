@@ -253,10 +253,11 @@ onMounted(loadAll)
 /* 余额卡 */
 .balance-card {
   position: relative;
-  background: linear-gradient(120deg, var(--mm-color-primary) 0%, var(--mm-color-primary-hover) 55%, var(--mm-color-gold) 130%);
+  background: var(--mm-gradient-primary);
+  overflow: hidden;
   color: var(--mm-text-inverse);
-  border-radius: var(--mm-radius-md);
-  box-shadow: var(--mm-shadow-2);
+  border-radius: var(--mm-radius-lg);
+  box-shadow: 0 10px 28px rgba(var(--mm-color-primary-rgb), 0.24);
   padding: var(--mm-space-5);
   margin-bottom: var(--mm-space-4);
   display: flex;
@@ -342,7 +343,7 @@ onMounted(loadAll)
 /* 流水 */
 .records-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-4);
 }
@@ -357,9 +358,21 @@ onMounted(loadAll)
 }
 
 .records-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mm-space-2);
   margin: 0;
   font-size: var(--mm-font-md);
+  font-weight: 800;
   color: var(--mm-text-1);
+}
+
+.records-head h2::before {
+  content: '';
+  width: 4px;
+  height: 15px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
 }
 
 .type-tabs {

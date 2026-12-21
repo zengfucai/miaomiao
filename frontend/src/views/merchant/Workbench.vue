@@ -154,18 +154,19 @@ onMounted(async () => {
 }
 
 .shop-card {
-  border: 1px solid var(--mm-border);
-  border-radius: var(--mm-radius);
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-lg);
   padding: 18px;
   cursor: pointer;
   transition: all 0.2s;
   background: #fff;
+  box-shadow: var(--mm-shadow-1);
 }
 
 .shop-card:hover {
-  border-color: var(--mm-primary);
-  box-shadow: 0 8px 20px rgba(255, 107, 53, 0.12);
-  transform: translateY(-2px);
+  border-color: var(--mm-primary-7);
+  box-shadow: var(--mm-shadow-hover);
+  transform: translateY(-3px);
 }
 
 .shop-head {
@@ -177,8 +178,9 @@ onMounted(async () => {
 .shop-avatar {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
-  background: var(--mm-primary-soft);
+  border-radius: 50%;
+  background: var(--mm-gradient-primary);
+  box-shadow: 0 4px 10px rgba(var(--mm-color-primary-rgb), 0.24);
   color: var(--mm-primary);
   display: flex;
   align-items: center;

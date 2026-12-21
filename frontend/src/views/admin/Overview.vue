@@ -74,19 +74,19 @@ onMounted(async () => {
 
 .stat-card {
   background: #fff;
-  border-radius: var(--mm-radius);
+  border-radius: var(--mm-radius-lg);
   padding: 20px;
   display: flex;
   align-items: center;
   gap: 14px;
-  box-shadow: 0 1px 4px rgba(31, 35, 41, 0.06);
+  box-shadow: var(--mm-shadow-1);
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(31, 35, 41, 0.08);
+  transform: translateY(-3px);
+  box-shadow: var(--mm-shadow-hover);
 }
 
 .stat-icon {

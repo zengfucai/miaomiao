@@ -78,15 +78,25 @@ async function handleLogout () {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: 60px;
-  background: rgba(31, 35, 41, 0.97);
+  height: 64px;
+  background: linear-gradient(90deg, #2a1a12 0%, #342014 55%, #45210f 100%);
   backdrop-filter: blur(10px);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
-  box-shadow: 0 4px 20px rgba(16, 24, 40, 0.12);
+  padding: 0 24px;
+  box-shadow: 0 4px 20px rgba(16, 24, 40, 0.16);
+}
+
+.console-header::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--mm-gradient-hot);
 }
 
 .brand {
@@ -96,16 +106,33 @@ async function handleLogout () {
   cursor: pointer;
 }
 
+.brand > span:first-child {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--mm-radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  background: var(--mm-gradient-primary);
+  box-shadow: 0 4px 10px rgba(var(--mm-color-primary-rgb), 0.35);
+}
+
 .brand .mm-tag-brand {
-  color: #ff8f66;
+  background: linear-gradient(90deg, #ffb066 0%, #ff6a2b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .badge {
   font-size: 12px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 10px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffd9c2;
+  padding: 3px 10px;
+  border-radius: var(--mm-radius-pill);
+  border: 1px solid rgba(255, 170, 120, 0.3);
 }
 
 .right {
@@ -123,33 +150,56 @@ async function handleLogout () {
   display: flex;
   max-width: 1320px;
   margin: 0 auto;
-  min-height: calc(100vh - 60px);
+  min-height: calc(100vh - 64px);
 }
 
 .sidebar {
-  width: 190px;
+  width: 200px;
   flex-shrink: 0;
-  padding: 20px 12px;
+  margin: 20px 0 20px 16px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  align-self: flex-start;
+  position: sticky;
+  top: 84px;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-lg);
+  box-shadow: var(--mm-shadow-1);
 }
 
 .side-item {
+  position: relative;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: var(--mm-radius-md);
   color: var(--mm-text-secondary);
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
+  transition: background-color var(--mm-transition), color var(--mm-transition);
 }
 
 .side-item:hover {
-  background: #fff;
+  background: var(--mm-color-primary-softer);
   color: var(--mm-primary);
 }
 
 .side-item.active {
-  background: var(--mm-primary-soft);
+  background: var(--mm-gradient-soft);
   color: var(--mm-primary);
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.side-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 18px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
 }
 
 .content {
@@ -160,8 +210,8 @@ async function handleLogout () {
 
 @media (max-width: 768px) {
   .console-header {
-    height: 56px;
-    padding: 0 12px;
+    height: 58px;
+    padding: 0 14px;
   }
 
   .brand .mm-tag-brand {
@@ -188,15 +238,17 @@ async function handleLogout () {
 
   .sidebar {
     position: sticky;
-    top: 56px;
+    top: 58px;
     z-index: 20;
     width: 100%;
+    margin: 0;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 6px;
     padding: 10px 12px;
     overflow-x: auto;
-    background: #fff;
+    border-radius: 0;
+    box-shadow: none;
     border-bottom: 1px solid var(--mm-border);
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -208,11 +260,20 @@ async function handleLogout () {
 
   .side-item {
     flex-shrink: 0;
-    padding: 8px 12px;
+    padding: 8px 14px;
     border-radius: 999px;
-    background: #f6f7f9;
+    background: var(--mm-bg-subtle);
     font-size: 13px;
     white-space: nowrap;
+  }
+
+  .side-item.active {
+    background: var(--mm-gradient-primary);
+    color: var(--mm-text-inverse);
+  }
+
+  .side-item.active::before {
+    display: none;
   }
 
   .content {

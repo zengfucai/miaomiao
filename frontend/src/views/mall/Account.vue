@@ -224,7 +224,7 @@ onMounted(async () => {
 /* 用户信息卡 */
 .user-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-5) var(--mm-space-4);
   display: flex;
@@ -238,7 +238,8 @@ onMounted(async () => {
   width: 72px;
   height: 72px;
   border-radius: var(--mm-radius-circle);
-  background: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
+  box-shadow: 0 6px 16px rgba(var(--mm-color-primary-rgb), 0.28);
   color: var(--mm-text-inverse);
   font-size: var(--mm-font-xl);
   font-weight: 700;
@@ -344,16 +345,28 @@ onMounted(async () => {
 
 .block-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-4);
 }
 
 .block-title {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
   margin: 0 0 var(--mm-space-4);
   font-size: var(--mm-font-md);
-  font-weight: 700;
+  font-weight: 800;
   color: var(--mm-text-1);
+}
+
+.block-title::before {
+  content: '';
+  width: 4px;
+  height: 15px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
+  flex-shrink: 0;
 }
 
 /* 快捷入口 */
@@ -368,22 +381,23 @@ onMounted(async () => {
   align-items: center;
   gap: var(--mm-space-2);
   padding: var(--mm-space-3);
-  border: 1px solid var(--mm-border);
-  border-radius: var(--mm-radius-sm);
-  background: var(--mm-bg-card);
+  border: 1px solid transparent;
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-bg-subtle);
   min-height: var(--mm-control-h);
-  transition: border-color var(--mm-transition), background-color var(--mm-transition);
-}
+  transition: border-color var(--mm-transition), background-color var(--mm-transition), transform var(--mm-transition);
+  }
 
 .quick-link:hover {
   border-color: var(--mm-primary-7);
   background: var(--mm-color-primary-softer);
+  transform: translateY(-1px);
 }
 
 .ql-icon {
   width: 36px;
   height: 36px;
-  border-radius: var(--mm-radius-sm);
+  border-radius: var(--mm-radius-circle);
   background: var(--mm-color-primary-soft);
   display: inline-flex;
   align-items: center;

@@ -78,8 +78,8 @@ img {
 .mm-card {
   min-width: 0;
   background: var(--mm-bg-card);
-  border: 1px solid var(--mm-border);
-  border-radius: var(--mm-radius-md);
+  border: none;
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-5);
 }
@@ -89,17 +89,41 @@ img {
 }
 
 .mm-title {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
   font-size: var(--mm-font-lg);
-  font-weight: 700;
+  font-weight: 800;
   margin: 0 0 var(--mm-space-4);
 }
 
+.mm-title::before {
+  content: '';
+  width: 4px;
+  height: 17px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
+  flex-shrink: 0;
+}
+
 .page-title {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-3);
   margin: 0 0 var(--mm-space-2);
   font-size: var(--mm-font-xl);
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.3;
   color: var(--mm-text-1);
+}
+
+.page-title::before {
+  content: '';
+  width: 5px;
+  height: 22px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
+  flex-shrink: 0;
 }
 
 .mm-muted {
@@ -194,6 +218,31 @@ img {
   font-weight: 600;
 }
 
+/* 淘宝风主按钮：橙色渐变 + 柔和橙影 */
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-disabled) {
+  border-color: transparent;
+  background: var(--mm-gradient-primary);
+  box-shadow: 0 4px 12px rgba(var(--mm-color-primary-rgb), 0.22);
+}
+
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-disabled):hover,
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-disabled):focus-visible {
+  border-color: transparent;
+  background: var(--mm-gradient-hot);
+  filter: brightness(1.04);
+}
+
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-disabled):active {
+  border-color: transparent;
+  background: var(--mm-gradient-primary);
+  filter: brightness(0.97);
+}
+
+.el-button--primary.is-plain:not(.is-disabled),
+.el-button--primary.is-text:not(.is-disabled) {
+  color: var(--mm-color-primary);
+}
+
 .el-button:focus-visible {
   outline: 2px solid var(--mm-primary-5);
   outline-offset: 2px;
@@ -248,8 +297,8 @@ img {
 }
 
 .el-card {
-  border-radius: var(--mm-radius-md);
-  border-color: var(--mm-border);
+  border-radius: var(--mm-radius-lg);
+  border: none;
   box-shadow: var(--mm-shadow-1);
 }
 
@@ -264,7 +313,7 @@ img {
 
 .el-dialog {
   overflow: hidden;
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-2);
 }
 
@@ -310,7 +359,7 @@ img {
 }
 
 .el-table {
-  --el-table-header-bg-color: var(--mm-bg-subtle);
+  --el-table-header-bg-color: #fff8f3;
   --el-table-row-hover-bg-color: var(--mm-color-primary-softer);
   --el-table-border-color: var(--mm-border);
   border-radius: var(--mm-radius-md);
@@ -319,7 +368,8 @@ img {
 
 .el-table th.el-table__cell {
   font-weight: 600;
-  color: var(--mm-text-2);
+  color: var(--mm-text-1);
+  background: #fff8f3;
 }
 
 .el-pagination {
@@ -347,6 +397,17 @@ img {
  * ============================================================ */
 .van-button {
   font-weight: 600;
+}
+
+.van-button--primary {
+  background: var(--mm-gradient-primary) !important;
+  border-color: transparent !important;
+  box-shadow: 0 4px 12px rgba(var(--mm-color-primary-rgb), 0.22);
+}
+
+.van-button--danger {
+  background: var(--mm-gradient-hot) !important;
+  border-color: transparent !important;
 }
 
 .van-button--round {
