@@ -8,10 +8,10 @@
 #   SSH_PRIVATE_KEY  专用部署私钥全部内容
 #
 # 注意：
-#   - 数据库迁移脚本不会在部署时自动执行，请先手动在服务器 MySQL 执行 database/migrations/ 下新增的 SQL。
-#   - 服务器 nginx 站点目录沿用 /var/www/ministock（与现有 nginx 配置一致）；
-#     以后把 nginx root 改为 /var/www/miaomiao 时，同步修改下面 WEB_ROOT 即可。
-#   - 启动脚本沿用服务器现有的 /root/start-ministock.sh，部署时会自动把脚本里的旧 jar 名替换为新 jar 名。
+#   - 数据库迁移脚本会在配置了 DB_* Secrets 时于部署前自动按顺序幂等执行；未配置时自动跳过。
+#   - 服务器 nginx 站点目录为 /var/www/miaomiao（与现有 nginx 配置一致），
+#     如需调整可通过 GitHub Variables `DEPLOY_WEB_ROOT` 覆盖。
+#   - 服务器启动脚本为 /root/start-miaomiao.sh，可通过 GitHub Variables `DEPLOY_START_SCRIPT` 覆盖。
 
 name: Deploy MiaoMiao Shopping
 
@@ -30,9 +30,9 @@ env:
   SSH_PORT: ${{ vars.DEPLOY_SSH_PORT || '26510' }}
   SSH_USER: ${{ vars.DEPLOY_SSH_USER || 'root' }}
   BACKEND_JAR: miaomiao-backend-1.0.0.jar
-  OLD_BACKEND_JAR: ministock-backend-1.0.0.jar
-  WEB_ROOT: ${{ vars.DEPLOY_WEB_ROOT || '/var/www/ministock' }}
-  START_SCRIPT: ${{ vars.DEPLOY_START_SCRIPT || '/root/start-ministock.sh' }}
+  OLD_BACKEND_JAR: miaomiao-backend-1.0.0.jar
+  WEB_ROOT: ${{ vars.DEPLOY_WEB_ROOT || '/var/www/miaomiao' }}
+  START_SCRIPT: ${{ vars.DEPLOY_START_SCRIPT || '/root/start-miaomiao.sh' }}
   BACKEND_SERVER_PORT: ${{ vars.BACKEND_SERVER_PORT || '8080' }}
 
 jobs:
@@ -115,14 +115,14 @@ jobs:
           fi
           # 只匹配 java 进程，避免 pkill 误杀当前 SSH shell（其命令行或脚本文本中可能包含 jar 名）
           pkill -f '(^|/)java .*miaomiao-backend' || true
-          pkill -f '(^|/)java .*ministock-backend' || true
           sleep 2
           if [ -f "$START_SCRIPT" ]; then
             bash "$START_SCRIPT"
           else
             nohup java -jar "/root/$BACKEND_JAR" > /root/miaomiao.log 2>&1 &
           fi
-          # 部署后健康检查：等待应用启动并通过 liveness 探针，失败时输出日志并让工作流失败
+          # 部署后健康检查：等待应用启动并通过 liveness 探针，再复核进程稳定存活
+          # （避免 DataInitializer 等启动后置步骤失败时，探针在进程退出前瞬时通过造成误判）
           HEALTH_URL="http://127.0.0.1:${SERVER_PORT:-8080}/actuator/health/liveness"
           HEALTH_OK=0
           for i in $(seq 1 30); do
@@ -132,8 +132,15 @@ jobs:
             fi
             sleep 2
           done
+          if [ "$HEALTH_OK" = "1" ]; then
+            sleep 6
+            if ! curl -fsS --max-time 3 "$HEALTH_URL" 2>/dev/null | grep -q '"status":"UP"'; then
+              HEALTH_OK=0
+            fi
+          fi
           if [ "$HEALTH_OK" != "1" ]; then
             echo "[deploy] 健康检查失败：$HEALTH_URL"
+            tail -n 80 /root/backend.log 2>/dev/null || true
             tail -n 80 /root/miaomiao.log 2>/dev/null || true
             tail -n 80 /root/miaomiao-backend.log 2>/dev/null || true
             exit 1
