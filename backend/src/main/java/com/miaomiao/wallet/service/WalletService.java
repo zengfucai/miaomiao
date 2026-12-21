@@ -136,7 +136,8 @@ public class WalletService {
         if (transferTime.isAfter(now.plusMinutes(5))) {
             throw new BusinessException("转账时间不能晚于当前时间");
         }
-        LocalDateTime createdAt = toBusinessTime(order.getCreatedAt());
+        // recharge_order.created_at 由数据库按 Asia/Shanghai 业务时间写入，直接作为业务时间比较
+        LocalDateTime createdAt = order.getCreatedAt();
         if (createdAt != null && transferTime.isBefore(createdAt.minusMinutes(5))) {
             throw new BusinessException("转账时间不能早于充值单创建时间");
         }
@@ -344,14 +345,6 @@ public class WalletService {
     private boolean isExpired(RechargeOrder order, LocalDateTime now) {
         return order.getCreatedAt() != null
                 && order.getCreatedAt().isBefore(now.minusHours(RECHARGE_EXPIRE_HOURS));
-    }
-
-    /** 数据库中的创建时间按服务器默认时区写入，转成业务时区后与用户填写的转账时间比较 */
-    private static LocalDateTime toBusinessTime(LocalDateTime serverTime) {
-        if (serverTime == null) return null;
-        return serverTime.atZone(ZoneId.systemDefault())
-                .withZoneSameInstant(BUSINESS_ZONE)
-                .toLocalDateTime();
     }
 
     // ==================================================================
