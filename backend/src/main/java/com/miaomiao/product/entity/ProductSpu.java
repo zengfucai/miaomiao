@@ -2,6 +2,7 @@ package com.miaomiao.product.entity;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -43,4 +44,6 @@ public class ProductSpu {
     private String categoryName;
     private String brandName;
     private String shopName;
+    private BigDecimal minPrice;
+    private BigDecimal maxPrice;
 }

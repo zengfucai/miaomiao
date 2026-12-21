@@ -380,12 +380,21 @@ public class ProductService {
     // ==================================================================
 
     public PageResult<ProductSpu> publicList(Long categoryId, String keyword, String sort, int page, int size) {
+        return publicList(categoryId, null, keyword, null, null, sort, page, size);
+    }
+
+    public PageResult<ProductSpu> publicList(Long categoryId, Long shopId, String keyword,
+                                             BigDecimal minPrice, BigDecimal maxPrice,
+                                             String sort, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 50);
         String kw = keyword == null || keyword.isBlank() ? null : keyword.trim();
-        List<ProductSpu> list = productMapper.searchPublic(categoryId, kw, sort, (p - 1) * s, s);
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new BusinessException("最低价不能高于最高价");
+        }
+        List<ProductSpu> list = productMapper.searchPublic(categoryId, shopId, kw, minPrice, maxPrice, sort, (p - 1) * s, s);
         attachSkusAndStock(list);
-        long total = productMapper.countPublic(categoryId, kw);
+        long total = productMapper.countPublic(categoryId, shopId, kw, minPrice, maxPrice);
         return new PageResult<>(list, total, p, s);
     }
 
@@ -393,6 +402,10 @@ public class ProductService {
         ProductSpu spu = productMapper.findSpuById(spuId);
         if (spu == null || !"ON_SALE".equals(spu.getStatus())) {
             throw new BusinessException(404, "商品不存在或已下架");
+        }
+        Shop shop = shopMapper.findById(spu.getShopId());
+        if (shop == null || !"OPEN".equals(shop.getStatus())) {
+            throw new BusinessException(404, "商品所在店铺暂停营业");
         }
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("spu", spu);
@@ -424,6 +437,42 @@ public class ProductService {
         detail.put("autoDelivery", Boolean.TRUE.equals(spu.getAutoDelivery()));
         detail.put("images", parseImages(spu.getImages()));
         detail.put("specDefs", parseJsonList(spu.getSpecDefs()));
+
+        Map<String, Object> shopInfo = new LinkedHashMap<>();
+        shopInfo.put("id", shop.getId());
+        shopInfo.put("shopName", shop.getShopName());
+        shopInfo.put("logoUrl", shop.getLogoUrl());
+        shopInfo.put("announcement", shop.getAnnouncement());
+        shopInfo.put("description", shop.getDescription());
+        shopInfo.put("shopType", shop.getShopType());
+        detail.put("shop", shopInfo);
+
+        Map<String, Object> freightInfo = null;
+        if ("PHYSICAL".equals(spu.getProductType()) && spu.getFreightTemplateId() != null) {
+            try {
+                var t = freightService.requireActiveTemplate(spu.getShopId(), spu.getFreightTemplateId());
+                freightInfo = new LinkedHashMap<>();
+                freightInfo.put("id", t.getId());
+                freightInfo.put("name", t.getName());
+                freightInfo.put("chargeType", t.getChargeType());
+                freightInfo.put("freeEnabled", t.getFreeEnabled());
+                freightInfo.put("freeAmount", t.getFreeAmount());
+                List<Map<String, Object>> rules = new ArrayList<>();
+                for (var r : t.getRules()) {
+                    Map<String, Object> rm = new LinkedHashMap<>();
+                    rm.put("regionCodes", r.getRegionCodes());
+                    rm.put("firstUnit", r.getFirstUnit());
+                    rm.put("firstPrice", r.getFirstPrice());
+                    rm.put("additionalUnit", r.getAdditionalUnit());
+                    rm.put("additionalPrice", r.getAdditionalPrice());
+                    rules.add(rm);
+                }
+                freightInfo.put("rules", rules);
+            } catch (BusinessException ignored) {
+                // 运费模板停用时不影响商品详情，下单阶段会再次校验
+            }
+        }
+        detail.put("freightTemplate", freightInfo);
         return detail;
     }
 
@@ -662,7 +711,17 @@ public class ProductService {
             }
         }
         for (ProductSpu spu : list) {
-            spu.setSkus(grouped.getOrDefault(spu.getId(), List.of()));
+            List<ProductSku> skus = grouped.getOrDefault(spu.getId(), List.of());
+            spu.setSkus(skus);
+            BigDecimal min = null;
+            BigDecimal max = null;
+            for (ProductSku sku : skus) {
+                if (sku.getPrice() == null) continue;
+                if (min == null || sku.getPrice().compareTo(min) < 0) min = sku.getPrice();
+                if (max == null || sku.getPrice().compareTo(max) > 0) max = sku.getPrice();
+            }
+            spu.setMinPrice(min);
+            spu.setMaxPrice(max);
         }
     }
 

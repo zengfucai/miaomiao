@@ -213,6 +213,51 @@ export const adminCatalogApi = {
   }
 }
 
+export const mallApi = {
+  home () {
+    return http.get('/mall/home')
+  },
+  shops () {
+    return http.get('/mall/shops')
+  },
+  shop (shopId) {
+    return http.get(`/mall/shops/${shopId}`)
+  },
+  products (params) {
+    return http.get('/mall/products', { params })
+  },
+  product (spuId) {
+    return http.get(`/mall/products/${spuId}`)
+  }
+}
+
+export const cartApi = {
+  get (params) {
+    return http.get('/cart', { params })
+  },
+  count () {
+    return http.get('/cart/count', { silent: true })
+  },
+  add (skuId, quantity = 1) {
+    return http.post('/cart/items', { skuId, quantity })
+  },
+  update (itemId, data) {
+    return http.put(`/cart/items/${itemId}`, data)
+  },
+  remove (itemId) {
+    return http.delete(`/cart/items/${itemId}`)
+  },
+  checkAll (checked) {
+    return http.post('/cart/check-all', { checked })
+  },
+  removeChecked () {
+    return http.delete('/cart/checked')
+  },
+  removeBatch (ids) {
+    return http.post('/cart/remove-batch', { ids })
+  }
+}
+
 export const adminProductApi = {
   list (params) {
     return http.get('/admin/products', { params })

@@ -5,6 +5,7 @@ import com.miaomiao.product.entity.ProductSku;
 import com.miaomiao.product.entity.ProductSpu;
 import org.apache.ibatis.annotations.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Mapper
@@ -91,11 +92,21 @@ public interface ProductMapper {
             LEFT JOIN shop sh ON sh.id = s.shop_id
             LEFT JOIN product_category c ON c.id = s.category_id
             WHERE s.status = 'ON_SALE'
+            AND EXISTS (SELECT 1 FROM product_sku k0 WHERE k0.spu_id = s.id AND k0.status = 'ACTIVE')
             <if test="categoryId != null">
                 AND (s.category_id = #{categoryId} OR s.category_id IN (SELECT id FROM product_category WHERE parent_id = #{categoryId}))
             </if>
+            <if test="shopId != null">
+                AND s.shop_id = #{shopId}
+            </if>
             <if test="keyword != null and keyword != ''">
                 AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="minPrice != null">
+                AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &gt;= #{minPrice}
+            </if>
+            <if test="maxPrice != null">
+                AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &lt;= #{maxPrice}
             </if>
             <if test="sort == 'sales'"> ORDER BY s.sales_count DESC, s.id DESC</if>
             <if test="sort == 'priceAsc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') ASC, s.id DESC</if>
@@ -105,7 +116,10 @@ public interface ProductMapper {
             </script>
             """)
     List<ProductSpu> searchPublic(@Param("categoryId") Long categoryId,
+                                  @Param("shopId") Long shopId,
                                   @Param("keyword") String keyword,
+                                  @Param("minPrice") BigDecimal minPrice,
+                                  @Param("maxPrice") BigDecimal maxPrice,
                                   @Param("sort") String sort,
                                   @Param("offset") int offset,
                                   @Param("limit") int limit);
@@ -113,15 +127,29 @@ public interface ProductMapper {
     @Select("""
             <script>
             SELECT COUNT(*) FROM product_spu s WHERE s.status = 'ON_SALE'
+            AND EXISTS (SELECT 1 FROM product_sku k0 WHERE k0.spu_id = s.id AND k0.status = 'ACTIVE')
             <if test="categoryId != null">
                 AND (s.category_id = #{categoryId} OR s.category_id IN (SELECT id FROM product_category WHERE parent_id = #{categoryId}))
+            </if>
+            <if test="shopId != null">
+                AND s.shop_id = #{shopId}
             </if>
             <if test="keyword != null and keyword != ''">
                 AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
             </if>
+            <if test="minPrice != null">
+                AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &gt;= #{minPrice}
+            </if>
+            <if test="maxPrice != null">
+                AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &lt;= #{maxPrice}
+            </if>
             </script>
             """)
-    long countPublic(@Param("categoryId") Long categoryId, @Param("keyword") String keyword);
+    long countPublic(@Param("categoryId") Long categoryId,
+                     @Param("shopId") Long shopId,
+                     @Param("keyword") String keyword,
+                     @Param("minPrice") BigDecimal minPrice,
+                     @Param("maxPrice") BigDecimal maxPrice);
 
     // ---------------- SKU ----------------
 

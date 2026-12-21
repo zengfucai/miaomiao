@@ -8,6 +8,7 @@ import com.miaomiao.security.PublicApi;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 @RestController
@@ -20,11 +21,14 @@ public class PublicProductController {
     @PublicApi
     @GetMapping
     public ApiResponse<PageResult<ProductSpu>> list(@RequestParam(required = false) Long categoryId,
+                                                    @RequestParam(required = false) Long shopId,
                                                     @RequestParam(required = false) String keyword,
+                                                    @RequestParam(required = false) BigDecimal minPrice,
+                                                    @RequestParam(required = false) BigDecimal maxPrice,
                                                     @RequestParam(required = false) String sort,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(productService.publicList(categoryId, keyword, sort, page, size));
+        return ApiResponse.ok(productService.publicList(categoryId, shopId, keyword, minPrice, maxPrice, sort, page, size));
     }
 
     @PublicApi

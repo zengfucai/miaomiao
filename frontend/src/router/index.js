@@ -9,6 +9,10 @@ const routes = [
     component: () => import('../layouts/MallLayout.vue'),
     children: [
       { path: '', name: 'home', component: () => import('../views/mall/Home.vue'), meta: { public: true } },
+      { path: 'products', name: 'productList', component: () => import('../views/mall/ProductList.vue'), meta: { public: true } },
+      { path: 'products/:id', name: 'productDetail', component: () => import('../views/mall/ProductDetail.vue'), meta: { public: true } },
+      { path: 'shops/:id', name: 'shopPage', component: () => import('../views/mall/ShopPage.vue'), meta: { public: true } },
+      { path: 'cart', name: 'cart', component: () => import('../views/mall/CartPage.vue') },
       { path: 'merchant/apply', name: 'merchantApply', component: () => import('../views/mall/MerchantApply.vue') },
       { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') }
     ]
