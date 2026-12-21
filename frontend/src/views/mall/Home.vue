@@ -1,16 +1,24 @@
 <script setup>
-import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
+import { resolveFileUrl } from '../../config'
 import { mallApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
+import MmSearchBar from '../../components/ui/MmSearchBar.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
+import MmButton from '../../components/ui/MmButton.vue'
 import { useUserStore } from '../../stores/user'
+import { useBreakpoint } from '../../composables/useBreakpoint'
 
 const router = useRouter()
 const store = useUserStore()
+const { isMobile } = useBreakpoint()
 
 const loading = ref(true)
+const error = ref(false)
 const home = ref(null)
 const keyword = ref('')
 
@@ -45,48 +53,50 @@ function goCategory (cat) {
   router.push({ path: '/products', query: { categoryId: cat.id } })
 }
 
-onMounted(async () => {
+async function loadHome () {
+  loading.value = true
+  error.value = false
   try {
     home.value = await mallApi.home()
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadHome)
 </script>
 
 <template>
   <div class="home">
+    <!-- 顶部横幅 -->
     <section class="hero">
       <div class="hero-inner">
         <div class="hero-copy">
           <div class="hero-badge">🐱 {{ home?.siteNameEn || 'MiaoMiao Shopping' }}</div>
           <h1>{{ home?.bannerTitle || '好物与好店，都在喵喵购物' }}</h1>
           <p>{{ home?.bannerSubtitle || '平台自营 + 第三方商家 · 实体商品与虚拟卡密一站式购齐' }}</p>
-          <div class="hero-search">
-            <el-input
-              v-model="keyword"
-              size="large"
+          <div v-if="!isMobile" class="hero-search">
+            <MmSearchBar
+              :model-value="keyword"
               placeholder="想找点什么？试试搜索商品名称"
-              clearable
-              @keyup.enter="search()"
-            >
-              <template #prefix><el-icon><Search /></el-icon></template>
-              <template #append>
-                <el-button size="large" type="primary" @click="search()">搜索</el-button>
-              </template>
-            </el-input>
+              to="/products"
+              @update:model-value="keyword = $event"
+            />
           </div>
           <div class="hot-words" v-if="home?.hotKeywords?.length">
             <span class="hw-label">热门：</span>
-            <span
+            <button
               v-for="w in home.hotKeywords"
               :key="w"
+              type="button"
               class="hw-item"
               @click="search(w)"
-            >{{ w }}</span>
+            >{{ w }}</button>
           </div>
         </div>
-        <div class="hero-art">
+        <div v-if="!isMobile" class="hero-art" aria-hidden="true">
           <div class="art-card art-1">🏪<span>多店铺</span></div>
           <div class="art-card art-2">🛒<span>统一购物车</span></div>
           <div class="art-card art-3">🎫<span>虚拟卡密</span></div>
@@ -97,111 +107,142 @@ onMounted(async () => {
 
     <div class="mm-page home-body">
       <div class="notice-bar" v-if="home?.notice">
-        <span class="notice-tag">📢 公告</span>
+        <span class="notice-tag">公告</span>
         <span class="notice-text">{{ home.notice }}</span>
       </div>
 
-      <!-- 分类导航 -->
-      <section class="home-section">
-        <div class="section-head">
-          <h2>全部分类</h2>
-          <router-link to="/products" class="more-link">查看全部商品 →</router-link>
+      <!-- 加载中：骨架屏 -->
+      <div v-if="loading" class="state-block">
+        <div class="section">
+          <div class="section-head">
+            <h2>全部分类</h2>
+          </div>
+          <MmSkeleton type="grid" :count="10" />
         </div>
-        <div class="category-grid" v-if="categories.length">
-          <div
-            v-for="cat in categories"
-            :key="cat.id"
-            class="category-item"
-            :class="{ child: cat.child }"
-            @click="goCategory(cat)"
+      </div>
+
+      <!-- 加载失败：错误重试 -->
+      <div v-else-if="error" class="section state-block">
+        <MmError
+          title="首页加载失败了"
+          description="没连上服务器，检查一下网络再试试"
+          :loading="loading"
+          @retry="loadHome"
+        />
+      </div>
+
+      <template v-else>
+        <!-- 分类导航（金刚区） -->
+        <section class="section">
+          <div class="section-head">
+            <h2>全部分类</h2>
+            <router-link to="/products" class="more-link">查看全部商品 →</router-link>
+          </div>
+          <div class="category-grid" v-if="categories.length">
+            <button
+              v-for="cat in categories"
+              :key="cat.id"
+              type="button"
+              class="category-item"
+              :class="{ child: cat.child }"
+              @click="goCategory(cat)"
+            >
+              <span class="cat-emoji" aria-hidden="true">{{ cat.emoji }}</span>
+              <span class="cat-name">{{ cat.name }}</span>
+            </button>
+          </div>
+          <MmEmpty v-else icon="📂" title="暂无分类" description="分类整理中，先去全部商品逛逛吧">
+            <MmButton type="primary" @click="router.push('/products')">去逛逛全部商品</MmButton>
+          </MmEmpty>
+        </section>
+
+        <!-- 热销好物 -->
+        <section class="section">
+          <div class="section-head">
+            <h2>热销好物</h2>
+            <router-link :to="{ path: '/products', query: { sort: 'sales' } }" class="more-link">更多热销 →</router-link>
+          </div>
+          <div v-if="hotProducts.length" class="mm-product-grid">
+            <ProductCard v-for="p in hotProducts" :key="p.id" :product="p" />
+          </div>
+          <MmEmpty
+            v-else
+            icon="🛍️"
+            title="还没有上架的商品"
+            description="好物正在筹备上架中，先去其他分类看看吧"
           >
-            <div class="cat-emoji">{{ cat.emoji }}</div>
-            <div class="cat-name">{{ cat.name }}</div>
-          </div>
-        </div>
-        <div v-else class="mm-empty">暂无分类</div>
-      </section>
+            <MmButton type="primary" @click="router.push('/products')">去逛逛全部商品</MmButton>
+          </MmEmpty>
+        </section>
 
-      <!-- 热销好物 -->
-      <section class="home-section">
-        <div class="section-head">
-          <h2>🔥 热销好物</h2>
-          <router-link :to="{ path: '/products', query: { sort: 'sales' } }" class="more-link">更多热销 →</router-link>
-        </div>
-        <div v-if="hotProducts.length" class="product-grid">
-          <ProductCard v-for="p in hotProducts" :key="p.id" :product="p" />
-        </div>
-        <div v-else class="mm-card empty-guide">
-          <div class="empty-icon">🛍️</div>
-          <div class="empty-title">还没有上架的商品</div>
-          <div class="mm-muted">好物正在筹备上架中，先去其他分类看看吧</div>
-          <div class="empty-actions">
-            <el-button type="primary" round @click="router.push('/products')">去逛逛全部商品</el-button>
+        <!-- 新品尝鲜 -->
+        <section class="section" v-if="newProducts.length">
+          <div class="section-head">
+            <h2>新品尝鲜</h2>
+            <router-link :to="{ path: '/products', query: { sort: 'new' } }" class="more-link">更多新品 →</router-link>
           </div>
-        </div>
-      </section>
-
-      <!-- 新品尝鲜 -->
-      <section class="home-section" v-if="newProducts.length">
-        <div class="section-head">
-          <h2>✨ 新品尝鲜</h2>
-          <router-link :to="{ path: '/products', query: { sort: 'new' } }" class="more-link">更多新品 →</router-link>
-        </div>
-        <div class="product-grid">
-          <ProductCard v-for="p in newProducts" :key="p.id" :product="p" />
-        </div>
-      </section>
-
-      <!-- 精选店铺 -->
-      <section class="home-section">
-        <div class="section-head">
-          <h2>🏪 精选店铺</h2>
-          <span class="mm-muted">共 {{ shops.length }} 家营业中店铺</span>
-        </div>
-        <div class="shop-grid" v-if="shops.length">
-          <div v-for="s in shops" :key="s.id" class="shop-card" @click="router.push(`/shops/${s.id}`)">
-            <div class="shop-logo">
-              <img v-if="s.logoUrl" :src="resolveFileUrl(s.logoUrl)" :alt="s.shopName" />
-              <span v-else>🏪</span>
-            </div>
-            <div class="shop-info">
-              <div class="shop-name">
-                {{ s.shopName }}
-                <span v-if="s.shopType === 'SELF'" class="self-tag">自营</span>
-              </div>
-              <div class="shop-desc">{{ s.description || s.announcement || '欢迎光临本店' }}</div>
-              <div class="shop-meta">{{ s.productCount }} 件在售商品</div>
-            </div>
-            <span class="shop-arrow">→</span>
+          <div class="mm-product-grid">
+            <ProductCard v-for="p in newProducts" :key="p.id" :product="p" />
           </div>
-        </div>
-        <div v-else class="mm-empty">暂无营业中的店铺</div>
-      </section>
+        </section>
+
+        <!-- 精选店铺 -->
+        <section class="section">
+          <div class="section-head">
+            <h2>精选店铺</h2>
+            <span class="mm-muted">共 {{ shops.length }} 家营业中店铺</span>
+          </div>
+          <div class="shop-grid" v-if="shops.length">
+            <button
+              v-for="s in shops"
+              :key="s.id"
+              type="button"
+              class="shop-card"
+              @click="router.push(`/shops/${s.id}`)"
+            >
+              <span class="shop-logo">
+                <img v-if="s.logoUrl" :src="resolveFileUrl(s.logoUrl)" :alt="s.shopName" loading="lazy" decoding="async" />
+                <span v-else aria-hidden="true">🏪</span>
+              </span>
+              <span class="shop-info">
+                <span class="shop-name">
+                  {{ s.shopName }}
+                  <span v-if="s.shopType === 'SELF'" class="self-tag">自营</span>
+                </span>
+                <span class="shop-desc">{{ s.description || s.announcement || '欢迎光临本店' }}</span>
+                <span class="shop-meta">{{ s.productCount }} 件在售商品</span>
+              </span>
+              <span class="shop-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+          <MmEmpty v-else icon="🏪" title="暂无营业中的店铺" description="店铺正在筹备中，稍后再来看看">
+            <MmButton @click="router.push('/products')">看看商品</MmButton>
+          </MmEmpty>
+        </section>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
 .home {
-  background: var(--mm-bg);
+  background: var(--mm-bg-page);
 }
 
+/* ---------------- 横幅 ---------------- */
 .hero {
-  position: relative;
-  background:
-    radial-gradient(circle at 82% 18%, rgba(255, 255, 255, 0.36) 0, transparent 38%),
-    linear-gradient(125deg, #ff7a45 0%, #ff6b35 48%, #ff9a5c 100%);
-  color: #fff;
+  background: linear-gradient(120deg, var(--mm-color-primary) 0%, var(--mm-color-primary-hover) 55%, var(--mm-color-gold) 130%);
+  color: var(--mm-text-inverse);
   overflow: hidden;
 }
 
 .hero-inner {
-  max-width: 1200px;
+  max-width: var(--mm-page-max);
   margin: 0 auto;
-  padding: 44px 16px 48px;
+  padding: var(--mm-space-5) var(--mm-space-4);
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: var(--mm-space-5);
 }
 
 .hero-copy {
@@ -211,71 +252,39 @@ onMounted(async () => {
 
 .hero-badge {
   display: inline-block;
-  padding: 4px 12px;
-  border-radius: 999px;
+  padding: 2px var(--mm-space-3);
+  border-radius: var(--mm-radius-pill);
   background: rgba(255, 255, 255, 0.22);
-  font-size: 13px;
-  letter-spacing: 0.5px;
-  margin-bottom: 14px;
+  font-size: var(--mm-font-xs);
+  margin-bottom: var(--mm-space-3);
 }
 
 .hero h1 {
-  margin: 0 0 12px;
-  font-size: 36px;
-  line-height: 1.25;
+  margin: 0 0 var(--mm-space-2);
+  font-size: var(--mm-font-xl);
+  line-height: 1.3;
   font-weight: 800;
-  letter-spacing: 0.5px;
 }
 
 .hero p {
-  margin: 0 0 22px;
-  font-size: 15px;
+  margin: 0 0 var(--mm-space-4);
+  font-size: var(--mm-font-sm);
   opacity: 0.95;
 }
 
 .hero-search {
   max-width: 560px;
-}
-
-.hero-search :deep(.el-input__wrapper) {
-  border-radius: 999px 0 0 999px;
-  padding-left: 18px;
-  box-shadow: none;
-  height: 48px;
-}
-
-.hero-search :deep(.el-input__inner) {
-  font-size: 15px;
-}
-
-.hero-search :deep(.el-input-group__append) {
-  border-radius: 0 999px 999px 0;
-  overflow: hidden;
-  background: #1f2329;
-  box-shadow: -1px 0 0 0 #1f2329;
-  border: none;
-  padding: 0 !important;
-}
-
-.hero-search :deep(.el-input-group__append .el-button) {
-  height: 48px;
-  min-width: 76px;
-  margin: 0 !important;
-  padding: 0 24px;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  background: transparent;
-  border: none;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-pill);
 }
 
 .hot-words {
-  margin-top: 14px;
+  margin-top: var(--mm-space-3);
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--mm-space-2);
   align-items: center;
-  font-size: 13px;
+  font-size: var(--mm-font-xs);
 }
 
 .hw-label {
@@ -283,233 +292,229 @@ onMounted(async () => {
 }
 
 .hw-item {
-  padding: 3px 12px;
-  border-radius: 999px;
+  border: none;
+  padding: 2px var(--mm-space-3);
+  border-radius: var(--mm-radius-pill);
   background: rgba(255, 255, 255, 0.2);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xs);
   cursor: pointer;
-  transition: background 0.2s;
+  min-height: 28px;
+  transition: background-color var(--mm-transition);
 }
 
 .hw-item:hover {
-  background: rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.32);
 }
 
 .hero-art {
   position: relative;
-  width: 300px;
-  height: 210px;
+  width: 280px;
+  height: 180px;
   flex-shrink: 0;
 }
 
 .art-main {
   position: absolute;
-  right: 70px;
-  top: 30px;
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 112px;
+  height: 112px;
+  border-radius: var(--mm-radius-circle);
+  background: var(--mm-bg-card);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 84px;
-  box-shadow: 0 16px 40px rgba(180, 60, 0, 0.25);
+  font-size: 60px;
+  box-shadow: var(--mm-shadow-2);
 }
 
 .art-card {
   position: absolute;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.95);
-  color: #1f2329;
-  font-size: 13px;
+  gap: 2px;
+  padding: var(--mm-space-2) var(--mm-space-3);
+  border-radius: var(--mm-radius-md);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--mm-text-1);
+  font-size: var(--mm-font-xs);
   font-weight: 600;
-  box-shadow: 0 8px 20px rgba(180, 60, 0, 0.2);
-  animation: float 3.6s ease-in-out infinite;
+  box-shadow: var(--mm-shadow-1);
+  line-height: 1.2;
 }
 
-.art-1 {
-  left: 0;
-  top: 24px;
+.art-card span {
+  font-size: var(--mm-font-xs);
 }
 
-.art-2 {
-  left: 14px;
-  bottom: 18px;
-  animation-delay: 0.8s;
-}
-
-.art-3 {
-  right: 0;
-  bottom: 30px;
-  animation-delay: 1.6s;
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
-}
+.art-1 { left: 0; top: 8px; }
+.art-2 { right: 0; top: 0; }
+.art-3 { right: 12px; bottom: 6px; }
 
 .home-body {
-  padding-top: 20px;
+  position: relative;
+  margin-top: calc(var(--mm-space-4) * -1);
 }
 
+/* ---------------- 公告 ---------------- */
 .notice-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: #fff7e8;
-  border: 1px solid #ffe2b8;
-  font-size: 13px;
-  color: #8a5a00;
-  margin-bottom: 8px;
+  gap: var(--mm-space-2);
+  padding: var(--mm-space-3) var(--mm-space-4);
+  background: var(--mm-color-gold-soft);
+  border-radius: var(--mm-radius-md);
+  margin-bottom: var(--mm-space-4);
+  font-size: var(--mm-font-sm);
+  box-shadow: var(--mm-shadow-1);
 }
 
 .notice-tag {
+  flex-shrink: 0;
+  padding: 0 var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-gold);
+  color: var(--mm-text-1);
+  font-size: var(--mm-font-xs);
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.7;
 }
 
 .notice-text {
+  color: var(--mm-text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.home-section {
-  margin-top: 26px;
+/* ---------------- 区块 ---------------- */
+.section {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-4);
+  box-shadow: var(--mm-shadow-1);
+}
+
+.section + .section {
+  margin-top: var(--mm-space-4);
+}
+
+.state-block {
+  min-height: 320px;
 }
 
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
 }
 
 .section-head h2 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-size: var(--mm-font-md);
+  font-weight: 700;
+  color: var(--mm-text-1);
 }
 
 .more-link {
-  font-size: 13px;
-  color: var(--mm-primary);
-  font-weight: 500;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
+  white-space: nowrap;
 }
 
 .more-link:hover {
-  text-decoration: underline;
+  color: var(--mm-color-primary);
 }
 
+/* ---------------- 分类金刚区 ---------------- */
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--mm-space-3) var(--mm-space-2);
 }
 
 .category-item {
-  background: #fff;
-  border-radius: 14px;
-  padding: 16px 8px 12px;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mm-space-1);
+  padding: var(--mm-space-2) 0;
+  border: none;
+  background: transparent;
   cursor: pointer;
-  transition: transform 0.2s, box-shadow 0.2s;
-  box-shadow: 0 1px 4px rgba(31, 35, 41, 0.05);
-}
-
-.category-item:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 8px 18px rgba(255, 107, 53, 0.14);
-}
-
-.category-item.child {
-  background: #fffaf7;
-  border: 1px dashed #ffd6c7;
-  box-shadow: none;
+  min-width: 0;
 }
 
 .cat-emoji {
-  font-size: 28px;
-  line-height: 1;
-  margin-bottom: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-color-primary-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  transition: background-color var(--mm-transition);
+}
+
+.category-item:hover .cat-emoji {
+  background: var(--mm-primary-8);
 }
 
 .cat-name {
-  font-size: 13px;
-  color: var(--mm-text);
-  white-space: nowrap;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-1);
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.product-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
-  gap: 16px;
+.category-item.child .cat-emoji {
+  background: var(--mm-bg-subtle);
 }
 
-.empty-guide {
-  text-align: center;
-  padding: 40px 20px;
-}
-
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 10px;
-}
-
-.empty-title {
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.empty-actions {
-  margin-top: 16px;
-}
-
+/* ---------------- 精选店铺 ---------------- */
 .shop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 14px;
+  grid-template-columns: 1fr;
+  gap: var(--mm-space-3);
 }
 
 .shop-card {
   display: flex;
   align-items: center;
-  gap: 14px;
-  background: #fff;
-  border-radius: 14px;
-  padding: 16px;
+  gap: var(--mm-space-3);
+  width: 100%;
+  padding: var(--mm-space-3);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-bg-card);
+  text-align: left;
   cursor: pointer;
-  box-shadow: 0 1px 4px rgba(31, 35, 41, 0.05);
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: border-color var(--mm-transition), box-shadow var(--mm-transition);
 }
 
 .shop-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(255, 107, 53, 0.12);
+  border-color: var(--mm-primary-7);
+  box-shadow: var(--mm-shadow-1);
 }
 
 .shop-logo {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #fff3ed, #ffe0d1);
+  width: 48px;
+  height: 48px;
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
   overflow: hidden;
+  font-size: 24px;
   flex-shrink: 0;
 }
 
@@ -522,158 +527,113 @@ onMounted(async () => {
 .shop-info {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .shop-name {
-  font-weight: 600;
-  font-size: 15px;
-  margin-bottom: 4px;
   display: flex;
   align-items: center;
-  gap: 6px;
-}
-
-.self-tag {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--mm-primary);
-  color: #fff;
-  font-weight: 500;
-}
-
-.shop-desc {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  color: var(--mm-text-1);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 4px;
+}
+
+.self-tag {
+  flex-shrink: 0;
+  padding: 0 var(--mm-space-1);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-accent);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.shop-desc {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .shop-meta {
-  font-size: 12px;
-  color: var(--mm-primary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
 .shop-arrow {
-  color: var(--mm-text-secondary);
-  font-size: 16px;
+  color: var(--mm-text-3);
+  font-size: var(--mm-font-md);
+  flex-shrink: 0;
 }
 
-@media (max-width: 900px) {
-  .hero-art {
-    display: none;
-  }
-
-  .hero h1 {
-    font-size: 28px;
-  }
-}
-
-@media (max-width: 768px) {
+/* ---------------- PC 适配 ---------------- */
+@media (min-width: 768px) {
   .hero-inner {
-    padding: 20px 16px 24px;
-  }
-
-  .hero-badge {
-    font-size: 12px;
-    margin-bottom: 10px;
+    padding: var(--mm-space-5) var(--mm-space-4);
   }
 
   .hero h1 {
-    font-size: 23px;
-    line-height: 1.3;
-    margin-bottom: 8px;
-  }
-
-  .hero p {
-    font-size: 13px;
-    line-height: 1.6;
-    margin-bottom: 16px;
-  }
-
-  .hero-search :deep(.el-input__wrapper) {
-    height: 44px;
-    padding-left: 14px;
-  }
-
-  .hero-search :deep(.el-input-group__append .el-button) {
-    height: 44px;
-    padding: 0 18px;
-    font-size: 14px;
-  }
-
-  .hot-words {
-    margin-top: 10px;
-    gap: 6px;
-    font-size: 12px;
-  }
-
-  .hw-item {
-    padding: 3px 10px;
-  }
-
-  .home-body {
-    padding-top: 14px;
-  }
-
-  .notice-bar {
-    align-items: flex-start;
-    padding: 10px 12px;
-    font-size: 12px;
-    line-height: 1.6;
-    gap: 8px;
-  }
-
-  .notice-text {
-    white-space: normal;
-  }
-
-  .home-section {
-    margin-top: 22px;
-  }
-
-  .section-head {
-    margin-bottom: 10px;
-  }
-
-  .section-head h2 {
-    font-size: 18px;
+    font-size: var(--mm-font-xl);
   }
 
   .category-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .category-item {
-    padding: 12px 5px 10px;
-    border-radius: 14px;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: var(--mm-space-4) var(--mm-space-3);
   }
 
   .cat-emoji {
-    font-size: 24px;
-    margin-bottom: 5px;
+    width: 52px;
+    height: 52px;
+    font-size: 26px;
   }
 
   .cat-name {
-    font-size: 12px;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    font-size: var(--mm-font-sm);
   }
 
   .shop-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .shop-card {
-    padding: 14px;
-    border-radius: 14px;
+  .section {
+    padding: var(--mm-space-5);
+  }
+
+  .section-head h2 {
+    font-size: var(--mm-font-lg);
+  }
+}
+
+/* ---------------- 手机适配 ---------------- */
+@media (max-width: 767px) {
+  .hero-inner {
+    padding: var(--mm-space-4) var(--mm-space-3);
+  }
+
+  .hero h1 {
+    font-size: var(--mm-font-lg);
+    margin-bottom: var(--mm-space-1);
+  }
+
+  .hero p {
+    margin-bottom: var(--mm-space-2);
+    font-size: var(--mm-font-xs);
+  }
+
+  .hero-badge {
+    margin-bottom: var(--mm-space-2);
+  }
+
+  .hot-words {
+    margin-top: var(--mm-space-2);
   }
 }
 </style>

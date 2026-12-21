@@ -1,32 +1,35 @@
 <script setup>
-import { resolveFileUrl } from '../config'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { resolveFileUrl } from '../config'
+import MmPrice from './ui/MmPrice.vue'
 
+/**
+ * 共享商品卡：
+ * - 封面统一 1:1 比例，图片懒加载 loading="lazy"，加载失败或缺失时显示占位
+ * - 价格用 MmPrice 突出，销量 / 店铺信息弱化为小号灰字
+ */
 const props = defineProps({
   product: { type: Object, required: true }
 })
 
 const router = useRouter()
+const imgFailed = ref(false)
 
-const priceText = computed(() => {
-  const min = props.product.minPrice ?? minOfSkus.value
-  const max = props.product.maxPrice ?? maxOfSkus.value
-  if (min == null) return '暂无报价'
-  if (max == null || Number(max) === Number(min)) return `¥${Number(min).toFixed(2)}`
-  return `¥${Number(min).toFixed(2)} 起`
-})
-
-const minOfSkus = computed(() => {
+const minPrice = computed(() => {
+  if (props.product.minPrice != null) return props.product.minPrice
   const prices = (props.product.skus || []).map((s) => Number(s.price)).filter((n) => !Number.isNaN(n))
   return prices.length ? Math.min(...prices) : null
 })
-const maxOfSkus = computed(() => {
-  const prices = (props.product.skus || []).map((s) => Number(s.price)).filter((n) => !Number.isNaN(n))
-  return prices.length ? Math.max(...prices) : null
+
+const hasPriceRange = computed(() => {
+  const max = props.product.maxPrice
+  if (max == null || minPrice.value == null) return false
+  return Number(max) > Number(minPrice.value)
 })
 
 const isVirtual = computed(() => props.product.productType === 'VIRTUAL')
+const hasImage = computed(() => props.product.mainImage && !imgFailed.value)
 
 function goDetail () {
   router.push(`/products/${props.product.id}`)
@@ -34,42 +37,62 @@ function goDetail () {
 </script>
 
 <template>
-  <div class="product-card" @click="goDetail">
+  <article class="product-card" tabindex="0" role="link" @click="goDetail" @keyup.enter="goDetail">
     <div class="pc-cover">
-      <img v-if="product.mainImage" :src="resolveFileUrl(product.mainImage)" :alt="product.name" loading="lazy" />
-      <div v-else class="pc-cover-placeholder">🐱</div>
+      <img
+        v-if="hasImage"
+        :src="resolveFileUrl(product.mainImage)"
+        :alt="product.name"
+        loading="lazy"
+        decoding="async"
+        @error="imgFailed = true"
+      />
+      <div v-else class="pc-cover-placeholder" aria-hidden="true">🐱</div>
       <span v-if="isVirtual" class="pc-badge">虚拟</span>
     </div>
     <div class="pc-body">
-      <div class="pc-name" :title="product.name">{{ product.name }}</div>
-      <div class="pc-sub" :title="product.subtitle">{{ product.subtitle || '喵喵精选好物' }}</div>
+      <h3 class="pc-name" :title="product.name">{{ product.name }}</h3>
       <div class="pc-footer">
-        <span class="pc-price">{{ priceText }}</span>
+        <MmPrice
+          :value="minPrice"
+          size="md"
+          :suffix="hasPriceRange ? '起' : ''"
+        />
         <span class="pc-sales">已售 {{ product.salesCount || 0 }}</span>
       </div>
-      <div class="pc-shop" v-if="product.shopName">🏪 {{ product.shopName }}</div>
+      <div v-if="product.shopName" class="pc-shop">{{ product.shopName }}</div>
     </div>
-  </div>
+  </article>
 </template>
 
 <style scoped>
 .product-card {
-  background: #fff;
-  border: 1px solid rgba(233, 236, 241, 0.75);
-  border-radius: 16px;
+  background: var(--mm-bg-card);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-md);
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.05);
+  box-shadow: var(--mm-shadow-1);
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform var(--mm-transition), box-shadow var(--mm-transition), border-color var(--mm-transition);
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+
+.product-card:focus-visible {
+  outline: 2px solid var(--mm-color-primary);
+  outline-offset: 2px;
 }
 
 @media (hover: hover) {
   .product-card:hover {
-    transform: translateY(-4px);
-    border-color: rgba(255, 107, 53, 0.2);
-    box-shadow: 0 12px 28px rgba(255, 107, 53, 0.14);
+    transform: translateY(-2px);
+    border-color: var(--mm-primary-7);
+    box-shadow: var(--mm-shadow-2);
+  }
+
+  .product-card:hover .pc-name {
+    color: var(--mm-color-primary);
   }
 }
 
@@ -80,7 +103,7 @@ function goDetail () {
 .pc-cover {
   position: relative;
   aspect-ratio: 1 / 1;
-  background: linear-gradient(135deg, #fff3ed 0%, #ffe6dc 100%);
+  background: var(--mm-bg-subtle);
   overflow: hidden;
 }
 
@@ -97,103 +120,65 @@ function goDetail () {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 56px;
-  opacity: 0.55;
+  font-size: 48px;
+  color: var(--mm-text-3);
 }
 
 .pc-badge {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  color: #fff;
-  background: linear-gradient(135deg, #ff8f66, #ff6b35);
+  top: var(--mm-space-2);
+  left: var(--mm-space-2);
+  padding: 2px var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--mm-text-inverse);
+  background: var(--mm-color-accent);
 }
 
 .pc-body {
-  padding: 12px 14px 14px;
+  padding: var(--mm-space-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--mm-space-2);
   flex: 1;
 }
 
 .pc-name {
-  font-size: 14px;
-  font-weight: 600;
+  margin: 0;
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
   line-height: 1.45;
+  color: var(--mm-text-1);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 40px;
-}
-
-.pc-sub {
-  font-size: 12px;
-  color: var(--mm-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-height: calc(var(--mm-font-sm) * 1.45 * 2);
+  transition: color var(--mm-transition);
 }
 
 .pc-footer {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--mm-space-2);
   margin-top: auto;
 }
 
-.pc-price {
-  color: var(--mm-primary);
-  font-weight: 800;
-  font-size: 18px;
-  white-space: nowrap;
-}
-
 .pc-sales {
-  font-size: 12px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pc-shop {
-  font-size: 12px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@media (max-width: 768px) {
-  .product-card {
-    border-radius: 14px;
-  }
-
-  .pc-body {
-    padding: 10px 10px 12px;
-    gap: 4px;
-  }
-
-  .pc-name {
-    font-size: 13px;
-    min-height: 38px;
-    line-height: 1.45;
-  }
-
-  .pc-price {
-    font-size: 16px;
-  }
-
-  .pc-sales {
-    font-size: 11px;
-  }
-
-  .pc-shop {
-    font-size: 11px;
-  }
 }
 </style>

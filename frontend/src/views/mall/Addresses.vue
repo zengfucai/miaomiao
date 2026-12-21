@@ -5,17 +5,26 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Location, Edit, Delete } from '@element-plus/icons-vue'
 import { addressApi } from '../../api'
 import AddressFormDialog from '../../components/AddressFormDialog.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
+import MmButton from '../../components/ui/MmButton.vue'
 
 const router = useRouter()
 const loading = ref(true)
+const error = ref(false)
+const busyId = ref(null)
 const addresses = ref([])
 const dialogVisible = ref(false)
 const editing = ref(null)
 
 async function load () {
   loading.value = true
+  error.value = false
   try {
     addresses.value = await addressApi.list()
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }
@@ -32,17 +41,29 @@ function openEdit (a) {
 }
 
 async function setDefault (a) {
-  await addressApi.setDefault(a.id)
-  ElMessage.success('已设为默认地址')
-  await load()
+  if (busyId.value) return
+  busyId.value = a.id
+  try {
+    await addressApi.setDefault(a.id)
+    ElMessage.success('已设为默认地址')
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.message || '设置失败，请稍后再试')
+  } finally {
+    busyId.value = null
+  }
 }
 
 function remove (a) {
   ElMessageBox.confirm(`确定删除收货人「${a.receiverName}」的地址吗？`, '删除地址', { type: 'warning' })
     .then(async () => {
-      await addressApi.remove(a.id)
-      ElMessage.success('地址已删除')
-      await load()
+      try {
+        await addressApi.remove(a.id)
+        ElMessage.success('地址已删除')
+        await load()
+      } catch (e) {
+        ElMessage.error(e?.message || '删除失败，请稍后再试')
+      }
     })
     .catch(() => {})
 }
@@ -54,35 +75,42 @@ onMounted(load)
   <div class="mm-page address-page">
     <div class="page-head">
       <div>
-        <h1 class="page-title">📍 收货地址</h1>
+        <h1 class="page-title">收货地址</h1>
         <div class="mm-muted">最多保存 20 个地址，结算时可快速选择</div>
       </div>
       <div class="head-actions">
-        <el-button @click="router.push('/orders')">我的订单</el-button>
-        <el-button type="primary" :icon="Plus" @click="openCreate">新增地址</el-button>
+        <MmButton @click="router.push('/orders')">我的订单</MmButton>
+        <MmButton type="primary" :icon="Plus" @click="openCreate">新增地址</MmButton>
       </div>
     </div>
 
-    <div v-if="loading" class="mm-card" style="min-height: 180px" v-loading="true"></div>
+    <!-- 加载中：骨架屏 -->
+    <MmSkeleton v-if="loading" type="list" :count="3" />
 
-    <div v-else-if="!addresses.length" class="mm-card empty-box">
-      <div class="empty-emoji">📦</div>
-      <div class="empty-title">还没有收货地址</div>
-      <div class="mm-muted">添加一个收货地址，下单时就能直接选用</div>
-      <el-button type="primary" round :icon="Plus" style="margin-top: 16px" @click="openCreate">新增地址</el-button>
+    <!-- 加载失败：错误重试 -->
+    <div v-else-if="error" class="state-card">
+      <MmError title="地址加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="load" />
     </div>
 
+    <!-- 空状态 -->
+    <div v-else-if="!addresses.length" class="state-card">
+      <MmEmpty icon="📍" title="还没有收货地址" description="添加一个收货地址，下单时就能直接选用">
+        <MmButton type="primary" :icon="Plus" @click="openCreate">新增地址</MmButton>
+      </MmEmpty>
+    </div>
+
+    <!-- 地址列表 -->
     <div v-else class="address-grid">
-      <div v-for="a in addresses" :key="a.id" class="mm-card address-card" :class="{ default: a.isDefault }">
+      <div v-for="a in addresses" :key="a.id" class="address-card" :class="{ default: a.isDefault }">
         <div class="card-top">
           <div class="receiver">
             <span class="name">{{ a.receiverName }}</span>
             <span class="phone">{{ a.phone }}</span>
-            <el-tag v-if="a.isDefault" size="small" type="warning" effect="dark" round>默认</el-tag>
+            <span v-if="a.isDefault" class="default-tag">默认</span>
           </div>
           <div class="actions">
             <el-button text :icon="Edit" @click="openEdit(a)">编辑</el-button>
-            <el-button text type="danger" :icon="Delete" @click="remove(a)">删除</el-button>
+            <el-button text type="danger" :icon="Delete" :disabled="busyId === a.id" @click="remove(a)">删除</el-button>
           </div>
         </div>
         <div class="addr-text">
@@ -90,8 +118,14 @@ onMounted(load)
           <span>{{ a.province }} {{ a.city }} {{ a.district }} {{ a.detail }}</span>
         </div>
         <div class="card-foot">
-          <span class="mm-muted">运费地区：{{ a.provinceCode }}</span>
-          <el-button v-if="!a.isDefault" text type="primary" @click="setDefault(a)">设为默认</el-button>
+          <span class="region">运费地区：{{ a.provinceCode }}</span>
+          <MmButton
+            v-if="!a.isDefault"
+            type="text"
+            size="sm"
+            :loading="busyId === a.id"
+            @click="setDefault(a)"
+          >设为默认</MmButton>
         </div>
       </div>
     </div>
@@ -105,142 +139,142 @@ onMounted(load)
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
   flex-wrap: wrap;
 }
+
 .page-title {
-  margin: 0 0 6px;
-  font-size: 24px;
+  margin: 0 0 var(--mm-space-1);
 }
+
 .head-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--mm-space-2);
 }
-.empty-box {
-  text-align: center;
-  padding: 56px 20px;
+
+.state-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  min-height: 240px;
 }
-.empty-emoji {
-  font-size: 44px;
-  margin-bottom: 10px;
-}
-.empty-title {
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
+
 .address-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 16px;
+  gap: var(--mm-space-4);
 }
-.address-grid .mm-card + .mm-card {
-  margin-top: 0;
-}
+
 .address-card {
-  border: 1.5px solid transparent;
-  transition: all 0.2s;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  border: 1px solid var(--mm-border);
+  padding: var(--mm-space-4);
+  transition: border-color var(--mm-transition), box-shadow var(--mm-transition);
 }
+
 .address-card:hover {
-  box-shadow: 0 6px 20px rgba(31, 35, 41, 0.09);
+  box-shadow: var(--mm-shadow-2);
 }
+
 .address-card.default {
-  border-color: var(--mm-primary);
-  background: linear-gradient(180deg, #fffaf6 0%, #fff 45%);
+  border-color: var(--mm-color-primary);
+  background: linear-gradient(180deg, var(--mm-color-primary-softer) 0%, var(--mm-bg-card) 45%);
 }
+
 .card-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--mm-space-2);
+  flex-wrap: wrap;
 }
+
 .receiver {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--mm-space-2);
   flex-wrap: wrap;
 }
+
 .receiver .name {
-  font-size: 16px;
+  font-size: var(--mm-font-md);
   font-weight: 600;
+  color: var(--mm-text-1);
 }
+
 .receiver .phone {
-  color: var(--mm-text-secondary);
-  font-size: 14px;
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
 }
+
+.default-tag {
+  padding: 0 var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-warning);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
 .actions {
   display: flex;
   flex-shrink: 0;
+  margin-left: auto;
 }
+
 .addr-text {
   display: flex;
-  gap: 6px;
-  margin: 14px 0;
+  gap: var(--mm-space-2);
+  margin: var(--mm-space-3) 0;
   line-height: 1.6;
-  font-size: 14px;
-  color: var(--mm-text);
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-1);
 }
+
 .addr-text .el-icon {
   margin-top: 3px;
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
   flex-shrink: 0;
 }
+
 .card-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
   border-top: 1px dashed var(--mm-border);
-  padding-top: 10px;
+  padding-top: var(--mm-space-2);
+  min-height: var(--mm-control-h-pc);
 }
 
-.card-top {
-  flex-wrap: wrap;
+.region {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
-.actions {
-  margin-left: auto;
-}
-
-@media (max-width: 768px) {
-  .page-title {
-    font-size: 20px;
-  }
-
+@media (max-width: 767px) {
   .head-actions {
     width: 100%;
   }
 
-  .head-actions :deep(.el-button) {
+  .head-actions > :deep(.mm-btn) {
     flex: 1;
-    margin-left: 0;
   }
 
   .address-grid {
     grid-template-columns: 1fr;
-    gap: 12px;
+    gap: var(--mm-space-3);
   }
 
   .address-card {
-    padding: 14px;
-  }
-
-  .receiver {
-    gap: 6px 10px;
-  }
-
-  .actions :deep(.el-button) {
-    padding: 4px 6px;
-    min-height: 32px;
+    padding: var(--mm-space-3);
   }
 
   .addr-text {
-    font-size: 13px;
-    margin: 10px 0;
-  }
-
-  .card-foot {
-    font-size: 12px;
+    margin: var(--mm-space-2) 0;
   }
 }
 </style>

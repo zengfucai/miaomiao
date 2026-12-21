@@ -1,10 +1,15 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { userApi } from '../../api'
 import { useUserStore } from '../../stores/user'
+import { useCartStore } from '../../stores/cart'
+import MmButton from '../../components/ui/MmButton.vue'
 
+const router = useRouter()
 const store = useUserStore()
+const cartStore = useCartStore()
 const profileRef = ref()
 const pwdRef = ref()
 const savingProfile = ref(false)
@@ -43,22 +48,42 @@ async function saveProfile () {
     await userApi.updateProfile(profile)
     ElMessage.success('资料已更新')
     await store.fetchMe(true)
+  } catch (e) {
+    ElMessage.error(e?.message || '保存失败，请稍后再试')
   } finally {
     savingProfile.value = false
   }
 }
 
 async function savePassword () {
-  await pwdRef.value.validate()
+  try {
+    await pwdRef.value.validate()
+  } catch (e) {
+    return
+  }
   savingPwd.value = true
   try {
     await userApi.changePassword({ oldPassword: pwd.oldPassword, newPassword: pwd.newPassword })
     ElMessage.success('密码修改成功，请重新登录')
     await store.logout()
     location.href = '/login'
+  } catch (e) {
+    ElMessage.error(e?.message || '修改失败，请稍后再试')
   } finally {
     savingPwd.value = false
   }
+}
+
+async function handleLogout () {
+  try {
+    await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
+  } catch (e) {
+    return
+  }
+  await store.logout()
+  cartStore.clearLocal()
+  ElMessage.success('已退出登录')
+  router.push('/login')
 }
 
 onMounted(async () => {
@@ -72,35 +97,44 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mm-page">
+  <div class="mm-page account-page">
     <div class="account-grid">
-      <div class="mm-card side-card">
-        <el-avatar :size="64" class="avatar">{{ (store.user?.nickname || store.user?.username || '喵').slice(0, 1) }}</el-avatar>
+      <!-- 用户信息卡 -->
+      <div class="user-card">
+        <div class="avatar">{{ (store.user?.nickname || store.user?.username || '喵').slice(0, 1) }}</div>
         <div class="uname">{{ store.user?.nickname || store.user?.username }}</div>
-        <div class="mm-muted">@{{ store.user?.username }}</div>
-        <div class="tags">
+        <div class="username">@{{ store.user?.username }}</div>
+        <div class="tags" v-if="store.roles?.length">
           <el-tag v-for="r in store.roles" :key="r" size="small" effect="plain">{{ r }}</el-tag>
         </div>
-        <div class="mm-muted small">注册时间：{{ store.user?.createdAt || '-' }}</div>
+        <div class="reg-time">注册时间：{{ store.user?.createdAt || '-' }}</div>
+        <div class="user-actions">
+          <MmButton v-if="store.isMerchant" block @click="router.push('/merchant/shops')">进入商家工作台</MmButton>
+          <MmButton v-if="store.isPlatformUser" block @click="router.push('/admin')">进入平台后台</MmButton>
+          <MmButton v-if="!store.isMerchant && !store.isPlatformUser" block @click="router.push('/merchant/apply')">商家入驻</MmButton>
+          <MmButton type="default" block @click="handleLogout">退出登录</MmButton>
+        </div>
       </div>
 
-      <div>
-        <div class="mm-card quick-card">
-          <h2 class="mm-title">我的服务</h2>
+      <div class="account-main">
+        <!-- 我的服务 -->
+        <div class="block-card">
+          <h2 class="block-title">我的服务</h2>
           <div class="quick-links">
             <router-link v-for="link in quickLinks" :key="link.to" :to="link.to" class="quick-link">
-              <span class="ql-icon">{{ link.icon }}</span>
+              <span class="ql-icon" aria-hidden="true">{{ link.icon }}</span>
               <span class="ql-text">
                 <b>{{ link.label }}</b>
                 <small>{{ link.desc }}</small>
               </span>
-              <span class="ql-arrow">›</span>
+              <span class="ql-arrow" aria-hidden="true">›</span>
             </router-link>
           </div>
         </div>
 
-        <div class="mm-card">
-          <h2 class="mm-title">个人资料</h2>
+        <!-- 个人资料 -->
+        <div class="block-card">
+          <h2 class="block-title">个人资料</h2>
           <el-form :model="profile" label-width="80px" class="narrow-form">
             <el-form-item label="昵称">
               <el-input v-model="profile.nickname" maxlength="50" />
@@ -112,13 +146,16 @@ onMounted(async () => {
               <el-input v-model="profile.email" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" :loading="savingProfile" @click="saveProfile">保存资料</el-button>
+              <MmButton type="primary" :loading="savingProfile" @click="saveProfile">
+                {{ savingProfile ? '保存中...' : '保存资料' }}
+              </MmButton>
             </el-form-item>
           </el-form>
         </div>
 
-        <div class="mm-card">
-          <h2 class="mm-title">修改密码</h2>
+        <!-- 修改密码 -->
+        <div class="block-card">
+          <h2 class="block-title">修改密码</h2>
           <el-form ref="pwdRef" :model="pwd" :rules="pwdRules" label-width="90px" class="narrow-form">
             <el-form-item label="原密码" prop="oldPassword">
               <el-input v-model="pwd.oldPassword" type="password" show-password />
@@ -130,7 +167,9 @@ onMounted(async () => {
               <el-input v-model="pwd.confirmPassword" type="password" show-password />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" plain :loading="savingPwd" @click="savePassword">修改密码</el-button>
+              <MmButton type="plain" :loading="savingPwd" @click="savePassword">
+                {{ savingPwd ? '提交中...' : '修改密码' }}
+              </MmButton>
             </el-form-item>
           </el-form>
         </div>
@@ -140,144 +179,195 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.account-page {
+  padding-top: var(--mm-space-4);
+}
+
 .account-grid {
   display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 16px;
+  grid-template-columns: 1fr;
+  gap: var(--mm-space-4);
   align-items: start;
 }
 
-.side-card {
+/* 用户信息卡 */
+.user-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  padding: var(--mm-space-5) var(--mm-space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  padding: 28px 20px;
+  gap: var(--mm-space-2);
 }
 
 .avatar {
-  background: var(--mm-primary);
-  color: #fff;
-  font-size: 26px;
-  font-weight: 600;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--mm-radius-circle);
+  background: var(--mm-color-primary);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xl);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--mm-space-1);
 }
 
 .uname {
-  margin-top: 12px;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: var(--mm-font-md);
+  font-weight: 700;
+  color: var(--mm-text-1);
+}
+
+.username {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
 .tags {
   display: flex;
-  justify-content: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 14px 0;
+  justify-content: center;
+  gap: var(--mm-space-1);
 }
 
-.small {
-  font-size: 12px;
+.reg-time {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
-.narrow-form {
-  max-width: 460px;
+.user-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-2);
+  margin-top: var(--mm-space-3);
 }
 
+/* 主内容 */
+.account-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-4);
+  min-width: 0;
+}
+
+.block-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  padding: var(--mm-space-4);
+}
+
+.block-title {
+  margin: 0 0 var(--mm-space-4);
+  font-size: var(--mm-font-md);
+  font-weight: 700;
+  color: var(--mm-text-1);
+}
+
+/* 快捷入口 */
 .quick-links {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mm-space-2);
 }
 
 .quick-link {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 12px;
+  gap: var(--mm-space-2);
+  padding: var(--mm-space-3);
   border: 1px solid var(--mm-border);
-  border-radius: 12px;
-  background: #fbfcfd;
-  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-card);
+  min-height: var(--mm-control-h);
+  transition: border-color var(--mm-transition), background-color var(--mm-transition);
 }
 
 .quick-link:hover {
-  transform: translateY(-2px);
-  border-color: rgba(255, 107, 53, 0.25);
-  background: var(--mm-primary-soft);
+  border-color: var(--mm-primary-7);
+  background: var(--mm-color-primary-softer);
 }
 
 .ql-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-primary-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-size: 18px;
   flex-shrink: 0;
-  font-size: 19px;
-  background: #fff;
-  box-shadow: var(--mm-shadow-sm);
 }
 
 .ql-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  flex: 1;
+  gap: 2px;
 }
 
 .ql-text b {
-  font-size: 14px;
+  font-size: var(--mm-font-sm);
   font-weight: 600;
+  color: var(--mm-text-1);
 }
 
 .ql-text small {
-  color: var(--mm-text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ql-arrow {
-  color: #a0a7b3;
-  font-size: 20px;
-  line-height: 1;
+  color: var(--mm-text-3);
+  font-size: var(--mm-font-md);
+  flex-shrink: 0;
 }
 
-@media (max-width: 768px) {
+.narrow-form {
+  max-width: 480px;
+}
+
+@media (min-width: 768px) {
   .account-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: var(--mm-space-4);
   }
 
-  .side-card {
-    padding: 20px 16px;
+  .user-card {
+    position: sticky;
+    top: calc(var(--mm-header-h) + var(--mm-space-4));
+  }
+
+  .block-card {
+    padding: var(--mm-space-5);
   }
 
   .quick-links {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .account-page {
+    padding-top: var(--mm-space-3);
   }
 
-  .quick-link {
-    padding: 10px 8px;
-    gap: 8px;
-  }
-
-  .ql-icon {
-    width: 34px;
-    height: 34px;
-    font-size: 17px;
-  }
-
-  .ql-text b {
-    font-size: 13px;
+  .user-card {
+    padding: var(--mm-space-4);
   }
 
   .ql-text small {
-    display: none;
-  }
-
-  .ql-arrow {
     display: none;
   }
 }

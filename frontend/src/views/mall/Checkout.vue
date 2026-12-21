@@ -7,12 +7,15 @@ import { Plus, Location, ArrowLeft, Lock } from '@element-plus/icons-vue'
 import { orderApi, addressApi } from '../../api'
 import { useCartStore } from '../../stores/cart'
 import AddressFormDialog from '../../components/AddressFormDialog.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmError from '../../components/ui/MmError.vue'
 
 const route = useRoute()
 const router = useRouter()
 const cartStore = useCartStore()
 
 const initialLoading = ref(true)
+const error = ref(false)
 const previewLoading = ref(false)
 const submitting = ref(false)
 const addresses = ref([])
@@ -53,7 +56,7 @@ async function loadPreview () {
     if (selectedAddressId.value) payload.addressId = selectedAddressId.value
     preview.value = await orderApi.preview(payload)
   } catch (e) {
-    if (!preview.value) router.replace('/cart')
+    if (!preview.value) error.value = true
   } finally {
     previewLoading.value = false
   }
@@ -61,11 +64,12 @@ async function loadPreview () {
 
 async function init () {
   initialLoading.value = true
+  error.value = false
   try {
     await loadAddresses()
     await loadPreview()
   } catch (e) {
-    // 拦截器已提示
+    if (!preview.value) error.value = true
   } finally {
     initialLoading.value = false
   }
@@ -127,7 +131,13 @@ onMounted(init)
       </div>
     </div>
 
-    <div v-if="initialLoading" class="mm-card" style="min-height: 260px" v-loading="true"></div>
+    <div v-if="initialLoading" class="mm-card state-card">
+      <MmSkeleton type="list" :count="3" />
+    </div>
+
+    <div v-else-if="error && !preview" class="mm-card state-card">
+      <MmError title="结算信息加载失败了" description="网络好像开小差了，点一下重新加载" :loading="initialLoading" @retry="init" />
+    </div>
 
     <div v-else class="checkout-grid" v-loading="previewLoading">
       <div class="checkout-main">
@@ -267,6 +277,7 @@ onMounted(init)
 </template>
 
 <style scoped>
+.state-card { min-height: 260px; }
 .checkout-top {
   display: flex;
   align-items: center;
@@ -291,8 +302,8 @@ onMounted(init)
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #e5e7eb;
-  color: #fff;
+  background: var(--mm-border);
+  color: var(--mm-bg-card);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -308,7 +319,7 @@ onMounted(init)
 .sep {
   width: 28px;
   height: 1px;
-  background: #dfe2e8;
+  background: var(--mm-border);
 }
 .checkout-grid {
   display: grid;
@@ -355,15 +366,15 @@ onMounted(init)
   padding: 12px 14px;
   cursor: pointer;
   transition: all 0.2s;
-  background: #fff;
+  background: var(--mm-bg-card);
 }
 .addr-option:hover {
-  border-color: #ffb399;
+  border-color: var(--mm-primary-5);
 }
 .addr-option.selected {
   border-color: var(--mm-primary);
-  background: #fff8f4;
-  box-shadow: 0 4px 14px rgba(255, 107, 53, 0.12);
+  background: var(--mm-color-primary-softer);
+  box-shadow: 0 4px 14px var(--mm-primary-glow);
 }
 .addr-top {
   display: flex;
@@ -401,7 +412,7 @@ onMounted(init)
   height: 22px;
   border-radius: 50%;
   background: var(--mm-primary);
-  color: #fff;
+  color: var(--mm-bg-card);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -422,7 +433,7 @@ onMounted(init)
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 14px;
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   border-bottom: 1px solid var(--mm-border);
   font-size: 13px;
 }
@@ -443,7 +454,7 @@ onMounted(init)
   width: 58px;
   height: 58px;
   border-radius: 8px;
-  background: #f5f6f8;
+  background: var(--mm-bg-page);
   overflow: hidden;
   flex-shrink: 0;
   display: flex;
@@ -477,8 +488,8 @@ onMounted(init)
   flex-wrap: wrap;
 }
 .virtual-chip {
-  background: #eef6ff;
-  color: #3b82f6;
+  background: var(--mm-color-info-soft);
+  color: var(--mm-color-info);
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 11px;
@@ -506,7 +517,7 @@ onMounted(init)
   justify-content: flex-end;
   gap: 18px;
   padding: 10px 14px;
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   border-top: 1px solid var(--mm-border);
   font-size: 13px;
   color: var(--mm-text-secondary);
@@ -515,7 +526,7 @@ onMounted(init)
   color: var(--mm-text);
 }
 .shop-foot b.free {
-  color: #16a34a;
+  color: var(--mm-color-success);
 }
 .summary-card {
   position: sticky;
@@ -526,7 +537,7 @@ onMounted(init)
   font-size: 17px;
 }
 .summary-address {
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   border: 1px dashed var(--mm-border);
   border-radius: 8px;
   padding: 10px 12px;

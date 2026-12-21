@@ -1,13 +1,21 @@
 <script setup>
-import { resolveFileUrl } from '../../config'
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, ShoppingBag } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
+import { resolveFileUrl } from '../../config'
 import { orderApi } from '../../api'
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import MmPrice from '../../components/ui/MmPrice.vue'
+import MmButton from '../../components/ui/MmButton.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
 
 const router = useRouter()
+const { isMobile } = useBreakpoint()
 const loading = ref(true)
+const error = ref(false)
 const orders = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -43,6 +51,7 @@ function specText (spec) {
 
 async function load () {
   loading.value = true
+  error.value = false
   try {
     const res = await orderApi.list({
       status: status.value || undefined,
@@ -52,6 +61,8 @@ async function load () {
     })
     orders.value = res.list || []
     total.value = res.total || 0
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }
@@ -68,6 +79,12 @@ function doSearch () {
   load()
 }
 
+function changePage (p) {
+  page.value = p
+  load()
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
 function cancelOrder (order) {
   ElMessageBox.confirm(`确定取消订单 ${order.orderNo} 吗？取消后占用的库存会立即释放。`, '取消订单', {
     type: 'warning',
@@ -75,14 +92,17 @@ function cancelOrder (order) {
     cancelButtonText: '再想想'
   })
     .then(async () => {
-      await orderApi.cancel(order.id)
-      ElMessage.success('订单已取消')
-      load()
+      try {
+        await orderApi.cancel(order.id)
+        ElMessage.success('订单已取消')
+        load()
+      } catch (e) {
+        ElMessage.error(e?.message || '取消订单失败，请稍后再试')
+      }
     })
     .catch(() => {})
 }
 
-watch(page, load)
 onMounted(load)
 </script>
 
@@ -90,24 +110,33 @@ onMounted(load)
   <div class="mm-page orders-page">
     <div class="page-head">
       <div>
-        <h1 class="page-title">📦 我的订单</h1>
-        <div class="mm-muted">多店铺订单统一结算，按店铺拆分子订单</div>
+        <h1 class="page-title">我的订单</h1>
+        <div class="mm-muted page-sub">多店铺订单统一结算，按店铺拆分子订单</div>
       </div>
       <div class="head-search">
-        <el-button @click="router.push('/aftersales')">🛡️ 退款/售后</el-button>
-        <el-button @click="router.push('/addresses')">收货地址</el-button>
-        <el-input v-model="keyword" placeholder="搜索订单号" clearable style="width: 220px" @keyup.enter="doSearch" @clear="doSearch">
+        <MmButton @click="router.push('/aftersales')">退款/售后</MmButton>
+        <MmButton @click="router.push('/addresses')">收货地址</MmButton>
+        <el-input
+          v-model="keyword"
+          placeholder="搜索订单号"
+          clearable
+          class="order-search-input"
+          @keyup.enter="doSearch"
+          @clear="doSearch"
+        >
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <el-button @click="doSearch">搜索</el-button>
+        <MmButton type="primary" @click="doSearch">搜索</MmButton>
       </div>
     </div>
 
-    <div class="mm-card tab-card">
+    <!-- 状态筛选 -->
+    <div class="tab-card">
       <div class="status-tabs">
         <button
           v-for="t in tabs"
           :key="t.value"
+          type="button"
           class="status-tab"
           :class="{ active: status === t.value }"
           @click="changeTab(t.value)"
@@ -117,73 +146,86 @@ onMounted(load)
       </div>
     </div>
 
-    <div v-if="loading" class="mm-card" style="min-height: 220px" v-loading="true"></div>
+    <!-- 加载中：骨架屏 -->
+    <MmSkeleton v-if="loading" type="list" :count="3" />
 
-    <div v-else-if="!orders.length" class="mm-card empty-box">
-      <div class="empty-emoji">🧾</div>
-      <div class="empty-title">暂无相关订单</div>
-      <div class="mm-muted">去商城逛逛，发现喜欢的商品吧</div>
-      <el-button type="primary" round style="margin-top: 16px" @click="router.push('/products')">去逛逛</el-button>
+    <!-- 加载失败：错误重试 -->
+    <div v-else-if="error" class="state-card">
+      <MmError title="订单加载失败了" description="网络好像开小差了，点一下再试试" @retry="load" />
     </div>
 
-    <template v-else>
-      <div v-for="o in orders" :key="o.id" class="mm-card order-card">
-        <div class="order-head">
-          <div class="order-meta">
-            <span class="order-no">订单号：{{ o.orderNo }}</span>
-            <span class="order-time">{{ o.createdAt?.replace('T', ' ') }}</span>
-          </div>
-          <el-tag :type="statusMeta[o.status]?.type || 'info'" effect="light" round>
-            {{ statusMeta[o.status]?.text || o.statusText }}
-          </el-tag>
-        </div>
+    <!-- 空状态 -->
+    <div v-else-if="!orders.length" class="state-card">
+      <MmEmpty icon="🧾" title="暂无相关订单" description="去商城逛逛，发现喜欢的商品吧">
+        <MmButton type="primary" @click="router.push('/products')">去逛逛</MmButton>
+      </MmEmpty>
+    </div>
 
-        <div class="order-body" @click="router.push(`/orders/${o.id}`)">
-          <div v-for="shop in o.shops" :key="shop.subOrderId" class="shop-row">
-            <div class="shop-label">🏪 {{ shop.shopName }}</div>
-            <div class="shop-goods">
-              <div v-for="it in shop.items" :key="it.id" class="mini-item">
-                <div class="mini-img">
-                  <img v-if="it.imageUrl" :src="resolveFileUrl(it.imageUrl)" :alt="it.spuName" />
-                  <span v-else>🐱</span>
-                </div>
-                <div class="mini-info">
-                  <div class="mini-name">{{ it.spuName }}</div>
-                  <div class="mini-spec">
-                    <span v-if="specText(it.spec)">{{ specText(it.spec) }}</span>
-                    <span v-else class="mm-muted">默认规格</span>
-                    <span v-if="it.productType === 'VIRTUAL'" class="virtual-chip">虚拟</span>
+    <!-- 订单列表 -->
+    <template v-else>
+      <div class="order-list">
+        <div v-for="o in orders" :key="o.id" class="order-card">
+          <div class="order-head">
+            <div class="order-meta">
+              <span class="order-no">订单号：{{ o.orderNo }}</span>
+              <span class="order-time">{{ o.createdAt?.replace('T', ' ') }}</span>
+            </div>
+            <span class="status-tag" :class="`st-${statusMeta[o.status]?.type || 'info'}`">
+              {{ statusMeta[o.status]?.text || o.statusText }}
+            </span>
+          </div>
+
+          <div class="order-body" @click="router.push(`/orders/${o.id}`)">
+            <div v-for="shop in o.shops" :key="shop.subOrderId" class="shop-row">
+              <div class="shop-label"><span aria-hidden="true">🏪</span> {{ shop.shopName }}</div>
+              <div class="shop-goods">
+                <div v-for="it in shop.items" :key="it.id" class="mini-item">
+                  <div class="mini-img">
+                    <img v-if="it.imageUrl" :src="resolveFileUrl(it.imageUrl)" :alt="it.spuName" loading="lazy" decoding="async" />
+                    <span v-else aria-hidden="true">🐱</span>
                   </div>
+                  <div class="mini-info">
+                    <div class="mini-name">{{ it.spuName }}</div>
+                    <div class="mini-spec">
+                      <span v-if="specText(it.spec)">{{ specText(it.spec) }}</span>
+                      <span v-else>默认规格</span>
+                      <span v-if="it.productType === 'VIRTUAL'" class="virtual-chip">虚拟</span>
+                    </div>
+                  </div>
+                  <div class="mini-price">¥{{ Number(it.unitPrice).toFixed(2) }} × {{ it.quantity }}</div>
                 </div>
-                <div class="mini-price">¥{{ Number(it.unitPrice).toFixed(2) }} × {{ it.quantity }}</div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div class="order-foot">
-          <div class="foot-summary">
-            共 {{ o.totalQuantity }} 件 · 货款 ¥{{ Number(o.goodsAmount).toFixed(2) }} · 运费 ¥{{ Number(o.freightAmount).toFixed(2) }}
-            <span v-if="Number(o.refundedAmount || 0) > 0" class="refunded">已退款 ¥{{ Number(o.refundedAmount).toFixed(2) }}</span>
-            <span class="payable">实付/应付 <b>¥{{ Number(o.payableAmount).toFixed(2) }}</b></span>
-          </div>
-          <div class="foot-actions">
-            <el-button v-if="o.status === 'PENDING_PAYMENT'" @click="cancelOrder(o)">取消订单</el-button>
-            <el-button v-if="o.status === 'PENDING_PAYMENT'" type="primary" round @click="router.push(`/orders/${o.id}`)">
-              去支付
-            </el-button>
-            <el-button v-else @click="router.push(`/orders/${o.id}`)">查看详情</el-button>
+          <div class="order-foot">
+            <div class="foot-summary">
+              <span class="fs-meta">共 {{ o.totalQuantity }} 件 · 货款 ¥{{ Number(o.goodsAmount).toFixed(2) }} · 运费 ¥{{ Number(o.freightAmount).toFixed(2) }}</span>
+              <span v-if="Number(o.refundedAmount || 0) > 0" class="refunded">已退款 ¥{{ Number(o.refundedAmount).toFixed(2) }}</span>
+              <span class="payable">
+                <span class="payable-label">实付/应付</span>
+                <MmPrice :value="o.payableAmount" size="md" />
+              </span>
+            </div>
+            <div class="foot-actions">
+              <MmButton v-if="o.status === 'PENDING_PAYMENT'" @click="cancelOrder(o)">取消订单</MmButton>
+              <MmButton v-if="o.status === 'PENDING_PAYMENT'" type="primary" @click="router.push(`/orders/${o.id}`)">去支付</MmButton>
+              <MmButton v-else @click="router.push(`/orders/${o.id}`)">查看详情</MmButton>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="mm-pagination">
+      <div class="mm-pagination" v-if="total > size">
         <el-pagination
-          v-model:current-page="page"
+          :current-page="page"
           :page-size="size"
           :total="total"
+          :small="isMobile"
+          :pager-count="isMobile ? 5 : 7"
           layout="total, prev, pager, next"
           background
+          @current-change="changePage"
         />
       </div>
     </template>
@@ -191,286 +233,340 @@ onMounted(load)
 </template>
 
 <style scoped>
+.orders-page {
+  padding-top: var(--mm-space-4);
+}
+
 .page-head {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 16px;
   flex-wrap: wrap;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
 }
-.page-title {
-  margin: 0 0 6px;
-  font-size: 24px;
+
+.page-head .page-title {
+  margin-bottom: var(--mm-space-1);
 }
+
+.page-sub {
+  font-size: var(--mm-font-xs);
+}
+
 .head-search {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mm-space-2);
 }
+
+.order-search-input {
+  width: 220px;
+}
+
 .tab-card {
-  padding: 10px 14px;
-  margin-bottom: 16px;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  padding: var(--mm-space-2) var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
 }
+
 .status-tabs {
   display: flex;
-  gap: 6px;
+  gap: var(--mm-space-1);
   overflow-x: auto;
+  scrollbar-width: none;
 }
+
+.status-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .status-tab {
+  flex-shrink: 0;
   border: none;
   background: transparent;
-  padding: 8px 16px;
-  border-radius: 999px;
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
+  padding: var(--mm-space-2) var(--mm-space-3);
+  min-height: var(--mm-control-h-pc);
+  border-radius: var(--mm-radius-sm);
   cursor: pointer;
-  font-size: 14px;
-  color: var(--mm-text-secondary);
   white-space: nowrap;
-  transition: all 0.2s;
-  font-family: inherit;
+  transition: color var(--mm-transition), background-color var(--mm-transition);
 }
+
 .status-tab:hover {
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
+  color: var(--mm-color-primary);
 }
+
 .status-tab.active {
-  background: var(--mm-primary);
-  color: #fff;
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
   font-weight: 600;
 }
-.empty-box {
-  text-align: center;
-  padding: 54px 20px;
+
+.state-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  padding: var(--mm-space-4);
+  min-height: 240px;
 }
-.empty-emoji {
-  font-size: 42px;
-  margin-bottom: 8px;
+
+.order-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-3);
 }
-.empty-title {
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
+
 .order-card {
-  padding: 0;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
   overflow: hidden;
 }
-.order-card + .order-card {
-  margin-top: 14px;
-}
+
 .order-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 10px;
-  padding: 12px 18px;
-  background: #fafbfc;
+  justify-content: space-between;
+  gap: var(--mm-space-2);
+  padding: var(--mm-space-3) var(--mm-space-4);
   border-bottom: 1px solid var(--mm-border);
-  flex-wrap: wrap;
 }
+
 .order-meta {
   display: flex;
-  gap: 14px;
-  align-items: center;
   flex-wrap: wrap;
-  font-size: 13px;
+  align-items: baseline;
+  gap: var(--mm-space-1) var(--mm-space-3);
+  min-width: 0;
 }
+
 .order-no {
+  font-size: var(--mm-font-sm);
   font-weight: 600;
-  color: var(--mm-text);
+  color: var(--mm-text-1);
 }
+
 .order-time {
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
+
+.status-tag {
+  flex-shrink: 0;
+  padding: 2px var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+}
+
+.st-warning {
+  color: var(--mm-color-warning);
+  background: var(--mm-color-warning-soft);
+}
+
+.st-primary {
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+}
+
+.st-success {
+  color: var(--mm-color-success);
+  background: var(--mm-color-success-soft);
+}
+
+.st-info {
+  color: var(--mm-text-2);
+  background: var(--mm-bg-subtle);
+}
+
 .order-body {
-  padding: 6px 18px;
+  padding: var(--mm-space-3) var(--mm-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-3);
   cursor: pointer;
 }
+
 .shop-row {
-  padding: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-2);
 }
-.shop-row + .shop-row {
-  border-top: 1px dashed var(--mm-border);
-}
+
 .shop-label {
-  font-size: 13px;
+  font-size: var(--mm-font-xs);
   font-weight: 600;
-  margin-bottom: 8px;
-  color: var(--mm-text-secondary);
+  color: var(--mm-text-2);
 }
+
 .shop-goods {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--mm-space-2);
 }
+
 .mini-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--mm-space-3);
 }
+
 .mini-img {
-  width: 52px;
-  height: 52px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #f5f6f8;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--mm-radius-sm);
+  overflow: hidden;
+  background: var(--mm-bg-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 24px;
+  color: var(--mm-text-3);
 }
+
 .mini-img img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
+
 .mini-info {
   flex: 1;
   min-width: 0;
-}
-.mini-name {
-  font-size: 14px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mini-spec {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--mm-text-secondary);
   display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.virtual-chip {
-  background: #eef6ff;
-  color: #3b82f6;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-}
-.mini-price {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
-  white-space: nowrap;
-}
-.order-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 18px;
-  border-top: 1px solid var(--mm-border);
-}
-.foot-summary {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
-}
-.refunded {
-  margin-left: 10px;
-  color: #d94b4b;
-}
-.payable {
-  margin-left: 10px;
-  color: var(--mm-text);
-}
-.payable b {
-  color: var(--mm-primary);
-  font-size: 19px;
-}
-.foot-actions {
-  display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
 }
 
-@media (max-width: 768px) {
-  .page-title {
-    font-size: 20px;
+.mini-name {
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini-spec {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+}
+
+.virtual-chip {
+  padding: 0 var(--mm-space-1);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-accent-soft);
+  color: var(--mm-color-accent);
+  font-size: var(--mm-font-xs);
+}
+
+.mini-price {
+  flex-shrink: 0;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+  white-space: nowrap;
+}
+
+.order-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--mm-space-3);
+  padding: var(--mm-space-3) var(--mm-space-4);
+  background: var(--mm-bg-page);
+}
+
+.foot-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--mm-space-1) var(--mm-space-3);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.fs-meta {
+  color: var(--mm-text-3);
+}
+
+.refunded {
+  color: var(--mm-color-success);
+}
+
+.payable {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--mm-space-1);
+}
+
+.payable-label {
+  color: var(--mm-text-2);
+}
+
+.foot-actions {
+  display: flex;
+  gap: var(--mm-space-2);
+  margin-left: auto;
+}
+
+@media (max-width: 767px) {
+  .orders-page {
+    padding-top: var(--mm-space-3);
+  }
+
+  .page-sub {
+    display: none;
   }
 
   .head-search {
     width: 100%;
-    flex-wrap: wrap;
   }
 
-  .head-search .el-input {
-    flex: 1 1 160px;
-    width: auto !important;
-    min-width: 0;
+  .order-search-input {
+    flex: 1;
+    min-width: 140px;
+    width: auto;
   }
 
-  .head-search .el-button {
-    margin-left: 0;
-  }
-
-  .tab-card {
-    padding: 8px 10px;
-    margin-bottom: 12px;
-  }
-
-  .status-tabs {
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .status-tabs::-webkit-scrollbar {
-    display: none;
+  .status-tab {
+    min-height: var(--mm-control-h);
   }
 
   .order-head {
-    padding: 10px 12px;
-  }
-
-  .order-meta {
-    gap: 4px 10px;
-    font-size: 12px;
+    padding: var(--mm-space-3);
   }
 
   .order-body {
-    padding: 4px 12px;
-  }
-
-  .mini-item {
-    gap: 10px;
-  }
-
-  .mini-img {
-    width: 46px;
-    height: 46px;
-  }
-
-  .mini-name {
-    font-size: 13px;
-  }
-
-  .mini-price {
-    font-size: 12px;
+    padding: var(--mm-space-3);
   }
 
   .order-foot {
-    padding: 10px 12px;
-  }
-
-  .foot-summary {
-    width: 100%;
-    font-size: 12px;
-    line-height: 1.7;
-  }
-
-  .payable {
-    display: block;
-    margin-left: 0;
+    padding: var(--mm-space-3);
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .foot-actions {
     width: 100%;
-    justify-content: flex-end;
+    margin-left: 0;
   }
 
-  .foot-actions :deep(.el-button) {
-    margin-left: 0;
+  .foot-actions > :deep(.mm-btn) {
+    flex: 1;
   }
 }
 </style>

@@ -1,0 +1,245 @@
+/* ============================================================
+ * 喵喵购物 · 设计令牌（Design Tokens）
+ * 方向 B：淘宝系 · 橙红
+ * 约定：页面与组件的颜色 / 字号 / 间距 / 圆角 / 阴影一律引用本文件变量，
+ *       不允许在业务代码里随手写色值和像素。
+ * ============================================================ */
+:root {
+  /* ---------- 品牌色 ---------- */
+  --mm-color-primary: #ff5000;
+  --mm-color-primary-hover: #ff6a1f;
+  --mm-color-primary-active: #e04600;
+  --mm-color-primary-soft: #fff1e8;
+  --mm-color-primary-softer: #fff8f3;
+
+  /* 品牌色派生（供 Element Plus / Vant 主题映射使用） */
+  --mm-primary-3: #ff7a33;
+  --mm-primary-5: #ffa77f;
+  --mm-primary-7: #ffcab3;
+  --mm-primary-8: #ffdbcc;
+  --mm-primary-9: #ffede5;
+  --mm-primary-dark: #cc4000;
+
+  /* 辅色：活动红（角标、促销、标签） */
+  --mm-color-accent: #ff2e4d;
+  --mm-color-accent-soft: #ffecef;
+
+  /* 点缀：暖黄（优惠券、评分、高亮） */
+  --mm-color-gold: #ffb300;
+  --mm-color-gold-soft: #fff6db;
+
+  /* ---------- 背景 ---------- */
+  --mm-bg-page: #f7f6f4;
+  --mm-bg-card: #ffffff;
+  --mm-bg-subtle: #f2f1ee;
+  --mm-bg-mask: rgba(20, 16, 12, 0.45);
+
+  /* ---------- 文字三级灰 ---------- */
+  --mm-text-1: #1f1f1f;
+  --mm-text-2: #5c5c5c;
+  --mm-text-3: #9a9a9a;
+  --mm-text-inverse: #ffffff;
+
+  /* ---------- 边框 ---------- */
+  --mm-border: #edeae6;
+  --mm-border-strong: #ddd8d2;
+
+  /* ---------- 价格色 & 语义色 ---------- */
+  --mm-color-price: #ff3b00;
+  --mm-color-price-soft: #fff0ea;
+  --mm-color-success: #00b578;
+  --mm-color-success-soft: #e6f8f2;
+  --mm-color-warning: #ff8f1f;
+  --mm-color-warning-soft: #fff3e5;
+  --mm-color-error: #f53f3f;
+  --mm-color-error-soft: #ffecec;
+  --mm-color-info: #2563eb;
+  --mm-color-info-soft: #eef4ff;
+  --mm-color-purple: #6d4bd8;
+  --mm-color-purple-soft: #f3f0ff;
+
+  /* ---------- 遮罩 / 高亮叠层 ---------- */
+  --mm-overlay-soft: rgba(20, 16, 12, 0.06);
+  --mm-overlay: rgba(20, 16, 12, 0.1);
+  --mm-overlay-strong: rgba(20, 16, 12, 0.18);
+  --mm-primary-glow: rgba(255, 80, 0, 0.12);
+  --mm-inverse-95: rgba(255, 255, 255, 0.95);
+  --mm-inverse-25: rgba(255, 255, 255, 0.25);
+  --mm-inverse-20: rgba(255, 255, 255, 0.2);
+
+  /* ---------- 字号阶梯 12 / 14 / 16 / 20 / 24 ---------- */
+  --mm-font-xs: 12px;
+  --mm-font-sm: 14px;
+  --mm-font-md: 16px;
+  --mm-font-lg: 20px;
+  --mm-font-xl: 24px;
+  --mm-font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --mm-line-height: 1.5;
+
+  /* ---------- 间距阶梯 4 / 8 / 12 / 16 / 24 ---------- */
+  --mm-space-1: 4px;
+  --mm-space-2: 8px;
+  --mm-space-3: 12px;
+  --mm-space-4: 16px;
+  --mm-space-5: 24px;
+
+  /* ---------- 圆角 8 / 12（另含胶囊与圆形） ---------- */
+  --mm-radius-sm: 8px;
+  --mm-radius-md: 12px;
+  --mm-radius-pill: 999px;
+  --mm-radius-circle: 50%;
+
+  /* ---------- 阴影两级 ---------- */
+  --mm-shadow-1: 0 1px 2px rgba(31, 31, 31, 0.04), 0 2px 8px rgba(31, 31, 31, 0.04);
+  --mm-shadow-2: 0 8px 24px rgba(31, 31, 31, 0.1);
+
+  /* ---------- 尺寸与动效 ---------- */
+  --mm-control-h: 44px;       /* 移动端最小可点高度 */
+  --mm-control-h-pc: 36px;    /* PC 端常规控件高度 */
+  --mm-control-h-sm: 32px;    /* 紧凑控件高度 */
+  --mm-header-h: 64px;
+  --mm-tabbar-h: 56px;
+  --mm-page-max: 1200px;
+  --mm-transition: 0.2s ease;
+
+  /* ---------- 层级 ---------- */
+  --mm-z-header: 100;
+  --mm-z-tabbar: 110;
+  --mm-z-drawer: 2000;
+}
+
+/* ============================================================
+ * 映射：Element Plus（PC 端组件库）
+ * ============================================================ */
+:root {
+  --el-color-primary: var(--mm-color-primary);
+  --el-color-primary-light-3: var(--mm-primary-3);
+  --el-color-primary-light-5: var(--mm-primary-5);
+  --el-color-primary-light-7: var(--mm-primary-7);
+  --el-color-primary-light-8: var(--mm-primary-8);
+  --el-color-primary-light-9: var(--mm-primary-9);
+  --el-color-primary-dark-2: var(--mm-primary-dark);
+  --el-color-success: var(--mm-color-success);
+  --el-color-warning: var(--mm-color-warning);
+  --el-color-error: var(--mm-color-error);
+  --el-color-danger: var(--mm-color-error);
+  --el-color-info: var(--mm-text-3);
+  --el-text-color-primary: var(--mm-text-1);
+  --el-text-color-regular: var(--mm-text-2);
+  --el-text-color-secondary: var(--mm-text-3);
+  --el-text-color-placeholder: var(--mm-text-3);
+  --el-border-color: var(--mm-border);
+  --el-border-color-light: var(--mm-border);
+  --el-border-color-lighter: var(--mm-border);
+  --el-border-color-extra-light: var(--mm-bg-subtle);
+  --el-fill-color-blank: var(--mm-bg-card);
+  --el-fill-color-light: var(--mm-bg-subtle);
+  --el-fill-color-lighter: var(--mm-bg-page);
+  --el-bg-color: var(--mm-bg-card);
+  --el-bg-color-page: var(--mm-bg-page);
+  --el-border-radius-base: var(--mm-radius-sm);
+  --el-border-radius-small: var(--mm-radius-sm);
+  --el-font-family: var(--mm-font-family);
+  --el-font-size-base: var(--mm-font-sm);
+  --el-font-size-small: var(--mm-font-xs);
+  --el-box-shadow-light: var(--mm-shadow-1);
+  --el-box-shadow: var(--mm-shadow-2);
+}
+
+/* ============================================================
+ * 映射：Vant 4（移动端组件库）
+ * ============================================================ */
+:root {
+  --van-primary-color: var(--mm-color-primary);
+  --van-success-color: var(--mm-color-success);
+  --van-danger-color: var(--mm-color-error);
+  --van-warning-color: var(--mm-color-warning);
+  --van-text-color: var(--mm-text-1);
+  --van-text-color-2: var(--mm-text-2);
+  --van-text-color-3: var(--mm-text-3);
+  --van-background: var(--mm-bg-page);
+  --van-background-2: var(--mm-bg-card);
+  --van-background-3: var(--mm-bg-card);
+  --van-border-color: var(--mm-border);
+  --van-active-color: var(--mm-bg-subtle);
+  --van-radius-sm: var(--mm-radius-sm);
+  --van-radius-md: var(--mm-radius-sm);
+  --van-radius-lg: var(--mm-radius-md);
+  --van-radius-max: var(--mm-radius-pill);
+  --van-font-size-xs: var(--mm-font-xs);
+  --van-font-size-sm: var(--mm-font-sm);
+  --van-font-size-md: var(--mm-font-sm);
+  --van-font-size-lg: var(--mm-font-md);
+  --van-font-bold: 600;
+
+  --van-button-default-height: var(--mm-control-h);
+  --van-button-default-font-size: var(--mm-font-md);
+  --van-button-normal-font-size: var(--mm-font-sm);
+  --van-button-small-height: var(--mm-control-h-sm);
+  --van-button-primary-background: var(--mm-color-primary);
+  --van-button-primary-border-color: var(--mm-color-primary);
+  --van-button-default-color: var(--mm-text-1);
+  --van-button-default-border-color: var(--mm-border-strong);
+
+  --van-search-background: transparent;
+  --van-search-content-background: var(--mm-bg-subtle);
+  --van-search-padding: var(--mm-space-2) var(--mm-space-3);
+  --van-search-input-height: 36px;
+
+  --van-tabbar-height: var(--mm-tabbar-h);
+  --van-tabbar-background: var(--mm-bg-card);
+  --van-tabbar-item-text-color: var(--mm-text-2);
+  --van-tabbar-item-active-color: var(--mm-color-primary);
+  --van-tabbar-item-font-size: var(--mm-font-xs);
+  --van-tabbar-item-active-background: transparent;
+
+  --van-tag-primary-color: var(--mm-color-primary);
+  --van-tag-danger-color: var(--mm-color-accent);
+  --van-tag-warning-color: var(--mm-color-gold);
+  --van-tag-radius: var(--mm-radius-sm);
+
+  --van-popup-round-radius: var(--mm-radius-md);
+  --van-popup-background: var(--mm-bg-card);
+  --van-overlay-background: var(--mm-bg-mask);
+
+  --van-cell-background: var(--mm-bg-card);
+  --van-cell-text-color: var(--mm-text-1);
+  --van-cell-value-color: var(--mm-text-2);
+  --van-cell-border-color: var(--mm-border);
+  --van-cell-font-size: var(--mm-font-sm);
+  --van-cell-vertical-padding: var(--mm-space-3);
+  --van-cell-horizontal-padding: var(--mm-space-4);
+
+  --van-field-label-color: var(--mm-text-1);
+  --van-field-input-text-color: var(--mm-text-1);
+  --van-field-placeholder-text-color: var(--mm-text-3);
+
+  --van-empty-description-color: var(--mm-text-3);
+  --van-empty-description-font-size: var(--mm-font-sm);
+  --van-empty-image-size: 96px;
+
+  --van-skeleton-paragraph-background: var(--mm-bg-subtle);
+  --van-skeleton-title-background: var(--mm-bg-subtle);
+  --van-skeleton-animation-background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--mm-bg-card) 50%, rgba(255, 255, 255, 0) 100%);
+
+  --van-dialog-radius: var(--mm-radius-md);
+  --van-dialog-background: var(--mm-bg-card);
+  --van-dialog-confirm-button-text-color: var(--mm-color-primary);
+  --van-toast-radius: var(--mm-radius-sm);
+  --van-toast-background: rgba(20, 16, 12, 0.85);
+  --van-toast-font-size: var(--mm-font-sm);
+  --van-loading-spinner-color: var(--mm-color-primary);
+  --van-pull-refresh-head-text-color: var(--mm-text-3);
+  --van-dropdown-menu-title-font-size: var(--mm-font-sm);
+  --van-dropdown-menu-title-text-color: var(--mm-text-1);
+  --van-dropdown-menu-title-active-text-color: var(--mm-color-primary);
+  --van-dropdown-menu-background: var(--mm-bg-card);
+  --van-step-active-color: var(--mm-color-primary);
+  --van-step-process-text-color: var(--mm-text-1);
+  --van-step-finish-line-color: var(--mm-color-success);
+  --van-step-finish-text-color: var(--mm-text-2);
+  --van-step-line-color: var(--mm-border);
+  --van-checkbox-checked-icon-color: var(--mm-color-primary);
+  --van-radio-checked-icon-color: var(--mm-color-primary);
+  --van-switch-on-background: var(--mm-color-primary);
+}

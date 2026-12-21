@@ -5,11 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
 import { orderApi, paymentApi } from '../../api'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmError from '../../components/ui/MmError.vue'
 
 const route = useRoute()
 const router = useRouter()
 
 const loading = ref(true)
+const error = ref(false)
 const order = ref(null)
 const paying = ref(false)
 const cancelling = ref(false)
@@ -108,11 +111,12 @@ function applyOrder (data) {
 
 async function load () {
   loading.value = true
+  error.value = false
   try {
     const data = await orderApi.detail(route.params.id)
     applyOrder(data)
   } catch (e) {
-    setTimeout(() => router.replace('/orders'), 600)
+    error.value = true
   } finally {
     loading.value = false
   }
@@ -297,7 +301,13 @@ onBeforeUnmount(() => {
       <el-button text type="primary" @click="router.push('/aftersales')">🛡️ 退款/售后记录</el-button>
     </div>
 
-    <div v-if="loading && !order" class="mm-card" style="min-height: 260px" v-loading="true"></div>
+    <div v-if="loading && !order" class="mm-card state-card">
+      <MmSkeleton type="detail" />
+    </div>
+
+    <div v-else-if="error && !order" class="mm-card state-card">
+      <MmError title="订单详情加载失败了" description="别着急，订单还在，点一下重新加载" :loading="loading" @retry="load" />
+    </div>
 
     <template v-else-if="order">
       <!-- 状态横幅 -->
@@ -664,6 +674,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.state-card { min-height: 260px; }
 .detail-top {
   margin-bottom: 8px;
   display: flex;
@@ -671,16 +682,16 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 .status-banner.st-shipped {
-  background: linear-gradient(120deg, #eef5ff 0%, #ffffff 100%);
-  border-color: #cfe0ff;
+  background: linear-gradient(120deg, var(--mm-color-info-soft) 0%, var(--mm-bg-card) 100%);
+  border-color: var(--mm-color-info-soft);
 }
 .status-banner.st-completed {
-  background: linear-gradient(120deg, #edfbf3 0%, #ffffff 100%);
-  border-color: #c6efd8;
+  background: linear-gradient(120deg, var(--mm-color-success-soft) 0%, var(--mm-bg-card) 100%);
+  border-color: var(--mm-color-success-soft);
 }
 .status-banner.st-refunded {
-  background: linear-gradient(120deg, #f5f6f8 0%, #ffffff 100%);
-  border-color: #e2e5ea;
+  background: linear-gradient(120deg, var(--mm-bg-page) 0%, var(--mm-bg-card) 100%);
+  border-color: var(--mm-border);
 }
 .sub-head-right {
   display: flex;
@@ -690,20 +701,20 @@ onBeforeUnmount(() => {
 .virtual-box {
   margin-top: 10px;
   margin-left: 70px;
-  background: #f3f0ff;
-  border: 1px dashed #cfc4ff;
+  background: var(--mm-color-purple-soft);
+  border: 1px dashed var(--mm-color-purple-soft);
   border-radius: 8px;
   padding: 10px 12px;
 }
 .vb-label {
   font-size: 12px;
-  color: #6d4bd8;
+  color: var(--mm-color-purple);
   font-weight: 600;
   margin-bottom: 4px;
 }
 .vb-content {
   font-size: 13px;
-  color: #333;
+  color: var(--mm-text-1);
   word-break: break-all;
   line-height: 1.6;
 }
@@ -723,10 +734,10 @@ onBeforeUnmount(() => {
 }
 .deliveries-box {
   margin: 0 14px 12px;
-  border: 1px dashed #cfd8e3;
+  border: 1px dashed var(--mm-border-strong);
   border-radius: 10px;
   padding: 10px 12px;
-  background: #fbfcfe;
+  background: var(--mm-bg-page);
 }
 .deliveries-title {
   font-size: 13px;
@@ -737,7 +748,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--mm-border);
   border-radius: 8px;
   padding: 10px 12px;
-  background: #fff;
+  background: var(--mm-bg-card);
 }
 .delivery-card + .delivery-card {
   margin-top: 8px;
@@ -769,7 +780,7 @@ onBeforeUnmount(() => {
 }
 .dv-item-chip {
   font-size: 12px;
-  background: #f5f6f8;
+  background: var(--mm-bg-page);
   border-radius: 4px;
   padding: 2px 8px;
 }
@@ -791,7 +802,7 @@ onBeforeUnmount(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #c9cdd4;
+  background: var(--mm-border-strong);
   flex-shrink: 0;
 }
 .dv-dot.active {
@@ -802,15 +813,15 @@ onBeforeUnmount(() => {
   color: var(--mm-text);
 }
 .dv-trace-time {
-  color: #9ca3af;
+  color: var(--mm-text-3);
   white-space: nowrap;
 }
 .amount-line.refund {
-  color: #d94b4b;
+  color: var(--mm-color-error);
 }
 .refund-item {
-  border: 1px solid #ffe0d2;
-  background: #fffaf7;
+  border: 1px solid var(--mm-primary-8);
+  background: var(--mm-color-primary-softer);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 12px;
@@ -829,7 +840,7 @@ onBeforeUnmount(() => {
   word-break: break-all;
 }
 .rf-amount {
-  color: #d94b4b;
+  color: var(--mm-color-error);
   font-size: 15px;
   font-weight: 700;
 }
@@ -842,13 +853,13 @@ onBeforeUnmount(() => {
 }
 .rf-time {
   margin-top: 4px;
-  color: #9ca3af;
+  color: var(--mm-text-3);
 }
 .as-goods-preview {
   display: flex;
   gap: 12px;
   align-items: center;
-  background: #fafafa;
+  background: var(--mm-bg-page);
   border-radius: 10px;
   padding: 12px;
 }
@@ -856,7 +867,7 @@ onBeforeUnmount(() => {
   width: 56px;
   height: 56px;
   border-radius: 8px;
-  background: #f0f0f0;
+  background: var(--mm-bg-page);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -876,18 +887,18 @@ onBeforeUnmount(() => {
 .agp-virtual {
   margin-top: 4px;
   font-size: 12px;
-  color: #6d4bd8;
+  color: var(--mm-color-purple);
 }
 .as-refund-tip {
-  background: #fff7f0;
-  border: 1px solid #ffe2cc;
+  background: var(--mm-color-primary-softer);
+  border: 1px solid var(--mm-primary-8);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 13px;
   line-height: 1.6;
 }
 .as-refund-tip b {
-  color: #d94b4b;
+  color: var(--mm-color-error);
   font-size: 16px;
 }
 @media (max-width: 900px) {
@@ -914,21 +925,21 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   border-radius: 14px;
   padding: 22px 24px;
-  background: linear-gradient(120deg, #fff7f2 0%, #ffffff 100%);
-  border: 1px solid #ffe0d2;
+  background: linear-gradient(120deg, var(--mm-color-primary-softer) 0%, var(--mm-bg-card) 100%);
+  border: 1px solid var(--mm-primary-8);
   margin-bottom: 16px;
 }
 .status-banner.st-payment_review {
-  background: linear-gradient(120deg, #eef5ff 0%, #ffffff 100%);
-  border-color: #cfe0ff;
+  background: linear-gradient(120deg, var(--mm-color-info-soft) 0%, var(--mm-bg-card) 100%);
+  border-color: var(--mm-color-info-soft);
 }
 .status-banner.st-paid {
-  background: linear-gradient(120deg, #edfbf3 0%, #ffffff 100%);
-  border-color: #c6efd8;
+  background: linear-gradient(120deg, var(--mm-color-success-soft) 0%, var(--mm-bg-card) 100%);
+  border-color: var(--mm-color-success-soft);
 }
 .status-banner.st-cancelled {
-  background: linear-gradient(120deg, #f5f6f8 0%, #ffffff 100%);
-  border-color: #e2e5ea;
+  background: linear-gradient(120deg, var(--mm-bg-page) 0%, var(--mm-bg-card) 100%);
+  border-color: var(--mm-border);
 }
 .banner-left {
   display: flex;
@@ -969,8 +980,8 @@ onBeforeUnmount(() => {
 }
 .pay-panel {
   margin-bottom: 16px;
-  border: 1.5px solid #ffd6c7;
-  background: #fffdfb;
+  border: 1.5px solid var(--mm-primary-8);
+  background: var(--mm-color-primary-softer);
 }
 .pay-title {
   font-size: 17px;
@@ -994,13 +1005,13 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   border: 1px solid var(--mm-border);
   border-radius: 12px;
-  background: #fff;
+  background: var(--mm-bg-card);
   cursor: pointer;
   transition: all 0.2s;
 }
 .pay-method:hover {
   border-color: var(--mm-primary);
-  box-shadow: 0 6px 18px rgba(255, 107, 53, 0.1);
+  box-shadow: 0 6px 18px var(--mm-primary-glow);
 }
 .pm-icon {
   width: 42px;
@@ -1014,7 +1025,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .pay-method.offline .pm-icon {
-  background: #fff7e8;
+  background: var(--mm-color-warning-soft);
 }
 .pm-info {
   flex: 1;
@@ -1038,8 +1049,8 @@ onBeforeUnmount(() => {
 }
 .review-panel {
   margin-bottom: 16px;
-  border: 1.5px solid #cfe0ff;
-  background: #fbfdff;
+  border: 1.5px solid var(--mm-color-info-soft);
+  background: var(--mm-bg-page);
 }
 .review-title {
   font-size: 16px;
@@ -1110,7 +1121,7 @@ onBeforeUnmount(() => {
 }
 .buyer-remark {
   margin-top: 10px;
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   border-radius: 8px;
   padding: 8px 12px;
   font-size: 13px;
@@ -1131,7 +1142,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 14px;
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   border-bottom: 1px solid var(--mm-border);
   font-size: 13px;
 }
@@ -1157,7 +1168,7 @@ onBeforeUnmount(() => {
   height: 58px;
   border-radius: 8px;
   overflow: hidden;
-  background: #f5f6f8;
+  background: var(--mm-bg-page);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -1194,8 +1205,8 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .virtual-chip {
-  background: #eef6ff;
-  color: #3b82f6;
+  background: var(--mm-color-info-soft);
+  color: var(--mm-color-info);
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 11px;
@@ -1221,14 +1232,14 @@ onBeforeUnmount(() => {
 .cards-box {
   margin-top: 10px;
   margin-left: 70px;
-  background: #f7fbff;
-  border: 1px dashed #bfd8ff;
+  background: var(--mm-bg-page);
+  border: 1px dashed var(--mm-color-info-soft);
   border-radius: 8px;
   padding: 10px 12px;
 }
 .cards-label {
   font-size: 12px;
-  color: #2563eb;
+  color: var(--mm-color-info);
   font-weight: 600;
   margin-bottom: 6px;
 }
@@ -1240,21 +1251,21 @@ onBeforeUnmount(() => {
 }
 .card-row + .card-row {
   margin-top: 4px;
-  border-top: 1px dotted #d7e6ff;
+  border-top: 1px dotted var(--mm-color-info-soft);
   padding-top: 4px;
 }
 .card-content {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
   word-break: break-all;
-  color: #1f2937;
+  color: var(--mm-text-1);
 }
 .sub-foot {
   display: flex;
   justify-content: flex-end;
   gap: 18px;
   padding: 10px 14px;
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   border-top: 1px solid var(--mm-border);
   font-size: 13px;
   color: var(--mm-text-secondary);
@@ -1277,7 +1288,7 @@ onBeforeUnmount(() => {
   top: 12px;
   bottom: 0;
   width: 1px;
-  background: #e5e7eb;
+  background: var(--mm-border);
 }
 .tl-item.last::before {
   display: none;
@@ -1292,9 +1303,9 @@ onBeforeUnmount(() => {
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #d1d5db;
-  border: 2px solid #fff;
-  box-shadow: 0 0 0 1px #d1d5db;
+  background: var(--mm-border-strong);
+  border: 2px solid var(--mm-bg-card);
+  box-shadow: 0 0 0 1px var(--mm-border-strong);
 }
 .tl-item.last .tl-dot {
   background: var(--mm-primary);
@@ -1311,7 +1322,7 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 400;
   color: var(--mm-text-secondary);
-  background: #f3f4f6;
+  background: var(--mm-bg-page);
   border-radius: 4px;
   padding: 1px 6px;
 }
@@ -1323,7 +1334,7 @@ onBeforeUnmount(() => {
 }
 .tl-time {
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--mm-text-3);
   margin-top: 3px;
 }
 .amount-line {
@@ -1346,7 +1357,7 @@ onBeforeUnmount(() => {
   line-height: 1;
 }
 .amount-line.paid {
-  color: #16a34a;
+  color: var(--mm-color-success);
 }
 .meta-lines {
   margin-top: 12px;
@@ -1401,7 +1412,7 @@ onBeforeUnmount(() => {
 }
 .pi-time {
   margin-top: 6px;
-  color: #9ca3af;
+  color: var(--mm-text-3);
 }
 .offline-amount-box {
   display: flex;
@@ -1421,7 +1432,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--mm-border);
   border-radius: 10px;
   padding: 12px 14px;
-  background: #fafbfc;
+  background: var(--mm-bg-page);
   margin-bottom: 14px;
 }
 .oa-row {
@@ -1447,7 +1458,7 @@ onBeforeUnmount(() => {
 .oa-tip {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px dashed #dfe3e9;
+  border-top: 1px dashed var(--mm-border);
   font-size: 12px;
   color: var(--mm-text-secondary);
   line-height: 1.6;

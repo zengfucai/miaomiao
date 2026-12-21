@@ -47,7 +47,12 @@ const rules = {
 const isMerchantReg = computed(() => form.roleType === 'MERCHANT')
 
 async function submit () {
-  await formRef.value.validate()
+  if (loading.value) return
+  try {
+    await formRef.value.validate()
+  } catch (e) {
+    return
+  }
   loading.value = true
   try {
     await authApi.register({
@@ -60,6 +65,8 @@ async function submit () {
     })
     ElMessage.success(isMerchantReg.value ? '商家账号注册成功，请登录' : '注册成功，请登录')
     router.push(isMerchantReg.value ? '/merchant/login' : '/login')
+  } catch (e) {
+    ElMessage.error(e?.message || '注册失败，请稍后再试')
   } finally {
     loading.value = false
   }
@@ -70,7 +77,7 @@ async function submit () {
   <div class="auth-page">
     <div class="auth-card">
       <div class="brand">
-        <span class="logo">🐱</span>
+        <span class="logo" aria-hidden="true">🐱</span>
         <div>
           <div class="name">加入喵喵购物</div>
           <div class="mm-muted">{{ isMerchantReg ? '创建商家账号，入驻审核后开启经营' : '创建买家账号，开启喵喵购物之旅' }}</div>
@@ -103,7 +110,9 @@ async function submit () {
         <el-form-item label="邮箱" prop="email">
           <el-input v-model="form.email" placeholder="选填" size="large" />
         </el-form-item>
-        <el-button type="primary" size="large" class="submit" :loading="loading" @click="submit">注 册</el-button>
+        <el-button type="primary" size="large" class="submit" :loading="loading" :disabled="loading" @click="submit">
+          {{ loading ? '注册中...' : '注 册' }}
+        </el-button>
       </el-form>
       <div class="foot">
         已有账号？
@@ -119,83 +128,83 @@ async function submit () {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at top left, #ffe6dc 0, #f7f8fa 45%, #fff3ed 100%);
-  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 12% 8%, var(--mm-color-primary-soft) 0, transparent 42%),
+    radial-gradient(circle at 88% 92%, var(--mm-color-gold-soft) 0, transparent 40%),
+    var(--mm-bg-page);
+  padding: var(--mm-space-5) var(--mm-space-4);
 }
 
 .auth-card {
   width: 100%;
   max-width: 440px;
-  background: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  border-radius: 20px;
-  padding: 32px 28px;
-  box-shadow: 0 18px 50px rgba(255, 107, 53, 0.12);
+  background: var(--mm-bg-card);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-5);
+  box-shadow: var(--mm-shadow-2);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
 }
 
 .logo {
-  font-size: 38px;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-color-primary-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  flex-shrink: 0;
 }
 
 .name {
-  font-size: 20px;
+  font-size: var(--mm-font-lg);
   font-weight: 700;
+  color: var(--mm-text-1);
 }
 
 .hint {
-  margin-top: 6px;
+  margin-top: var(--mm-space-1);
   line-height: 1.5;
+  font-size: var(--mm-font-xs);
 }
 
 .submit {
   width: 100%;
-  height: 46px;
-  margin-top: 8px;
-  font-size: 16px;
+  height: var(--mm-control-h);
+  margin-top: var(--mm-space-2);
+  font-size: var(--mm-font-md);
   font-weight: 600;
-  border-radius: 12px;
+  border-radius: var(--mm-radius-sm);
 }
 
 .foot {
-  margin-top: 16px;
+  margin-top: var(--mm-space-4);
   text-align: center;
-  font-size: 14px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
 }
 
 .link {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
   font-weight: 600;
 }
 
 @media (max-width: 480px) {
   .auth-page {
     align-items: flex-start;
-    padding: 5vh 16px 24px;
+    padding: 5vh var(--mm-space-4) var(--mm-space-5);
   }
 
   .auth-card {
-    padding: 26px 20px;
-    border-radius: 18px;
-  }
-
-  .logo {
-    font-size: 34px;
-  }
-
-  .name {
-    font-size: 19px;
-  }
-
-  .brand {
-    margin-bottom: 16px;
+    padding: var(--mm-space-5) var(--mm-space-4);
   }
 }
 </style>

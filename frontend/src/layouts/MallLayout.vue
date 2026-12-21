@@ -2,16 +2,19 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox, ElNotification } from 'element-plus'
-import { Grid, House, Search, ShoppingCart, User } from '@element-plus/icons-vue'
+import { ShoppingCart } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import { useCartStore } from '../stores/cart'
 import { operationApi, chatApi } from '../api'
 import { onSocketMessage, socketState } from '../utils/chatSocket'
+import MmSearchBar from '../components/ui/MmSearchBar.vue'
+import { useBreakpoint } from '../composables/useBreakpoint'
 
 const store = useUserStore()
 const cartStore = useCartStore()
 const router = useRouter()
 const route = useRoute()
+const { isMobile } = useBreakpoint()
 
 const keyword = ref('')
 const notifyUnread = ref(0)
@@ -33,41 +36,45 @@ const navItems = computed(() => {
   return items
 })
 
-const mobileTabs = computed(() => [
-  { label: '首页', path: '/', icon: House },
-  { label: '商品', path: '/products', icon: Grid },
-  { label: '购物车', path: '/cart', icon: ShoppingCart },
-  { label: '我的', path: store.isLogin ? '/account' : '/login', icon: User }
-])
-
 const showTabbar = computed(() => !['/chat', '/checkout'].includes(route.path))
 
-function isMobileActive (tab) {
-  if (tab.label === '首页') return route.path === '/'
-  if (tab.label === '商品') return route.path === '/products' || route.path.startsWith('/products/')
-  if (tab.label === '购物车') return route.path === '/cart'
-  if (!store.isLogin) return route.path === '/login' || route.path === '/register'
-  return ['/account', '/orders', '/notifications', '/chat', '/coupons', '/addresses', '/aftersales', '/merchant']
-    .some((p) => route.path === p || route.path.startsWith(p + '/'))
+const tabPaths = computed(() => ['/', '/products', '/cart', store.isLogin ? '/account' : '/login'])
+
+const tabIndex = computed(() => {
+  const p = route.path
+  if (p === '/') return 0
+  if (p === '/products' || p.startsWith('/products/')) return 1
+  if (p === '/cart') return 2
+  return 3
+})
+
+function onTabChange (index) {
+  router.push(tabPaths.value[index] || '/')
 }
 
 const badgeCount = computed(() => {
   const n = Number(cartStore.count || 0)
-  return n > 99 ? '99+' : n
+  return n > 99 ? 99 : n
 })
+
+const avatarText = computed(() => (store.user?.nickname || store.user?.username || '喵').slice(0, 1))
 
 function isActive (item) {
   if (item.path === '/') return route.path === '/'
   return route.path === item.path || route.path.startsWith(item.path + '/')
 }
 
-function handleSearch () {
-  const kw = keyword.value.trim()
+function handleSearch (kw) {
+  keyword.value = kw
   router.push({ path: '/products', query: kw ? { keyword: kw } : {} })
 }
 
 async function handleLogout () {
-  await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
+  } catch (e) {
+    return
+  }
   await store.logout()
   cartStore.clearLocal()
   router.push('/login')
@@ -79,6 +86,13 @@ watch(
     if (route.path === '/products') keyword.value = typeof val === 'string' ? val : ''
   },
   { immediate: true }
+)
+
+watch(
+  () => route.path,
+  () => {
+    if (route.path !== '/products') keyword.value = ''
+  }
 )
 
 watch(
@@ -128,7 +142,6 @@ onMounted(async () => {
     refreshUnread()
   }
   offSocket = onSocketMessage(handleSocketMessage)
-  // WebSocket 断开时通过轮询兜底刷新未读角标
   unreadTimer = setInterval(() => {
     if (store.isLogin && socketState.value !== 'connected') refreshUnread()
   }, 10000)
@@ -142,30 +155,24 @@ onUnmounted(() => {
 
 <template>
   <div class="mall-layout">
-    <header class="mall-header">
+    <!-- ============ PC 端头部（≥768px）：顶部导航 + 搜索 ============ -->
+    <header v-if="!isMobile" class="mall-header">
       <div class="header-inner">
-        <router-link to="/" class="brand mm-tag-brand">
-          <span class="cat-logo">🐱</span>
+        <router-link to="/" class="brand">
+          <span class="brand-logo" aria-hidden="true">🐱</span>
           <span class="brand-text">喵喵购物</span>
         </router-link>
 
         <div class="search-box">
-          <el-input
-            v-model="keyword"
+          <MmSearchBar
+            :model-value="keyword"
             placeholder="搜索商品 / 品牌 / 店铺好物"
-            clearable
-            @keyup.enter="handleSearch"
-          >
-            <template #prefix>
-              <el-icon><Search /></el-icon>
-            </template>
-            <template #append>
-              <el-button @click="handleSearch">搜索</el-button>
-            </template>
-          </el-input>
+            to="/products"
+            @update:model-value="keyword = $event"
+          />
         </div>
 
-        <nav class="nav">
+        <nav class="nav" aria-label="主导航">
           <router-link
             v-for="item in navItems"
             :key="item.path"
@@ -180,30 +187,63 @@ onUnmounted(() => {
         <div class="header-right">
           <router-link to="/cart" class="cart-link" :class="{ active: route.path === '/cart' }" title="购物车">
             <el-badge :value="badgeCount" :hidden="!cartStore.count" :max="99">
-              <el-icon :size="22"><ShoppingCart /></el-icon>
+              <el-icon :size="20"><ShoppingCart /></el-icon>
             </el-badge>
             <span class="cart-text">购物车</span>
           </router-link>
+
           <template v-if="store.isLogin">
             <router-link to="/account" class="user-chip">
-              <el-avatar :size="28" class="avatar">{{ (store.user?.nickname || store.user?.username || '喵').slice(0, 1) }}</el-avatar>
+              <span class="avatar">{{ avatarText }}</span>
               <span class="username">{{ store.user?.nickname || store.user?.username }}</span>
             </router-link>
-            <el-button text class="logout-btn" @click="handleLogout">退出</el-button>
+            <button type="button" class="logout-btn" @click="handleLogout">退出</button>
           </template>
           <template v-else>
-            <el-button text @click="router.push('/login')">登录</el-button>
-            <el-button type="primary" round class="register-btn" @click="router.push('/register')">免费注册</el-button>
+            <router-link to="/login" class="login-link">登录</router-link>
+            <router-link to="/register" class="register-link">免费注册</router-link>
           </template>
         </div>
       </div>
+    </header>
+
+    <!-- ============ 手机端头部（<768px）：简版 + Vant 搜索栏 ============ -->
+    <header v-else class="mobile-header">
+      <div class="mh-row">
+        <router-link to="/" class="brand">
+          <span class="brand-logo" aria-hidden="true">🐱</span>
+          <span class="brand-text">喵喵购物</span>
+        </router-link>
+        <div class="mh-right">
+          <router-link
+            v-if="store.isLogin"
+            to="/notifications"
+            class="mh-icon-btn"
+            aria-label="消息通知"
+          >
+            <van-icon name="bell" size="22" />
+            <span v-if="notifyUnread" class="mh-dot"></span>
+          </router-link>
+          <router-link v-if="store.isLogin" to="/account" class="mh-avatar" aria-label="我的">
+            {{ avatarText }}
+          </router-link>
+          <router-link v-else to="/login" class="mh-login">登录</router-link>
+        </div>
+      </div>
+      <MmSearchBar
+        :model-value="keyword"
+        placeholder="搜索你想要的好物"
+        to="/products"
+        @update:model-value="keyword = $event"
+      />
     </header>
 
     <main class="mall-main">
       <router-view />
     </main>
 
-    <footer class="mall-footer">
+    <!-- PC 端页脚 -->
+    <footer v-if="!isMobile" class="mall-footer">
       <div class="footer-brand">🐱 喵喵购物 MiaoMiao Shopping · 多商家综合电商平台</div>
       <div class="footer-sub">平台自营 + 第三方商家 · 实体商品与虚拟商品统一购物车</div>
       <div class="footer-links">
@@ -213,19 +253,19 @@ onUnmounted(() => {
       </div>
     </footer>
 
-    <nav v-if="showTabbar" class="mobile-tabbar" aria-label="移动端主导航">
-      <router-link
-        v-for="tab in mobileTabs"
-        :key="tab.label"
-        :to="tab.path"
-        class="mt-item"
-        :class="{ active: isMobileActive(tab) }"
-      >
-        <el-icon><component :is="tab.icon" /></el-icon>
-        <span>{{ tab.label }}</span>
-        <span v-if="tab.path === '/cart' && cartStore.count" class="mt-badge">{{ badgeCount }}</span>
-      </router-link>
-    </nav>
+    <!-- 手机端底部 Tab 栏（Vant） -->
+    <van-tabbar
+      v-if="isMobile && showTabbar"
+      :active="tabIndex"
+      class="mobile-tabbar"
+      safe-area-inset-bottom
+      @change="onTabChange"
+    >
+      <van-tabbar-item icon="wap-home-o">首页</van-tabbar-item>
+      <van-tabbar-item icon="apps-o">商品</van-tabbar-item>
+      <van-tabbar-item icon="shopping-cart-o" :badge="cartStore.count ? badgeCount : ''">购物车</van-tabbar-item>
+      <van-tabbar-item icon="user-o">我的</van-tabbar-item>
+    </van-tabbar>
   </div>
 </template>
 
@@ -234,348 +274,293 @@ onUnmounted(() => {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background: var(--mm-bg-page);
 }
 
+/* ---------------- PC 头部 ---------------- */
 .mall-header {
   position: sticky;
   top: 0;
-  z-index: 20;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(233, 236, 241, 0.9);
-  box-shadow: 0 2px 12px rgba(16, 24, 40, 0.03);
+  z-index: var(--mm-z-header);
+  background: var(--mm-bg-card);
+  border-bottom: 1px solid var(--mm-border);
 }
 
 .header-inner {
-  max-width: 1240px;
+  max-width: var(--mm-page-max);
   margin: 0 auto;
-  padding: 0 16px;
-  height: 68px;
+  padding: 0 var(--mm-space-4);
+  height: var(--mm-header-h);
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: var(--mm-space-5);
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mm-space-2);
   flex-shrink: 0;
 }
 
-.cat-logo {
+.brand-logo {
   width: 36px;
   height: 36px;
-  border-radius: 12px;
+  border-radius: var(--mm-radius-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 22px;
-  background: linear-gradient(135deg, #fff4ed, #ffe2d3);
-  box-shadow: inset 0 0 0 1px rgba(255, 107, 53, 0.08);
+  background: var(--mm-color-primary-soft);
+}
+
+.brand-text {
+  font-size: var(--mm-font-lg);
+  font-weight: 800;
+  color: var(--mm-color-primary);
+  letter-spacing: 0.2px;
+  white-space: nowrap;
 }
 
 .search-box {
-  flex: 1;
-  max-width: 340px;
-}
-
-.search-box :deep(.el-input__wrapper) {
-  border-radius: 999px 0 0 999px;
-  padding-left: 14px;
-}
-
-.search-box :deep(.el-input-group__append) {
-  border-radius: 0 999px 999px 0;
-  overflow: hidden;
-  background: var(--mm-primary);
-  color: #fff;
-  box-shadow: -1px 0 0 0 var(--mm-primary);
-}
-
-.search-box :deep(.el-input-group__append .el-button) {
-  color: #fff;
-  font-weight: 600;
+  flex: 0 1 420px;
+  min-width: 240px;
 }
 
 .nav {
   display: flex;
-  gap: 2px;
+  align-items: center;
+  gap: var(--mm-space-1);
   margin-left: auto;
 }
 
 .nav-item {
-  padding: 8px 12px;
-  border-radius: 8px;
-  color: var(--mm-text-secondary);
-  font-size: 14px;
+  padding: var(--mm-space-2) var(--mm-space-3);
+  border-radius: var(--mm-radius-sm);
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
   white-space: nowrap;
-  transition: all 0.2s;
+  transition: color var(--mm-transition), background-color var(--mm-transition);
 }
 
 .nav-item:hover {
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
 }
 
 .nav-item.active {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
   font-weight: 600;
-  background: var(--mm-primary-soft);
+  background: var(--mm-color-primary-soft);
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--mm-space-3);
   flex-shrink: 0;
 }
 
 .cart-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  color: var(--mm-text);
-  transition: all 0.2s;
+  gap: var(--mm-space-1);
+  padding: var(--mm-space-2) var(--mm-space-3);
+  border-radius: var(--mm-radius-sm);
+  color: var(--mm-text-1);
+  transition: color var(--mm-transition), background-color var(--mm-transition);
 }
 
 .cart-link:hover,
 .cart-link.active {
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
 }
 
 .cart-text {
-  font-size: 14px;
+  font-size: var(--mm-font-sm);
 }
 
 .user-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--mm-space-2);
 }
 
 .avatar {
-  background: var(--mm-primary);
-  color: #fff;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--mm-radius-circle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mm-color-primary);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-sm);
   font-weight: 600;
 }
 
 .username {
-  font-size: 14px;
-  max-width: 90px;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-1);
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.logout-btn {
+  border: none;
+  background: transparent;
+  color: var(--mm-text-3);
+  font-size: var(--mm-font-sm);
+  cursor: pointer;
+  padding: var(--mm-space-1) var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+}
+
+.logout-btn:hover {
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+}
+
+.login-link {
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-1);
+  padding: var(--mm-space-2) var(--mm-space-2);
+}
+
+.login-link:hover {
+  color: var(--mm-color-primary);
+}
+
+.register-link {
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  color: var(--mm-text-inverse);
+  background: var(--mm-color-primary);
+  padding: var(--mm-space-2) var(--mm-space-4);
+  border-radius: var(--mm-radius-pill);
+  transition: background-color var(--mm-transition);
+}
+
+.register-link:hover {
+  background: var(--mm-color-primary-hover);
 }
 
 .mall-main {
   flex: 1;
 }
 
+/* ---------------- PC 页脚 ---------------- */
 .mall-footer {
   text-align: center;
-  padding: 26px 16px;
+  padding: var(--mm-space-5) var(--mm-space-4);
   border-top: 1px solid var(--mm-border);
-  background: #fff;
-  font-size: 13px;
-  color: var(--mm-text-secondary);
+  background: var(--mm-bg-card);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
 .footer-brand {
   font-weight: 600;
-  color: var(--mm-text);
-  margin-bottom: 6px;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
+  margin-bottom: var(--mm-space-1);
 }
 
 .footer-links {
   display: flex;
   justify-content: center;
-  gap: 16px;
-  margin-top: 10px;
-  font-size: 12px;
-}
-
-.footer-links a {
-  color: var(--mm-text-secondary);
-  text-decoration: none;
+  gap: var(--mm-space-4);
+  margin-top: var(--mm-space-2);
 }
 
 .footer-links a:hover {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
 }
 
+/* ---------------- 手机端头部 ---------------- */
+.mobile-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--mm-z-header);
+  background: var(--mm-bg-card);
+  border-bottom: 1px solid var(--mm-border);
+}
+
+.mh-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--mm-space-2) var(--mm-space-3) 0;
+  height: 44px;
+}
+
+.mobile-header .brand-logo {
+  width: 30px;
+  height: 30px;
+  font-size: 18px;
+  border-radius: var(--mm-radius-sm);
+}
+
+.mobile-header .brand-text {
+  font-size: var(--mm-font-md);
+}
+
+.mh-right {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+}
+
+.mh-icon-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mm-text-1);
+  border-radius: var(--mm-radius-circle);
+}
+
+.mh-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--mm-radius-circle);
+  background: var(--mm-color-accent);
+  border: 1px solid var(--mm-bg-card);
+}
+
+.mh-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--mm-radius-circle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mm-color-primary);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+}
+
+.mh-login {
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  color: var(--mm-color-primary);
+  padding: var(--mm-space-2);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ---------------- 手机端底部 Tab ---------------- */
 .mobile-tabbar {
-  display: none;
-}
-
-@media (max-width: 1024px) {
-  .brand-text {
-    display: none;
-  }
-
-  .search-box {
-    max-width: none;
-  }
-
-  .cart-text {
-    display: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .mall-header {
-    position: static;
-  }
-
-  .header-inner {
-    height: auto;
-    padding: 10px 12px;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-  }
-
-  .brand {
-    order: 1;
-  }
-
-  .brand-text {
-    display: inline;
-    font-size: 17px;
-  }
-
-  .cat-logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    font-size: 20px;
-  }
-
-  .header-right {
-    order: 2;
-    margin-left: auto;
-    gap: 4px;
-  }
-
-  .cart-link {
-    padding: 5px 7px;
-  }
-
-  .search-box {
-    order: 3;
-    flex: 0 0 100%;
-    max-width: none;
-  }
-
-  .search-box :deep(.el-input__wrapper) {
-    height: 40px;
-  }
-
-  .search-box :deep(.el-input-group__append .el-button) {
-    min-height: 38px;
-    padding: 0 14px;
-    border-radius: 0;
-    box-shadow: none;
-  }
-
-  .nav {
-    order: 4;
-    flex: 0 0 100%;
-    margin: 0 -12px;
-    padding: 0 12px 2px;
-    gap: 6px;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-item {
-    padding: 7px 12px;
-    border-radius: 999px;
-    background: #f6f7f9;
-    font-size: 13px;
-  }
-
-  .nav-item.active {
-    background: var(--mm-primary-soft);
-  }
-
-  .username,
-  .logout-btn {
-    display: none;
-  }
-
-  .register-btn {
-    min-height: 32px !important;
-    padding: 0 12px !important;
-    font-size: 13px;
-    box-shadow: none !important;
-  }
-
-  .mall-footer {
-    padding: 22px 16px calc(84px + env(safe-area-inset-bottom));
-    font-size: 12px;
-  }
-
-  .mobile-tabbar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 40;
-    display: flex;
-    gap: 4px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(14px);
-    border-top: 1px solid var(--mm-border);
-    box-shadow: 0 -6px 22px rgba(16, 24, 40, 0.07);
-  }
-
-  .mt-item {
-    position: relative;
-    flex: 1;
-    height: 48px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    border-radius: 12px;
-    color: #8a9099;
-    font-size: 11px;
-    font-weight: 500;
-    transition: color 0.18s ease, background-color 0.18s ease;
-  }
-
-  .mt-item .el-icon {
-    font-size: 21px;
-  }
-
-  .mt-item.active {
-    color: var(--mm-primary);
-    background: var(--mm-primary-soft);
-    font-weight: 700;
-  }
-
-  .mt-badge {
-    position: absolute;
-    top: 3px;
-    left: calc(50% + 6px);
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--mm-primary);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 600;
-    line-height: 16px;
-    text-align: center;
-  }
+  z-index: var(--mm-z-tabbar);
 }
 </style>

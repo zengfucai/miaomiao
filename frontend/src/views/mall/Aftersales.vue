@@ -5,9 +5,14 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { aftersaleApi } from '../../api'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
+import MmButton from '../../components/ui/MmButton.vue'
 
 const router = useRouter()
 const loading = ref(true)
+const error = ref(false)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -48,10 +53,13 @@ function specText (spec) {
 
 async function load () {
   loading.value = true
+  error.value = false
   try {
     const res = await aftersaleApi.list({ status: status.value || undefined, page: page.value, size: size.value })
     list.value = res.list || []
     total.value = res.total || 0
+  } catch (e) {
+    error.value = true
   } finally { loading.value = false }
 }
 function changeTab (val) { status.value = val; page.value = 1; load() }
@@ -143,15 +151,17 @@ onMounted(load)
       </div>
     </div>
 
-    <div v-if="loading" class="mm-card" style="min-height: 220px" v-loading="true"></div>
+    <MmSkeleton v-if="loading && !list.length" type="list" :count="3" />
+    <div v-else-if="error" class="mm-card state-box">
+      <MmError title="售后记录加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="load" />
+    </div>
     <div v-else-if="!list.length" class="mm-card empty-box">
-      <div class="empty-emoji">🧾</div>
-      <div class="empty-title">暂无售后记录</div>
-      <div class="mm-muted">在订单详情中可以对已支付商品申请仅退款、退货退款或换货</div>
-      <el-button type="primary" round style="margin-top: 14px" @click="router.push('/orders')">去我的订单</el-button>
+      <MmEmpty icon="🧾" title="暂无售后记录" description="在订单详情中可以对已支付商品申请仅退款、退货退款或换货">
+        <MmButton type="primary" @click="router.push('/orders')">去我的订单</MmButton>
+      </MmEmpty>
     </div>
 
-    <template v-else>
+    <div v-else class="as-list" :class="{ 'is-refreshing': loading }">
       <div v-for="row in list" :key="row.id" class="mm-card as-card">
         <div class="as-top">
           <div>
@@ -167,7 +177,7 @@ onMounted(load)
         <div class="as-body">
           <div class="as-goods">
             <div class="goods-img">
-              <img v-if="row.imageUrl" :src="resolveFileUrl(row.imageUrl)" :alt="row.spuName" />
+              <img v-if="row.imageUrl" :src="resolveFileUrl(row.imageUrl)" :alt="row.spuName" loading="lazy" decoding="async" />
               <span v-else>🐱</span>
             </div>
             <div>
@@ -211,7 +221,7 @@ onMounted(load)
       <div class="pager">
         <el-pagination v-model:current-page="page" :page-size="size" :total="total" layout="prev, pager, next, total" background />
       </div>
-    </template>
+    </div>
 
     <el-dialog v-model="shipDialog" title="填写退货物流" width="460px" append-to-body>
       <el-form label-position="top">
@@ -272,44 +282,46 @@ onMounted(load)
 .status-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .status-tab { border: none; background: transparent; padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: 13px; color: var(--mm-text-secondary); transition: all .15s; }
 .status-tab:hover { color: var(--mm-primary); background: var(--mm-primary-soft); }
-.status-tab.active { background: var(--mm-primary); color: #fff; font-weight: 600; }
+.status-tab.active { background: var(--mm-primary); color: var(--mm-bg-card); font-weight: 600; }
 .as-card { margin-bottom: 14px; padding: 18px; }
 .as-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .as-no { font-size: 14px; }
 .as-no span { margin-left: 10px; font-size: 12px; }
 .as-sub { font-size: 12px; color: var(--mm-text-secondary); margin-top: 4px; }
 .as-tags { display: flex; gap: 8px; }
-.as-body { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 12px; padding: 12px; background: #fafafa; border-radius: 10px; flex-wrap: wrap; }
+.as-body { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 12px; padding: 12px; background: var(--mm-bg-page); border-radius: 10px; flex-wrap: wrap; }
 .as-goods { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 200px; }
-.goods-img { width: 52px; height: 52px; border-radius: 8px; background: #f0f0f0; overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 22px; }
+.goods-img { width: 52px; height: 52px; border-radius: 8px; background: var(--mm-bg-page); overflow: hidden; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 22px; }
 .goods-img img { width: 100%; height: 100%; object-fit: cover; }
 .goods-name { font-weight: 600; font-size: 14px; }
 .as-amount { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; }
-.as-amount b { font-size: 17px; color: #d94b4b; }
+.as-amount b { font-size: 17px; color: var(--mm-color-error); }
 .as-info { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.6; }
 .lbl { display: inline-block; width: 72px; color: var(--mm-text-secondary); }
-.danger { color: #c0392b; }
-.info { color: #2b6cb0; }
-.ok { color: #1f8a55; }
-.platform { color: #b26a00; }
-.hint { background: #f0f7ff; color: #2b6cb0; border-radius: 8px; padding: 7px 10px; font-size: 12px; }
-.hint.warn { background: #fff7e8; color: #b26a00; }
+.danger { color: var(--mm-color-error); }
+.info { color: var(--mm-color-info); }
+.ok { color: var(--mm-color-success); }
+.platform { color: var(--mm-color-warning); }
+.hint { background: var(--mm-color-info-soft); color: var(--mm-color-info); border-radius: 8px; padding: 7px 10px; font-size: 12px; }
+.hint.warn { background: var(--mm-color-warning-soft); color: var(--mm-color-warning); }
 .as-actions { margin-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .empty-box { text-align: center; padding: 48px 20px; }
+.state-box { min-height: 260px; }
+.as-list.is-refreshing { opacity: .6; pointer-events: none; transition: opacity .15s; }
 .empty-emoji { font-size: 44px; }
 .empty-title { font-size: 16px; font-weight: 600; margin: 8px 0 4px; }
 .pager { display: flex; justify-content: center; margin-top: 16px; }
 .progress-status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .timeline { display: flex; flex-direction: column; gap: 14px; border-left: 2px solid var(--mm-border); margin-left: 6px; padding-left: 16px; }
 .tl-item { position: relative; }
-.tl-dot { position: absolute; left: -23px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #c9cdd4; }
+.tl-dot { position: absolute; left: -23px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--mm-border-strong); }
 .tl-item.last .tl-dot { background: var(--mm-primary); box-shadow: 0 0 0 3px var(--mm-primary-soft); }
 .tl-title { font-weight: 600; font-size: 14px; display: flex; gap: 8px; align-items: center; }
-.tl-op { font-size: 11px; font-weight: 400; background: #f2f3f5; color: var(--mm-text-secondary); padding: 1px 6px; border-radius: 4px; }
+.tl-op { font-size: 11px; font-weight: 400; background: var(--mm-bg-subtle); color: var(--mm-text-secondary); padding: 1px 6px; border-radius: 4px; }
 .tl-desc { font-size: 13px; color: var(--mm-text-secondary); margin-top: 2px; }
-.tl-time { font-size: 12px; color: #9aa0a6; margin-top: 2px; }
-.refund-list { margin-top: 16px; background: #f7fbf9; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.tl-time { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
+.refund-list { margin-top: 16px; background: var(--mm-color-success-soft); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .refund-row { display: flex; align-items: center; gap: 10px; font-size: 12px; flex-wrap: wrap; }
 @media (max-width: 768px) {
   .as-card { padding: 14px; }

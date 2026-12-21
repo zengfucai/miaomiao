@@ -1,17 +1,24 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
 import { mallApi, catalogApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
+import MmButton from '../../components/ui/MmButton.vue'
+import { useBreakpoint } from '../../composables/useBreakpoint'
 
 const route = useRoute()
 const router = useRouter()
+const { isMobile } = useBreakpoint()
 
 const categories = ref([])
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
+const error = ref(false)
+const drawerOpen = ref(false)
 
 const filters = reactive({
   keyword: '',
@@ -19,15 +26,14 @@ const filters = reactive({
   sort: 'new',
   minPrice: '',
   maxPrice: '',
+  shopId: '',
   page: 1,
   size: 12
 })
 
-const sortOptions = [
+const sortTabs = [
   { label: '综合', value: 'new' },
-  { label: '销量优先', value: 'sales' },
-  { label: '价格从低到高', value: 'priceAsc' },
-  { label: '价格从高到低', value: 'priceDesc' }
+  { label: '销量', value: 'sales' }
 ]
 
 const flatCategories = computed(() => {
@@ -47,7 +53,23 @@ const activeCategoryName = computed(() => {
   return c ? c.name : ''
 })
 
-const currentShopName = ref('')
+const hasActiveFilters = computed(() => {
+  return Boolean(filters.keyword || filters.categoryId || filters.minPrice !== '' || filters.maxPrice !== '')
+})
+
+const activeFilterCount = computed(() => {
+  let n = 0
+  if (filters.keyword) n++
+  if (filters.categoryId) n++
+  if (filters.minPrice !== '' || filters.maxPrice !== '') n++
+  return n
+})
+
+const priceSortMode = computed(() => {
+  if (filters.sort === 'priceAsc') return 'asc'
+  if (filters.sort === 'priceDesc') return 'desc'
+  return ''
+})
 
 function syncFromRoute () {
   const q = route.query
@@ -76,6 +98,7 @@ function pushQuery (patch = {}) {
 
 async function load () {
   loading.value = true
+  error.value = false
   try {
     const params = { page: filters.page, size: filters.size }
     if (filters.keyword) params.keyword = filters.keyword
@@ -87,18 +110,18 @@ async function load () {
     const data = await mallApi.products(params)
     list.value = data.list || []
     total.value = data.total || 0
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }
 }
 
-function applyPrice () {
-  const min = filters.minPrice === '' ? null : Number(filters.minPrice)
-  const max = filters.maxPrice === '' ? null : Number(filters.maxPrice)
-  if (min != null && (Number.isNaN(min) || min < 0)) {
+function normalizePrice () {
+  if (filters.minPrice !== '' && (Number.isNaN(Number(filters.minPrice)) || Number(filters.minPrice) < 0)) {
     filters.minPrice = ''
   }
-  if (max != null && (Number.isNaN(max) || max < 0)) {
+  if (filters.maxPrice !== '' && (Number.isNaN(Number(filters.maxPrice)) || Number(filters.maxPrice) < 0)) {
     filters.maxPrice = ''
   }
   if (filters.minPrice !== '' && filters.maxPrice !== '' && Number(filters.minPrice) > Number(filters.maxPrice)) {
@@ -106,8 +129,22 @@ function applyPrice () {
     filters.minPrice = filters.maxPrice
     filters.maxPrice = t
   }
+}
+
+function applyPrice () {
+  normalizePrice()
   filters.page = 1
-  pushQuery({ page: undefined })
+  pushQuery({
+    page: undefined,
+    minPrice: filters.minPrice !== '' ? filters.minPrice : undefined,
+    maxPrice: filters.maxPrice !== '' ? filters.maxPrice : undefined
+  })
+}
+
+function pickPrice (min, max) {
+  filters.minPrice = min === null ? '' : String(min)
+  filters.maxPrice = max === null ? '' : String(max)
+  applyPrice()
 }
 
 function selectCategory (id) {
@@ -122,10 +159,27 @@ function selectSort (sort) {
   pushQuery({ sort: sort === 'new' ? undefined : sort, page: undefined })
 }
 
+function togglePriceSort () {
+  selectSort(filters.sort === 'priceAsc' ? 'priceDesc' : 'priceAsc')
+}
+
 function changePage (p) {
   filters.page = p
   pushQuery({ page: p > 1 ? p : undefined })
   window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function clearPrice () {
+  filters.minPrice = ''
+  filters.maxPrice = ''
+  filters.page = 1
+  pushQuery({ minPrice: undefined, maxPrice: undefined, page: undefined })
+}
+
+function clearKeyword () {
+  filters.keyword = ''
+  filters.page = 1
+  pushQuery({ keyword: undefined, page: undefined })
 }
 
 function resetAll () {
@@ -136,6 +190,27 @@ function resetAll () {
   filters.maxPrice = ''
   filters.page = 1
   router.replace({ path: '/products' })
+}
+
+function confirmDrawer () {
+  normalizePrice()
+  filters.page = 1
+  pushQuery({
+    page: undefined,
+    categoryId: filters.categoryId || undefined,
+    minPrice: filters.minPrice !== '' ? filters.minPrice : undefined,
+    maxPrice: filters.maxPrice !== '' ? filters.maxPrice : undefined
+  })
+  drawerOpen.value = false
+}
+
+function resetDrawer () {
+  filters.categoryId = ''
+  filters.minPrice = ''
+  filters.maxPrice = ''
+  filters.page = 1
+  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, page: undefined })
+  drawerOpen.value = false
 }
 
 watch(() => route.query, () => {
@@ -157,353 +232,649 @@ onMounted(async () => {
 
 <template>
   <div class="mm-page product-list-page">
+    <!-- 手机端排序条 + 筛选入口 -->
+    <div v-if="isMobile" class="mobile-topbar">
+      <div class="sort-tabs" role="tablist">
+        <button
+          v-for="tab in sortTabs"
+          :key="tab.value"
+          type="button"
+          class="sort-tab"
+          :class="{ active: filters.sort === tab.value }"
+          @click="selectSort(tab.value)"
+        >{{ tab.label }}</button>
+        <button
+          type="button"
+          class="sort-tab"
+          :class="{ active: priceSortMode }"
+          @click="togglePriceSort"
+        >
+          价格
+          <span class="sort-arrows" aria-hidden="true">
+            <i :class="{ on: priceSortMode === 'asc' }">▲</i>
+            <i :class="{ on: priceSortMode === 'desc' }">▼</i>
+          </span>
+        </button>
+      </div>
+      <button type="button" class="filter-entry" @click="drawerOpen = true">
+        <van-icon name="filter-o" />
+        <span>筛选</span>
+        <span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span>
+      </button>
+    </div>
+
     <div class="list-layout">
-      <!-- 分类侧栏 -->
-      <aside class="cat-side">
-        <div class="side-title">商品分类</div>
-        <div class="cat-list">
-          <div class="cat-row" :class="{ active: !filters.categoryId }" @click="selectCategory('')">
-            全部分类
+      <!-- PC 端侧边筛选 -->
+      <aside v-if="!isMobile" class="filter-side">
+        <div class="side-card">
+          <div class="side-title">商品分类</div>
+          <div class="cat-list">
+            <button
+              type="button"
+              class="cat-row"
+              :class="{ active: !filters.categoryId }"
+              @click="selectCategory('')"
+            >全部分类</button>
+            <template v-for="root in categories" :key="root.id">
+              <button
+                type="button"
+                class="cat-row root"
+                :class="{ active: String(root.id) === filters.categoryId }"
+                @click="selectCategory(root.id)"
+              >{{ root.name }}</button>
+              <button
+                v-for="child in root.children || []"
+                :key="child.id"
+                type="button"
+                class="cat-row child"
+                :class="{ active: String(child.id) === filters.categoryId }"
+                @click="selectCategory(child.id)"
+              >{{ child.name }}</button>
+            </template>
           </div>
-          <template v-for="root in categories" :key="root.id">
-            <div class="cat-row root" :class="{ active: String(root.id) === filters.categoryId }" @click="selectCategory(root.id)">
-              {{ root.name }}
-            </div>
-            <div
-              v-for="child in root.children || []"
-              :key="child.id"
-              class="cat-row child"
-              :class="{ active: String(child.id) === filters.categoryId }"
-              @click="selectCategory(child.id)"
-            >
-              {{ child.name }}
-            </div>
-          </template>
+        </div>
+
+        <div class="side-card">
+          <div class="side-title">价格区间（元）</div>
+          <div class="price-range">
+            <el-input v-model="filters.minPrice" placeholder="最低价" @keyup.enter="applyPrice" />
+            <span class="range-dash">—</span>
+            <el-input v-model="filters.maxPrice" placeholder="最高价" @keyup.enter="applyPrice" />
+          </div>
+          <MmButton type="primary" block :disabled="loading" @click="applyPrice">确定</MmButton>
+          <div class="price-quick">
+            <button type="button" class="quick-chip" @click="pickPrice(0, 50)">0-50</button>
+            <button type="button" class="quick-chip" @click="pickPrice(50, 100)">50-100</button>
+            <button type="button" class="quick-chip" @click="pickPrice(100, 300)">100-300</button>
+            <button type="button" class="quick-chip" @click="pickPrice(300, null)">300以上</button>
+          </div>
         </div>
       </aside>
 
       <!-- 主区域 -->
       <div class="list-main">
-        <div class="mm-card filter-card">
-          <div class="sort-bar">
-            <span
-              v-for="opt in sortOptions"
-              :key="opt.value"
-              class="sort-item"
-              :class="{ active: filters.sort === opt.value }"
-              @click="selectSort(opt.value)"
-            >{{ opt.label }}</span>
-            <div class="price-filter">
-              <el-input v-model="filters.minPrice" placeholder="最低价" size="small" class="price-input" />
-              <span class="dash">-</span>
-              <el-input v-model="filters.maxPrice" placeholder="最高价" size="small" class="price-input" />
-              <el-button size="small" type="primary" plain @click="applyPrice">确定</el-button>
-            </div>
+        <!-- PC 端排序条 -->
+        <div v-if="!isMobile" class="list-toolbar">
+          <div class="sort-tabs" role="tablist">
+            <button
+              v-for="tab in sortTabs"
+              :key="tab.value"
+              type="button"
+              class="sort-tab"
+              :class="{ active: filters.sort === tab.value }"
+              @click="selectSort(tab.value)"
+            >{{ tab.label }}</button>
+            <button
+              type="button"
+              class="sort-tab"
+              :class="{ active: priceSortMode }"
+              @click="togglePriceSort"
+            >
+              价格
+              <span class="sort-arrows" aria-hidden="true">
+                <i :class="{ on: priceSortMode === 'asc' }">▲</i>
+                <i :class="{ on: priceSortMode === 'desc' }">▼</i>
+              </span>
+            </button>
           </div>
-          <div class="active-filters" v-if="filters.keyword || filters.categoryId || filters.minPrice !== '' || filters.maxPrice !== ''">
-            <span class="af-label">当前筛选：</span>
-            <el-tag v-if="filters.keyword" closable @close="filters.keyword = ''; filters.page = 1; pushQuery({ keyword: undefined, page: undefined })">
-              关键词：{{ filters.keyword }}
-            </el-tag>
-            <el-tag v-if="filters.categoryId" closable @close="selectCategory('')">
-              分类：{{ activeCategoryName || filters.categoryId }}
-            </el-tag>
-            <el-tag v-if="filters.minPrice !== '' || filters.maxPrice !== ''" closable @close="filters.minPrice = ''; filters.maxPrice = ''; filters.page = 1; pushQuery({ minPrice: undefined, maxPrice: undefined, page: undefined })">
-              价格：{{ filters.minPrice || '不限' }} ~ {{ filters.maxPrice || '不限' }}
-            </el-tag>
-            <el-button text size="small" @click="resetAll">清空筛选</el-button>
+          <div class="result-info">
+            共 <b>{{ total }}</b> 件商品
+            <span v-if="filters.keyword">（关键词“{{ filters.keyword }}”）</span>
           </div>
         </div>
 
-        <!-- 移动端分类横向滚动 -->
-        <div class="mobile-cats">
-          <span class="mc-item" :class="{ active: !filters.categoryId }" @click="selectCategory('')">全部</span>
-          <span
-            v-for="root in categories"
-            :key="root.id"
-            class="mc-item"
-            :class="{ active: String(root.id) === filters.categoryId }"
-            @click="selectCategory(root.id)"
-          >{{ root.name }}</span>
+        <!-- 已选筛选 -->
+        <div v-if="hasActiveFilters" class="active-filters">
+          <span class="af-label">已选：</span>
+          <button v-if="filters.keyword" type="button" class="af-chip" @click="clearKeyword">
+            关键词：{{ filters.keyword }} <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.categoryId" type="button" class="af-chip" @click="selectCategory('')">
+            分类：{{ activeCategoryName || filters.categoryId }} <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.minPrice !== '' || filters.maxPrice !== ''" type="button" class="af-chip" @click="clearPrice">
+            价格：{{ filters.minPrice || '不限' }} ~ {{ filters.maxPrice || '不限' }} <span aria-hidden="true">×</span>
+          </button>
+          <button type="button" class="af-clear" @click="resetAll">清空筛选</button>
         </div>
 
-        <div class="result-info">
-          共找到 <b>{{ total }}</b> 件商品
+        <div v-if="isMobile" class="result-info mobile-result">
+          共 <b>{{ total }}</b> 件商品
           <span v-if="filters.keyword">（关键词“{{ filters.keyword }}”）</span>
         </div>
 
-        <div v-loading="loading" class="result-area">
-          <div v-if="list.length" class="product-grid">
-            <ProductCard v-for="p in list" :key="p.id" :product="p" />
-          </div>
-          <div v-else-if="!loading" class="mm-card mm-empty">
-            <div class="empty-emoji">🔍</div>
-            <div>没有找到符合条件的商品</div>
-            <el-button class="empty-btn" round @click="resetAll">查看全部商品</el-button>
-          </div>
+        <!-- 加载中：骨架屏 -->
+        <MmSkeleton v-if="loading && !list.length" type="grid" :count="10" />
+
+        <!-- 加载失败：错误重试 -->
+        <div v-else-if="error" class="state-card">
+          <MmError :loading="loading" @retry="load" />
         </div>
 
-        <div class="mm-pagination" v-if="total > filters.size">
-          <el-pagination
-            background
-            layout="prev, pager, next, total"
-            :total="total"
-            :page-size="filters.size"
-            :current-page="filters.page"
-            @current-change="changePage"
+        <!-- 正常 / 空状态 -->
+        <template v-else>
+          <div v-if="list.length" class="mm-product-grid" :class="{ 'is-refreshing': loading }">
+            <ProductCard v-for="p in list" :key="p.id" :product="p" />
+          </div>
+          <div v-else class="state-card">
+            <MmEmpty
+              icon="🔍"
+              title="没有找到符合条件的商品"
+              description="换个关键词，或者清空筛选条件再看看"
+            >
+              <MmButton type="primary" @click="resetAll">查看全部商品</MmButton>
+            </MmEmpty>
+          </div>
+
+          <div class="mm-pagination" v-if="total > filters.size">
+            <el-pagination
+              background
+              :small="isMobile"
+              layout="prev, pager, next"
+              :pager-count="isMobile ? 5 : 7"
+              :total="total"
+              :page-size="filters.size"
+              :current-page="filters.page"
+              :disabled="loading"
+              @current-change="changePage"
+            />
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- 手机端筛选抽屉（Vant 底部弹层） -->
+    <van-popup
+      v-model:show="drawerOpen"
+      position="bottom"
+      round
+      teleport="body"
+      class="filter-popup"
+      :style="{ maxHeight: '82vh' }"
+    >
+      <div class="fp-head">
+        <span class="fp-title">筛选</span>
+        <button type="button" class="fp-close" aria-label="关闭筛选" @click="drawerOpen = false">
+          <van-icon name="cross" size="20" />
+        </button>
+      </div>
+
+      <div class="fp-body">
+        <div class="fp-section-title">商品分类</div>
+        <div class="fp-chips">
+          <button
+            type="button"
+            class="fp-chip"
+            :class="{ active: !filters.categoryId }"
+            @click="filters.categoryId = ''"
+          >全部</button>
+          <button
+            v-for="cat in flatCategories"
+            :key="cat.id"
+            type="button"
+            class="fp-chip"
+            :class="{ active: String(cat.id) === filters.categoryId, child: cat.child }"
+            @click="filters.categoryId = String(cat.id)"
+          >{{ cat.name }}</button>
+        </div>
+
+        <div class="fp-section-title">价格区间（元）</div>
+        <div class="fp-price">
+          <van-field
+            v-model="filters.minPrice"
+            type="digit"
+            placeholder="最低价"
+            input-align="center"
+          />
+          <span class="range-dash">—</span>
+          <van-field
+            v-model="filters.maxPrice"
+            type="digit"
+            placeholder="最高价"
+            input-align="center"
           />
         </div>
       </div>
-    </div>
+
+      <div class="fp-foot">
+        <MmButton block @click="resetDrawer">重置</MmButton>
+        <MmButton type="primary" block :disabled="loading" @click="confirmDrawer">确定</MmButton>
+      </div>
+    </van-popup>
   </div>
 </template>
 
 <style scoped>
+.product-list-page {
+  padding-top: var(--mm-space-4);
+}
+
+.mobile-topbar {
+  position: sticky;
+  top: 96px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+  margin-bottom: var(--mm-space-3);
+}
+
 .list-layout {
   display: flex;
-  gap: 20px;
+  gap: var(--mm-space-4);
   align-items: flex-start;
 }
 
-.cat-side {
-  width: 200px;
+/* ---------------- PC 侧边筛选 ---------------- */
+.filter-side {
+  width: 208px;
   flex-shrink: 0;
-  background: #fff;
-  border-radius: var(--mm-radius);
-  padding: 16px 12px;
-  box-shadow: 0 1px 4px rgba(31, 35, 41, 0.06);
   position: sticky;
-  top: 84px;
+  top: calc(var(--mm-header-h) + var(--mm-space-4));
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-3);
+}
+
+.side-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-4);
+  box-shadow: var(--mm-shadow-1);
 }
 
 .side-title {
+  font-size: var(--mm-font-sm);
   font-weight: 700;
-  font-size: 15px;
-  padding: 0 8px 10px;
+  color: var(--mm-text-1);
+  padding-bottom: var(--mm-space-2);
   border-bottom: 1px solid var(--mm-border);
-  margin-bottom: 8px;
+  margin-bottom: var(--mm-space-2);
+}
+
+.cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .cat-row {
-  padding: 8px 10px;
-  border-radius: 8px;
-  font-size: 14px;
-  color: var(--mm-text-secondary);
+  border: none;
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  padding: var(--mm-space-2) var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
   cursor: pointer;
-  transition: all 0.15s;
+  min-height: var(--mm-control-h-pc);
+  transition: color var(--mm-transition), background-color var(--mm-transition);
 }
 
 .cat-row:hover {
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
 }
 
 .cat-row.active {
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
   font-weight: 600;
 }
 
 .cat-row.root {
-  color: var(--mm-text);
+  color: var(--mm-text-1);
   font-weight: 600;
 }
 
 .cat-row.child {
-  padding-left: 24px;
-  font-size: 13px;
+  padding-left: var(--mm-space-5);
+  font-size: var(--mm-font-xs);
 }
 
+.price-range {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-1);
+  margin-bottom: var(--mm-space-2);
+}
+
+.range-dash {
+  color: var(--mm-text-3);
+  flex-shrink: 0;
+}
+
+.price-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mm-space-1);
+  margin-top: var(--mm-space-3);
+}
+
+.quick-chip {
+  border: 1px solid var(--mm-border);
+  background: var(--mm-bg-card);
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-xs);
+  padding: 2px var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
+  min-height: var(--mm-control-h-sm);
+}
+
+.quick-chip:hover {
+  border-color: var(--mm-color-primary);
+  color: var(--mm-color-primary);
+}
+
+/* ---------------- 主区域 ---------------- */
 .list-main {
   flex: 1;
   min-width: 0;
 }
 
-.filter-card {
-  padding: 14px 16px;
-}
-
-.sort-bar {
+.list-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--mm-space-3);
   flex-wrap: wrap;
-  gap: 8px;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-2) var(--mm-space-4);
+  margin-bottom: var(--mm-space-3);
+  box-shadow: var(--mm-shadow-1);
 }
 
-.sort-item {
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  color: var(--mm-text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.sort-item:hover {
-  color: var(--mm-primary);
-}
-
-.sort-item.active {
-  color: #fff;
-  background: var(--mm-primary);
-  font-weight: 600;
-}
-
-.price-filter {
+.sort-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-left: auto;
+  gap: var(--mm-space-1);
+  flex: 1;
+  min-width: 0;
 }
 
-.price-input {
-  width: 86px;
+.sort-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: none;
+  background: transparent;
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
+  padding: var(--mm-space-2) var(--mm-space-3);
+  min-height: var(--mm-control-h-pc);
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.dash {
-  color: var(--mm-text-secondary);
+.sort-tab.active {
+  color: var(--mm-color-primary);
+  font-weight: 600;
+  background: var(--mm-color-primary-soft);
 }
 
+.sort-arrows {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 0.7;
+  font-size: 8px;
+}
+
+.sort-arrows i {
+  font-style: normal;
+  color: var(--mm-text-3);
+}
+
+.sort-arrows i.on {
+  color: var(--mm-color-primary);
+}
+
+.result-info {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+  white-space: nowrap;
+}
+
+.result-info b {
+  color: var(--mm-color-primary);
+  font-size: var(--mm-font-sm);
+}
+
+.mobile-result {
+  margin-bottom: var(--mm-space-3);
+  padding: 0 var(--mm-space-1);
+}
+
+/* 已选筛选 */
 .active-filters {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--mm-border);
+  gap: var(--mm-space-2);
+  margin-bottom: var(--mm-space-3);
+  font-size: var(--mm-font-xs);
 }
 
 .af-label {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
+  color: var(--mm-text-3);
 }
 
-.mobile-cats {
-  display: none;
+.af-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mm-space-1);
+  border: none;
+  background: var(--mm-color-primary-soft);
+  color: var(--mm-color-primary);
+  font-size: var(--mm-font-xs);
+  padding: var(--mm-space-1) var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
 }
 
-.result-info {
-  margin: 14px 2px 10px;
-  font-size: 13px;
-  color: var(--mm-text-secondary);
+.af-clear {
+  border: none;
+  background: transparent;
+  color: var(--mm-text-3);
+  font-size: var(--mm-font-xs);
+  cursor: pointer;
+  padding: var(--mm-space-1) var(--mm-space-2);
+  text-decoration: underline;
 }
 
-.result-info b {
-  color: var(--mm-primary);
+.state-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
 }
 
-.product-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 16px;
+.is-refreshing {
+  opacity: 0.6;
+  pointer-events: none;
+  transition: opacity var(--mm-transition);
 }
 
-.result-area {
-  min-height: 220px;
+/* ---------------- 手机端 ---------------- */
+.filter-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mm-space-1);
+  height: var(--mm-control-h);
+  padding: 0 var(--mm-space-3);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-card);
+  color: var(--mm-text-1);
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
+  flex-shrink: 0;
+  cursor: pointer;
+  position: relative;
 }
 
-.empty-emoji {
-  font-size: 44px;
-  margin-bottom: 8px;
+.filter-entry:active {
+  background: var(--mm-bg-subtle);
 }
 
-.empty-btn {
-  margin-top: 14px;
+.filter-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--mm-space-1);
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-color-primary);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
 }
 
-@media (max-width: 900px) {
-  .cat-side {
-    display: none;
+@media (max-width: 767px) {
+  .mobile-topbar {
+    top: 88px;
+    background: var(--mm-bg-page);
+    padding: var(--mm-space-1) 0;
   }
 
-  .mobile-cats {
-    display: flex;
-    gap: 8px;
-    margin: 0 -12px;
-    padding: 12px 12px 2px;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
+  .mobile-topbar .sort-tabs {
+    background: var(--mm-bg-card);
+    border-radius: var(--mm-radius-sm);
+    padding: var(--mm-space-1);
+    box-shadow: var(--mm-shadow-1);
   }
 
-  .mobile-cats::-webkit-scrollbar {
-    display: none;
-  }
-
-  .mc-item {
-    padding: 7px 14px;
-    border-radius: 999px;
-    background: #fff;
-    font-size: 13px;
-    color: var(--mm-text-secondary);
-    cursor: pointer;
-    flex-shrink: 0;
-    border: 1px solid var(--mm-border);
-    transition: all 0.18s ease;
-  }
-
-  .mc-item.active {
-    color: var(--mm-primary);
-    border-color: var(--mm-primary);
-    background: var(--mm-primary-soft);
-    font-weight: 600;
-  }
-}
-
-@media (max-width: 768px) {
-  .list-layout {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .list-main {
-    width: 100%;
-    flex: none;
-  }
-
-  .filter-card {
-    padding: 12px;
-    border-radius: 14px;
-  }
-
-  .sort-bar {
-    gap: 6px;
-  }
-
-  .sort-item {
-    padding: 6px 11px;
-    font-size: 12px;
-  }
-
-  .price-filter {
-    margin-left: 0;
-    margin-top: 2px;
-    width: 100%;
-  }
-
-  .price-input {
+  .mobile-topbar .sort-tab {
     flex: 1;
-    width: auto;
-  }
-
-  .result-info {
-    margin: 12px 2px 8px;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    min-height: var(--mm-control-h);
+    padding: var(--mm-space-1) var(--mm-space-2);
+    font-size: var(--mm-font-sm);
   }
 }
 
-@media (max-width: 480px) {
-  .mobile-cats {
-    margin-left: -10px;
-    margin-right: -10px;
-    padding-left: 10px;
-    padding-right: 10px;
-  }
+/* 筛选抽屉 */
+:global(.filter-popup) {
+  display: flex;
+  flex-direction: column;
+}
+
+.fp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--mm-space-4) var(--mm-space-4) var(--mm-space-2);
+  border-bottom: 1px solid var(--mm-border);
+}
+
+.fp-title {
+  font-size: var(--mm-font-md);
+  font-weight: 700;
+  color: var(--mm-text-1);
+}
+
+.fp-close {
+  width: var(--mm-control-h);
+  height: var(--mm-control-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--mm-text-2);
+  cursor: pointer;
+}
+
+.fp-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--mm-space-4);
+}
+
+.fp-section-title {
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  color: var(--mm-text-1);
+  margin-bottom: var(--mm-space-2);
+}
+
+.fp-section-title:not(:first-child) {
+  margin-top: var(--mm-space-5);
+}
+
+.fp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mm-space-2);
+}
+
+.fp-chip {
+  border: 1px solid var(--mm-border);
+  background: var(--mm-bg-subtle);
+  color: var(--mm-text-1);
+  font-size: var(--mm-font-sm);
+  padding: 0 var(--mm-space-4);
+  min-height: var(--mm-control-h);
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
+}
+
+.fp-chip.child {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.fp-chip.active {
+  border-color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+  color: var(--mm-color-primary);
+  font-weight: 600;
+}
+
+.fp-price {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+}
+
+.fp-price :deep(.van-field) {
+  background: var(--mm-bg-subtle);
+  border-radius: var(--mm-radius-sm);
+  padding: var(--mm-space-2) var(--mm-space-3);
+  min-height: var(--mm-control-h);
+}
+
+.fp-foot {
+  display: flex;
+  gap: var(--mm-space-3);
+  padding: var(--mm-space-3) var(--mm-space-4) calc(var(--mm-space-4) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--mm-border);
+}
+
+.fp-foot > * {
+  flex: 1;
 }
 </style>

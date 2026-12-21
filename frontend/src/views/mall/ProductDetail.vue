@@ -1,17 +1,24 @@
 <script setup>
-import { resolveFileUrl } from '../../config'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ShoppingCart, Van } from '@element-plus/icons-vue'
+import { ArrowLeft, ShoppingCart, Van, Service } from '@element-plus/icons-vue'
+import { resolveFileUrl } from '../../config'
 import { mallApi, freightApi, cartApi, chatApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import MmPrice from '../../components/ui/MmPrice.vue'
+import MmButton from '../../components/ui/MmButton.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const cartStore = useCartStore()
+const { isMobile } = useBreakpoint()
 
 async function contactShop () {
   if (!userStore.isLogin) {
@@ -27,6 +34,7 @@ async function contactShop () {
 }
 
 const loading = ref(true)
+const error = ref(false)
 const notFound = ref(false)
 const detail = ref(null)
 const selected = reactive({})
@@ -111,9 +119,8 @@ function chooseSpec (def, value) {
   }
 }
 
-const priceText = computed(() => {
-  if (matchedSku.value) return `¥${Number(matchedSku.value.price).toFixed(2)}`
-  if (!skus.value.length) return '暂无报价'
+const priceRangeText = computed(() => {
+  if (!skus.value.length) return ''
   const prices = skus.value.map((s) => Number(s.price))
   const min = Math.min(...prices)
   const max = Math.max(...prices)
@@ -125,13 +132,6 @@ const originalPrice = computed(() => matchedSku.value?.originalPrice)
 const currentStock = computed(() => {
   if (!matchedSku.value) return null
   return matchedSku.value.available
-})
-
-const selectedSpecText = computed(() => {
-  return specDefs.value
-    .filter((d) => selected[d.name] !== undefined)
-    .map((d) => `${d.name}：${selected[d.name]}`)
-    .join('，')
 })
 
 const canAdd = computed(() => {
@@ -179,12 +179,15 @@ watch([matchedSku, quantity, regionCode], () => {
 async function load () {
   loading.value = true
   notFound.value = false
+  error.value = false
   try {
     detail.value = await mallApi.product(route.params.id)
     initSelection()
     loadFreight()
   } catch (e) {
-    notFound.value = true
+    const msg = e?.message || ''
+    if (/不存在|下架|404/.test(msg)) notFound.value = true
+    else error.value = true
   } finally {
     loading.value = false
   }
@@ -212,6 +215,8 @@ async function handleAddCart () {
       (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
     )
     ElMessage.success('已加入购物车')
+  } catch (e) {
+    ElMessage.error(e.message || '加入购物车失败，请稍后再试')
   } finally {
     adding.value = false
   }
@@ -231,7 +236,8 @@ onMounted(load)
 
 <template>
   <div class="mm-page detail-page">
-    <div class="back-row">
+    <!-- PC 面包屑 -->
+    <div v-if="!isMobile" class="back-row">
       <el-button text @click="router.back()">
         <el-icon><ArrowLeft /></el-icon> 返回
       </el-button>
@@ -245,33 +251,43 @@ onMounted(load)
       </el-breadcrumb>
     </div>
 
-    <div v-if="loading" class="mm-card loading-card" v-loading="true" style="min-height: 320px"></div>
+    <!-- 加载中：骨架屏 -->
+    <div v-if="loading" class="state-card">
+      <MmSkeleton type="detail" />
+    </div>
 
-    <div v-else-if="notFound" class="mm-card mm-empty not-found">
-      <div class="nf-emoji">😿</div>
-      <div class="nf-title">商品不存在或已下架</div>
-      <el-button type="primary" round @click="router.push('/products')">去逛逛其他商品</el-button>
+    <!-- 加载失败：错误重试 -->
+    <div v-else-if="error" class="state-card">
+      <MmError title="商品加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="load" />
+    </div>
+
+    <!-- 商品不存在 -->
+    <div v-else-if="notFound" class="state-card">
+      <MmEmpty icon="😿" title="商品不存在或已下架" description="去逛逛其他好物吧">
+        <MmButton type="primary" @click="router.push('/products')">去逛逛其他商品</MmButton>
+      </MmEmpty>
     </div>
 
     <template v-else>
-      <div class="mm-card detail-main">
+      <div class="detail-main">
         <!-- 图片区 -->
         <div class="gallery">
           <div class="gallery-main">
             <img v-if="activeImage" :src="resolveFileUrl(activeImage)" :alt="spu.name" />
-            <div v-else class="gallery-placeholder">🐱</div>
+            <div v-else class="gallery-placeholder" aria-hidden="true">🐱</div>
             <span v-if="isVirtual" class="virtual-badge">虚拟商品 · 自动发货</span>
           </div>
           <div class="thumbs" v-if="images.length > 1">
-            <div
+            <button
               v-for="(img, idx) in images"
               :key="idx"
+              type="button"
               class="thumb"
               :class="{ active: activeImage === img }"
               @click="activeImage = img"
             >
-              <img :src="resolveFileUrl(img)" alt="" />
-            </div>
+              <img :src="resolveFileUrl(img)" alt="" loading="lazy" decoding="async" />
+            </button>
           </div>
         </div>
 
@@ -283,10 +299,9 @@ onMounted(load)
           <div class="price-panel">
             <div class="price-line">
               <span class="price-label">价格</span>
-              <span class="price-now">{{ priceText }}</span>
-              <span class="price-origin" v-if="originalPrice && Number(originalPrice) > Number(matchedSku?.price)">
-                ¥{{ Number(originalPrice).toFixed(2) }}
-              </span>
+              <MmPrice v-if="matchedSku" :value="matchedSku.price" size="lg" :original="originalPrice" />
+              <span v-else-if="skus.length" class="price-range-text">{{ priceRangeText }}</span>
+              <MmPrice v-else :value="null" size="sm" />
             </div>
             <div class="meta-line">
               <span>已售 {{ spu.salesCount || 0 }} 件</span>
@@ -294,7 +309,9 @@ onMounted(load)
               <span v-if="isVirtual">虚拟发货 · {{ detail?.cardKey ? '卡密发货' : '系统发货' }}</span>
               <span v-else>实体商品 · 快递配送</span>
               <span class="dot">·</span>
-              <span>库存：{{ currentStock == null ? '请选择规格' : currentStock + ' 件' }}</span>
+              <span :class="{ 'out-of-stock': currentStock === 0 }">
+                库存：{{ currentStock == null ? '请选择规格' : currentStock + ' 件' }}
+              </span>
             </div>
           </div>
 
@@ -320,7 +337,17 @@ onMounted(load)
           <div class="qty-row">
             <div class="spec-label">数量</div>
             <div class="qty-control">
+              <van-stepper
+                v-if="isMobile"
+                v-model="quantity"
+                :min="1"
+                :max="Math.max(currentStock || 1, 1)"
+                :disabled="!currentStock"
+                button-size="36px"
+                integer
+              />
               <el-input-number
+                v-else
                 v-model="quantity"
                 :min="1"
                 :max="Math.max(currentStock || 1, 1)"
@@ -329,44 +356,29 @@ onMounted(load)
               />
               <span class="qty-hint" v-if="currentStock">最多可买 {{ currentStock }} 件</span>
               <span class="qty-hint sold-out" v-else-if="currentStock === 0">该规格暂时售罄</span>
+              <span class="qty-hint" v-else>请先选择规格</span>
             </div>
           </div>
 
-          <!-- 操作 -->
-          <div class="actions">
-            <el-button
+          <!-- PC 操作按钮 -->
+          <div v-if="!isMobile" class="actions">
+            <MmButton
               type="primary"
-              size="large"
-              round
+              size="lg"
               :loading="adding"
               :disabled="!canAdd"
               @click="handleAddCart"
             >
               <el-icon class="btn-icon"><ShoppingCart /></el-icon>
               加入购物车
-            </el-button>
-            <el-button
-              size="large"
-              round
-              plain
-              :disabled="!detail || !skus.length"
-              @click="router.push('/cart')"
-            >
-              去购物车
-            </el-button>
-            <el-button
-              size="large"
-              round
-              plain
-              :disabled="!shop.id"
-              @click="contactShop"
-            >
-              联系客服
-            </el-button>
+            </MmButton>
+            <MmButton size="lg" @click="router.push('/cart')">去购物车</MmButton>
+            <MmButton size="lg" :disabled="!shop.id" @click="contactShop">联系客服</MmButton>
           </div>
-          <div class="action-tip">
+
+          <div v-if="!isMobile" class="action-tip">
             <template v-if="!userStore.isLogin">登录后即可加入购物车，购物车会在多个设备间同步。</template>
-            <template v-else>下单与支付功能将在阶段 4 上线，现在可先将心仪商品加入购物车。</template>
+            <template v-else>把心仪的商品加入购物车，凑单一起结算更省心。</template>
           </div>
 
           <!-- 运费试算 -->
@@ -376,7 +388,7 @@ onMounted(load)
               <span class="freight-type">{{ guessTemplateType() }}</span>
             </div>
             <div class="freight-rules">
-              <span v-if="freightTemplate.freeEnabled">满 ¥{{ Number(freightTemplate.freeAmount).toFixed(2) }} 包邮</span>
+              <span v-if="freightTemplate.freeEnabled" class="rule-chip free">满 ¥{{ Number(freightTemplate.freeAmount).toFixed(2) }} 包邮</span>
               <span v-for="(r, idx) in freightTemplate.rules" :key="idx" class="rule-chip">
                 {{ r.regionCodes === 'ALL' ? '默认地区' : r.regionCodes }}：首{{ freightTemplate.chargeType === 'WEIGHT' ? (r.firstUnit >= 1000 ? (r.firstUnit / 1000) + 'kg' : r.firstUnit + 'g') : r.firstUnit + '件' }} ¥{{ Number(r.firstPrice).toFixed(2) }}，
                 续{{ freightTemplate.chargeType === 'WEIGHT' ? (r.additionalUnit >= 1000 ? (r.additionalUnit / 1000) + 'kg' : r.additionalUnit + 'g') : r.additionalUnit + '件' }} ¥{{ Number(r.additionalPrice).toFixed(2) }}
@@ -384,7 +396,7 @@ onMounted(load)
             </div>
             <div class="freight-calc">
               <span class="fc-label">运费试算：</span>
-              <el-select v-model="regionCode" size="small" style="width: 130px">
+              <el-select v-model="regionCode" size="small" class="fc-select">
                 <el-option v-for="r in regions" :key="r.code" :label="r.label" :value="r.code" />
               </el-select>
               <span class="fc-result" v-loading="freightLoading">
@@ -399,7 +411,7 @@ onMounted(load)
           </div>
           <div class="freight-box virtual-tip" v-if="isVirtual">
             <div class="freight-head">
-              <span class="freight-title">🎫 虚拟商品说明</span>
+              <span class="freight-title">虚拟商品说明</span>
             </div>
             <div class="virtual-desc">
               无需物流发货，{{ spu.autoDelivery ? '支付后将自动发放卡密/权益' : '支付后由商家手动发货' }}，请确保下单信息准确。
@@ -410,435 +422,469 @@ onMounted(load)
 
       <div class="detail-bottom">
         <!-- 描述 -->
-        <div class="mm-card desc-card">
+        <div class="block-card desc-card">
           <div class="block-title">商品详情</div>
           <div class="desc-content" v-if="spu.description">{{ spu.description }}</div>
-          <div class="mm-empty" v-else>商家暂未填写详细描述</div>
+          <div class="desc-empty" v-else>商家暂未填写详细描述</div>
           <div class="desc-images" v-if="images.length > 1">
-            <img v-for="(img, idx) in images.slice(1)" :key="idx" :src="resolveFileUrl(img)" alt="" />
+            <img
+              v-for="(img, idx) in images.slice(1)"
+              :key="idx"
+              :src="resolveFileUrl(img)"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
           </div>
         </div>
 
         <!-- 店铺卡片 -->
-        <div class="mm-card shop-side-card" v-if="shop.id">
+        <div class="block-card shop-side-card" v-if="shop.id">
+          <div class="block-title">店铺信息</div>
           <div class="shop-head">
             <div class="shop-logo">
-              <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" :alt="shop.shopName" />
-              <span v-else>🏪</span>
+              <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" :alt="shop.shopName" loading="lazy" decoding="async" />
+              <span v-else aria-hidden="true">🏪</span>
             </div>
-            <div>
+            <div class="shop-meta">
               <div class="shop-name">
                 {{ shop.shopName }}
                 <span v-if="shop.shopType === 'SELF'" class="self-tag">自营</span>
               </div>
-              <div class="mm-muted">{{ shop.shopType === 'SELF' ? '平台官方店铺' : '第三方商家店铺' }}</div>
+              <div class="shop-type">{{ shop.shopType === 'SELF' ? '平台官方店铺' : '第三方商家店铺' }}</div>
             </div>
           </div>
-          <div class="shop-announce" v-if="shop.announcement">📢 {{ shop.announcement }}</div>
+          <div class="shop-announce" v-if="shop.announcement">{{ shop.announcement }}</div>
           <div class="shop-desc" v-if="shop.description">{{ shop.description }}</div>
-          <el-button type="primary" plain round class="enter-shop" @click="router.push(`/shops/${shop.id}`)">
-            进入店铺逛逛 →
-          </el-button>
+          <MmButton type="plain" block @click="router.push(`/shops/${shop.id}`)">进入店铺逛逛 →</MmButton>
         </div>
       </div>
     </template>
+
+    <!-- 手机端底部操作栏 -->
+    <div v-if="isMobile && !loading && !error && !notFound" class="mobile-action-bar">
+      <button
+        type="button"
+        class="ma-service"
+        :disabled="!shop.id"
+        @click="contactShop"
+      >
+        <el-icon :size="20"><Service /></el-icon>
+        <span>客服</span>
+      </button>
+      <MmButton type="plain" block :disabled="!detail" @click="router.push('/cart')">去购物车</MmButton>
+      <MmButton type="primary" block :loading="adding" :disabled="!canAdd" @click="handleAddCart">加入购物车</MmButton>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .detail-page {
-  padding-top: 14px;
+  padding-top: var(--mm-space-4);
 }
 
 .back-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--mm-space-4);
+  margin-bottom: var(--mm-space-3);
 }
 
+.state-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  padding: var(--mm-space-4);
+  min-height: 300px;
+}
+
+/* ---------------- 主体 ---------------- */
 .detail-main {
   display: flex;
-  gap: 28px;
-  padding: 24px;
+  flex-direction: column;
+  gap: var(--mm-space-4);
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-4);
+  box-shadow: var(--mm-shadow-1);
 }
 
 .gallery {
-  width: 400px;
-  flex-shrink: 0;
+  min-width: 0;
 }
 
 .gallery-main {
   position: relative;
-  width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 14px;
+  border-radius: var(--mm-radius-md);
   overflow: hidden;
-  background: linear-gradient(135deg, #fff3ed 0%, #ffe6dc 100%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: var(--mm-bg-subtle);
 }
 
 .gallery-main img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  display: block;
 }
 
 .gallery-placeholder {
-  font-size: 110px;
-  opacity: 0.5;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
+  color: var(--mm-text-3);
 }
 
 .virtual-badge {
   position: absolute;
-  left: 12px;
-  top: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(31, 35, 41, 0.75);
-  color: #fff;
-  font-size: 12px;
+  top: var(--mm-space-3);
+  left: var(--mm-space-3);
+  padding: 2px var(--mm-space-2);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-accent);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
 }
 
 .thumbs {
   display: flex;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--mm-space-2);
+  margin-top: var(--mm-space-3);
   overflow-x: auto;
+  padding-bottom: var(--mm-space-1);
 }
 
 .thumb {
-  width: 62px;
-  height: 62px;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 2px solid transparent;
-  cursor: pointer;
   flex-shrink: 0;
-  background: #fff3ed;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid var(--mm-border);
+  border-radius: var(--mm-radius-sm);
+  overflow: hidden;
+  background: var(--mm-bg-subtle);
+  cursor: pointer;
 }
 
 .thumb.active {
-  border-color: var(--mm-primary);
+  border-color: var(--mm-color-primary);
 }
 
 .thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .info {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-3);
 }
 
 .p-name {
-  margin: 0 0 8px;
-  font-size: 24px;
-  line-height: 1.35;
+  margin: 0;
+  font-size: var(--mm-font-lg);
   font-weight: 700;
+  line-height: 1.35;
+  color: var(--mm-text-1);
 }
 
 .p-sub {
-  color: var(--mm-text-secondary);
-  font-size: 14px;
-  margin-bottom: 16px;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
+  margin-top: calc(var(--mm-space-2) * -1);
 }
 
+/* 价格区：橙红底，价格大字号突出，销量弱化 */
 .price-panel {
-  background: linear-gradient(135deg, #fff7f2, #fff0e8);
-  border-radius: 12px;
-  padding: 16px 18px;
-  margin-bottom: 18px;
+  background: var(--mm-color-price-soft);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-3) var(--mm-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-1);
 }
 
 .price-line {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--mm-space-2);
   flex-wrap: wrap;
 }
 
 .price-label {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
 }
 
-.price-now {
-  font-size: 30px;
-  font-weight: 800;
-  color: var(--mm-primary);
+.price-range-text {
+  font-size: var(--mm-font-xl);
+  font-weight: 700;
+  color: var(--mm-color-price);
   line-height: 1.1;
 }
 
-.price-origin {
-  font-size: 14px;
-  color: var(--mm-text-secondary);
-  text-decoration: line-through;
-}
-
 .meta-line {
-  margin-top: 8px;
-  font-size: 13px;
-  color: var(--mm-text-secondary);
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
   align-items: center;
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
-.dot {
-  opacity: 0.6;
+.meta-line .dot {
+  color: var(--mm-border-strong);
 }
 
+.meta-line .out-of-stock {
+  color: var(--mm-color-error);
+}
+
+/* 规格 */
 .spec-block {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: var(--mm-space-3);
 }
 
 .spec-row,
 .qty-row {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: var(--mm-space-3);
 }
 
 .spec-label {
   width: 56px;
   flex-shrink: 0;
-  font-size: 14px;
-  color: var(--mm-text-secondary);
-  padding-top: 7px;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
+  line-height: var(--mm-control-h);
 }
 
 .spec-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--mm-space-2);
+  flex: 1;
+  min-width: 0;
 }
 
 .spec-option {
-  padding: 7px 16px;
-  border-radius: 8px;
-  border: 1.5px solid var(--mm-border);
-  background: #fff;
-  color: var(--mm-text);
-  font-size: 14px;
+  min-height: var(--mm-control-h);
+  padding: 0 var(--mm-space-4);
+  border: 1px solid var(--mm-border-strong);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-card);
+  color: var(--mm-text-1);
+  font-size: var(--mm-font-sm);
   cursor: pointer;
-  transition: all 0.15s;
-  font-family: inherit;
+  transition: border-color var(--mm-transition), color var(--mm-transition), background-color var(--mm-transition);
 }
 
-.spec-option:hover:not(.disabled) {
-  border-color: var(--mm-primary);
-  color: var(--mm-primary);
+.spec-option:hover {
+  border-color: var(--mm-color-primary);
+  color: var(--mm-color-primary);
 }
 
 .spec-option.active {
-  border-color: var(--mm-primary);
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
+  border-color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+  color: var(--mm-color-primary);
   font-weight: 600;
 }
 
 .spec-option.disabled {
-  color: #c0c4cc;
-  background: #f5f7fa;
-  border-style: dashed;
+  border-color: var(--mm-border);
+  background: var(--mm-bg-subtle);
+  color: var(--mm-text-3);
   cursor: not-allowed;
-}
-
-.qty-row {
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.qty-row .spec-label {
-  padding-top: 0;
+  text-decoration: line-through;
 }
 
 .qty-control {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex-wrap: wrap;
+  gap: var(--mm-space-3);
 }
 
 .qty-hint {
-  font-size: 12px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
 .qty-hint.sold-out {
-  color: #f56c6c;
+  color: var(--mm-color-error);
 }
 
 .actions {
   display: flex;
-  gap: 12px;
+  gap: var(--mm-space-3);
   flex-wrap: wrap;
 }
 
-.actions :deep(.el-button) {
-  padding-left: 28px;
-  padding-right: 28px;
-}
-
 .btn-icon {
-  margin-right: 6px;
+  margin-right: var(--mm-space-1);
 }
 
 .action-tip {
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
+/* 运费盒 */
 .freight-box {
-  margin-top: 18px;
-  border: 1px solid var(--mm-border);
-  border-radius: 12px;
-  padding: 14px 16px;
-  background: #fafbfc;
+  background: var(--mm-bg-subtle);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-3) var(--mm-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-2);
+  font-size: var(--mm-font-xs);
 }
 
 .freight-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: var(--mm-space-2);
 }
 
 .freight-title {
-  font-weight: 600;
-  font-size: 14px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  color: var(--mm-text-1);
 }
 
 .freight-type {
-  font-size: 12px;
-  color: var(--mm-primary);
-  background: var(--mm-primary-soft);
-  padding: 2px 8px;
-  border-radius: 999px;
+  color: var(--mm-text-3);
 }
 
 .freight-rules {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--mm-text-secondary);
-  margin-bottom: 10px;
+  gap: var(--mm-space-2);
+  color: var(--mm-text-2);
 }
 
 .rule-chip {
-  background: #fff;
-  border: 1px solid var(--mm-border);
-  border-radius: 6px;
-  padding: 2px 8px;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-sm);
+  padding: 2px var(--mm-space-2);
+}
+
+.rule-chip.free {
+  color: var(--mm-color-success);
+  background: var(--mm-color-success-soft);
+  font-weight: 600;
 }
 
 .freight-calc {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex-wrap: wrap;
-  font-size: 13px;
+  gap: var(--mm-space-2);
+  color: var(--mm-text-2);
 }
 
-.fc-label {
-  color: var(--mm-text-secondary);
+.fc-select {
+  width: 110px;
 }
 
 .fc-result b {
-  color: var(--mm-primary);
-  font-size: 15px;
+  color: var(--mm-text-1);
 }
 
 .fc-result b.free {
-  color: #16a34a;
+  color: var(--mm-color-success);
 }
 
 .virtual-desc {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
-  line-height: 1.7;
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
 }
 
+/* ---------------- 详情底部 ---------------- */
 .detail-bottom {
-  display: flex;
-  gap: 20px;
-  margin-top: 16px;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--mm-space-4);
+  margin-top: var(--mm-space-4);
 }
 
-.desc-card {
-  flex: 1;
+.block-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-5);
+  box-shadow: var(--mm-shadow-1);
   min-width: 0;
 }
 
 .block-title {
-  font-size: 17px;
+  font-size: var(--mm-font-md);
   font-weight: 700;
-  margin-bottom: 14px;
-  padding-left: 10px;
-  border-left: 4px solid var(--mm-primary);
+  color: var(--mm-text-1);
+  margin-bottom: var(--mm-space-4);
+  padding-left: var(--mm-space-3);
+  border-left: 3px solid var(--mm-color-primary);
   line-height: 1.2;
 }
 
 .desc-content {
-  font-size: 14px;
-  line-height: 1.9;
-  color: #374151;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
+.desc-empty {
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-3);
+}
+
 .desc-images {
-  margin-top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--mm-space-3);
+  margin-top: var(--mm-space-4);
 }
 
 .desc-images img {
-  max-width: 100%;
-  border-radius: 10px;
-}
-
-.shop-side-card {
-  width: 280px;
-  flex-shrink: 0;
-  position: sticky;
-  top: 84px;
+  width: 100%;
+  border-radius: var(--mm-radius-sm);
+  display: block;
 }
 
 .shop-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-3);
 }
 
 .shop-logo {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #fff3ed, #ffe0d1);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-bg-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 24px;
   overflow: hidden;
+  font-size: 24px;
   flex-shrink: 0;
 }
 
@@ -848,128 +894,139 @@ onMounted(load)
   object-fit: cover;
 }
 
+.shop-meta {
+  min-width: 0;
+}
+
 .shop-name {
-  font-weight: 700;
-  font-size: 15px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  color: var(--mm-text-1);
 }
 
 .self-tag {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--mm-primary);
-  color: #fff;
-  font-weight: 500;
+  padding: 0 var(--mm-space-1);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-accent);
+  color: var(--mm-text-inverse);
+  font-size: var(--mm-font-xs);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.shop-type {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
 .shop-announce {
-  font-size: 13px;
-  background: #fff7e8;
-  color: #8a5a00;
-  border-radius: 8px;
-  padding: 8px 10px;
-  margin-bottom: 10px;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+  background: var(--mm-color-gold-soft);
+  border-radius: var(--mm-radius-sm);
+  padding: var(--mm-space-2) var(--mm-space-3);
+  margin-bottom: var(--mm-space-3);
 }
 
 .shop-desc {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
-  line-height: 1.7;
-  margin-bottom: 14px;
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
+  margin-bottom: var(--mm-space-3);
 }
 
-.enter-shop {
-  width: 100%;
-}
-
-.loading-card {
-  min-height: 320px;
-}
-
-.not-found {
-  padding: 60px 20px;
-}
-
-.nf-emoji {
-  font-size: 54px;
-  margin-bottom: 10px;
-}
-
-.nf-title {
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-
-@media (max-width: 960px) {
-  .detail-main {
-    flex-direction: column;
-    gap: 20px;
-    padding: 16px;
-  }
-
-  .gallery {
-    width: 100%;
-  }
-
-  .detail-bottom {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .desc-card,
-  .shop-side-card {
-    width: 100%;
-  }
-
-  .shop-side-card {
-    position: static;
-  }
-}
-
-@media (max-width: 768px) {
+/* ---------------- 手机端 ---------------- */
+@media (max-width: 767px) {
   .detail-page {
-    padding-top: 8px;
+    padding-top: var(--mm-space-3);
+    padding-bottom: calc(var(--mm-tabbar-h) + 72px + env(safe-area-inset-bottom));
   }
 
   .detail-main {
-    padding: 14px;
-    border-radius: 14px;
+    padding: var(--mm-space-3);
+    gap: var(--mm-space-3);
   }
 
   .p-name {
-    font-size: 20px;
+    font-size: var(--mm-font-md);
   }
 
-  .price-now {
-    font-size: 26px;
+  .spec-label {
+    width: 44px;
   }
 
-  .spec-option {
-    min-height: 36px;
-    padding: 7px 14px;
+  .block-card {
+    padding: var(--mm-space-4);
   }
 
-  .actions {
-    gap: 10px;
+  .mobile-action-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--mm-tabbar-h) + env(safe-area-inset-bottom));
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    gap: var(--mm-space-2);
+    padding: var(--mm-space-2) var(--mm-space-3);
+    background: var(--mm-bg-card);
+    border-top: 1px solid var(--mm-border);
+    box-shadow: 0 -2px 12px rgba(31, 31, 31, 0.06);
   }
 
-  .actions :deep(.el-button) {
-    flex: 1 1 calc(50% - 5px);
-    min-width: 0;
-    min-height: 44px;
-    margin-left: 0;
-    padding-left: 12px;
-    padding-right: 12px;
-    font-size: 14px;
+  .mobile-action-bar > :deep(.mm-btn) {
+    flex: 1;
   }
 
-  .back-row :deep(.el-breadcrumb) {
-    display: none;
+  .ma-service {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 48px;
+    min-height: var(--mm-control-h);
+    border: none;
+    background: transparent;
+    color: var(--mm-text-2);
+    font-size: var(--mm-font-xs);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .ma-service:disabled {
+    color: var(--mm-text-3);
+    cursor: not-allowed;
+  }
+}
+
+/* ---------------- PC ---------------- */
+@media (min-width: 768px) {
+  .detail-main {
+    flex-direction: row;
+    gap: var(--mm-space-5);
+    padding: var(--mm-space-5);
+  }
+
+  .gallery {
+    width: 420px;
+    flex-shrink: 0;
+  }
+
+  .p-name {
+    font-size: var(--mm-font-xl);
+  }
+
+  .detail-bottom {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+
+  .shop-side-card {
+    position: sticky;
+    top: calc(var(--mm-header-h) + var(--mm-space-4));
   }
 }
 </style>

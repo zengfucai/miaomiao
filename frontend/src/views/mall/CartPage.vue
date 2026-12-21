@@ -1,17 +1,25 @@
 <script setup>
-import { resolveFileUrl } from '../../config'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Location } from '@element-plus/icons-vue'
+import { resolveFileUrl } from '../../config'
 import { cartApi } from '../../api'
 import { useCartStore } from '../../stores/cart'
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import MmPrice from '../../components/ui/MmPrice.vue'
+import MmButton from '../../components/ui/MmButton.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
 
 const router = useRouter()
 const cartStore = useCartStore()
+const { isMobile } = useBreakpoint()
 
 const initialLoading = ref(true)
 const busy = ref(false)
+const error = ref(false)
 
 const regions = [
   { label: '默认地区', code: '' },
@@ -35,16 +43,23 @@ function applyCart (data) {
 }
 
 async function loadCart (regionCode) {
+  error.value = false
   try {
     const data = await cartStore.fetchCart(regionCode)
     cartStore.count = (data.shops || []).reduce(
       (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
     )
   } catch (e) {
-    // 拦截器已提示
+    // 拦截器已提示，这里记录错误状态用于展示重试
+    if (!cart.value) error.value = true
   } finally {
     initialLoading.value = false
   }
+}
+
+function retryLoad () {
+  initialLoading.value = true
+  loadCart()
 }
 
 function specText (spec) {
@@ -52,12 +67,15 @@ function specText (spec) {
   return Object.entries(spec).map(([k, v]) => `${k}：${v}`).join(' / ')
 }
 
-async function run (fn) {
+async function run (fn, successMsg = '') {
   if (busy.value) return
   busy.value = true
   try {
     const data = await fn()
     if (data) applyCart(data)
+    if (successMsg) ElMessage.success(successMsg)
+  } catch (e) {
+    ElMessage.error(e?.message || '操作失败，请稍后再试')
   } finally {
     busy.value = false
   }
@@ -83,7 +101,7 @@ function changeQuantity (item, val) {
 
 function removeItem (item) {
   ElMessageBox.confirm(`确定从购物车移除“${item.spuName}”吗？`, '移除商品', { type: 'warning' })
-    .then(() => run(() => cartApi.remove(item.id)))
+    .then(() => run(() => cartApi.remove(item.id), '已从购物车移除'))
     .catch(() => {})
 }
 
@@ -121,11 +139,12 @@ function removeChecked () {
     return
   }
   ElMessageBox.confirm(`确定删除已勾选的 ${cnt} 件商品吗？`, '删除已选', { type: 'warning' })
-    .then(() => run(() => cartApi.removeChecked()))
+    .then(() => run(() => cartApi.removeChecked(), '已删除所选商品'))
     .catch(() => {})
 }
 
 function changeRegion (code) {
+  initialLoading.value = true
   loadCart(code)
 }
 
@@ -153,34 +172,35 @@ onMounted(() => loadCart())
 <template>
   <div class="mm-page cart-page">
     <div class="page-head">
-      <h1 class="page-title">🛒 我的购物车</h1>
-      <div class="region-picker" v-if="shops.length">
+      <h1 class="page-title">购物车</h1>
+      <div class="region-picker" v-if="shops.length && !initialLoading">
         <el-icon><Location /></el-icon>
-        <span class="mm-muted">运费估算地区：</span>
-        <el-select :model-value="cartStore.regionCode" size="small" style="width: 128px" @change="changeRegion">
+        <span class="region-label">运费估算地区</span>
+        <el-select :model-value="cartStore.regionCode" size="small" class="region-select" @change="changeRegion">
           <el-option v-for="r in regions" :key="r.code" :label="r.label" :value="r.code" />
         </el-select>
       </div>
     </div>
 
-    <template v-if="initialLoading">
-      <div class="mm-card" style="min-height: 240px" v-loading="true"></div>
-    </template>
+    <!-- 加载中 -->
+    <MmSkeleton v-if="initialLoading" type="list" :count="3" />
 
-    <template v-else-if="!shops.length">
-      <div class="mm-card empty-cart">
-        <div class="empty-emoji">🛒</div>
-        <div class="empty-title">购物车还是空的</div>
-        <div class="mm-muted">去挑几件喜欢的商品吧，支持多店铺商品一起管理</div>
-        <el-button type="primary" size="large" round class="empty-btn" @click="router.push('/products')">
-          去逛逛
-        </el-button>
-      </div>
-    </template>
+    <!-- 加载失败 -->
+    <div v-else-if="error" class="state-card">
+      <MmError title="购物车加载失败了" description="网络好像开小差了，点一下再试试" @retry="retryLoad" />
+    </div>
 
+    <!-- 空状态 -->
+    <div v-else-if="!shops.length" class="state-card">
+      <MmEmpty icon="🛒" title="购物车还是空的" description="去挑几件喜欢的商品吧，支持多店铺商品一起管理">
+        <MmButton type="primary" size="lg" @click="router.push('/products')">去逛逛</MmButton>
+      </MmEmpty>
+    </div>
+
+    <!-- 购物车列表 -->
     <template v-else>
-      <div v-loading="busy">
-        <div v-for="shop in shops" :key="shop.shopId" class="mm-card shop-group">
+      <div class="cart-list" :class="{ 'is-busy': busy }">
+        <div v-for="shop in shops" :key="shop.shopId" class="shop-group">
           <div class="group-head">
             <el-checkbox
               :model-value="shopCheckState(shop) === true"
@@ -189,55 +209,71 @@ onMounted(() => loadCart())
               @change="(val) => toggleShop(shop, val)"
             />
             <router-link :to="`/shops/${shop.shopId}`" class="group-shop-name">
-              🏪 {{ shop.shopName }}
+              <span class="shop-icon" aria-hidden="true">🏪</span>{{ shop.shopName }}
             </router-link>
             <span class="group-count">{{ shop.items.length }} 件商品</span>
           </div>
 
           <div class="cart-items">
             <div v-for="item in shop.items" :key="item.id" class="cart-item" :class="{ invalid: !item.valid }">
-              <el-checkbox
-                :model-value="item.checked"
-                :disabled="!item.valid"
-                @change="(val) => toggleItem(item, val)"
-              />
+              <div class="item-check">
+                <el-checkbox
+                  :model-value="item.checked"
+                  :disabled="!item.valid"
+                  @change="(val) => toggleItem(item, val)"
+                />
+              </div>
               <div class="item-img" @click="router.push(`/products/${item.spuId}`)">
-                <img v-if="item.image" :src="resolveFileUrl(item.image)" :alt="item.spuName" />
-                <span v-else>🐱</span>
+                <img v-if="item.image" :src="resolveFileUrl(item.image)" :alt="item.spuName" loading="lazy" decoding="async" />
+                <span v-else aria-hidden="true">🐱</span>
               </div>
               <div class="item-main">
                 <router-link :to="`/products/${item.spuId}`" class="item-name">{{ item.spuName }}</router-link>
                 <div class="item-spec">
                   <span v-if="specText(item.spec)">{{ specText(item.spec) }}</span>
-                  <span v-else class="mm-muted">默认规格</span>
+                  <span v-else class="spec-default">默认规格</span>
                   <span v-if="item.productType === 'VIRTUAL'" class="virtual-chip">虚拟{{ item.cardKey ? ' · 卡密' : '' }}</span>
                 </div>
-                <div v-if="item.issue" class="item-issue">⚠️ {{ item.issue }}</div>
+                <div v-if="item.issue" class="item-issue">{{ item.issue }}</div>
               </div>
               <div class="item-price">
-                <span class="price-now">¥{{ Number(item.price).toFixed(2) }}</span>
+                <MmPrice :value="item.price" size="sm" tone="price" />
                 <span v-if="item.originalPrice && Number(item.originalPrice) > Number(item.price)" class="price-old">
                   ¥{{ Number(item.originalPrice).toFixed(2) }}
                 </span>
               </div>
               <div class="item-qty">
-                <el-input-number
+                <van-stepper
+                  v-if="isMobile"
                   :model-value="item.quantity"
                   :min="1"
                   :max="Math.max(item.available, 1)"
-                  :disabled="!item.valid"
+                  :disabled="!item.valid || busy"
+                  button-size="32px"
+                  integer
+                  @change="(val) => changeQuantity(item, val)"
+                />
+                <el-input-number
+                  v-else
+                  :model-value="item.quantity"
+                  :min="1"
+                  :max="Math.max(item.available, 1)"
+                  :disabled="!item.valid || busy"
                   size="small"
                   @change="(val) => changeQuantity(item, val)"
                 />
               </div>
-              <div class="item-subtotal">¥{{ Number(item.subtotal).toFixed(2) }}</div>
-              <el-button text class="item-del" :icon="Delete" title="删除" @click="removeItem(item)" />
+              <div class="item-subtotal">
+                <span class="subtotal-label">小计</span>
+                <MmPrice :value="item.subtotal" size="sm" />
+              </div>
+              <el-button text class="item-del" :icon="Delete" title="删除" aria-label="删除商品" @click="removeItem(item)" />
             </div>
           </div>
 
           <div class="group-foot">
             <div class="group-summary">
-              <span>已选 {{ shop.selectedCount }} 件</span>
+              <span>已选 <b>{{ shop.selectedCount }}</b> 件</span>
               <span>货款 <b>¥{{ Number(shop.goodsAmount).toFixed(2) }}</b></span>
               <span>
                 运费
@@ -248,7 +284,7 @@ onMounted(() => loadCart())
               </span>
               <span class="group-total">小计 <b>¥{{ Number(shop.totalAmount).toFixed(2) }}</b></span>
             </div>
-            <div class="freight-warn" v-if="shop.freightWarning">⚠️ {{ shop.freightWarning }}，下单前请确认运费模板</div>
+            <div class="freight-warn" v-if="shop.freightWarning">{{ shop.freightWarning }}，下单前请确认运费模板</div>
           </div>
         </div>
       </div>
@@ -256,34 +292,39 @@ onMounted(() => loadCart())
       <!-- 底部结算栏 -->
       <div class="checkout-bar">
         <div class="bar-left">
-          <el-checkbox :model-value="cart.allChecked" @change="toggleAll">全选</el-checkbox>
-          <el-button text type="danger" :disabled="!cart.selectedItemCount" @click="removeChecked">
+          <el-checkbox :model-value="cart.allChecked" :disabled="busy" @change="toggleAll">全选</el-checkbox>
+          <button type="button" class="bar-del" :disabled="!cart.selectedItemCount || busy" @click="removeChecked">
             删除已选
-          </el-button>
-          <span class="mm-muted bar-region">运费按「{{ regions.find((r) => r.code === (cartStore.regionCode || ''))?.label || '默认地区' }}」估算</span>
+          </button>
+          <span v-if="!isMobile" class="bar-region">
+            运费按「{{ regions.find((r) => r.code === (cartStore.regionCode || ''))?.label || '默认地区' }}」估算
+          </span>
         </div>
         <div class="bar-right">
-          <div class="sum-item">已选 <b>{{ cart.selectedItemCount }}</b> 件</div>
-          <div class="sum-item">货款 <b>¥{{ Number(cart.totalGoodsAmount).toFixed(2) }}</b></div>
-          <div class="sum-item">
-            运费
-            <b :class="{ free: Number(cart.totalFreight) === 0 }">
-              {{ Number(cart.totalFreight) === 0 ? '包邮' : '¥' + Number(cart.totalFreight).toFixed(2) }}
-            </b>
+          <div v-if="!isMobile" class="sum-details">
+            <span>已选 <b>{{ cart.selectedItemCount }}</b> 件</span>
+            <span>货款 <b>¥{{ Number(cart.totalGoodsAmount).toFixed(2) }}</b></span>
+            <span>
+              运费
+              <b :class="{ free: Number(cart.totalFreight) === 0 }">
+                {{ Number(cart.totalFreight) === 0 ? '包邮' : '¥' + Number(cart.totalFreight).toFixed(2) }}
+              </b>
+            </span>
           </div>
           <div class="sum-payable">
-            应付：<span>¥{{ Number(cart.payableAmount).toFixed(2) }}</span>
+            <span class="pay-label">应付</span>
+            <MmPrice :value="cart.payableAmount" size="md" />
           </div>
-          <el-button
+          <MmButton
             type="primary"
-            size="large"
-            round
+            size="lg"
             class="checkout-btn"
+            :loading="busy"
             :disabled="!cart.selectedItemCount"
             @click="checkout"
           >
-            去结算
-          </el-button>
+            去结算{{ cart.selectedItemCount ? `(${cart.selectedItemCount})` : '' }}
+          </MmButton>
         </div>
       </div>
     </template>
@@ -292,8 +333,7 @@ onMounted(() => loadCart())
 
 <style scoped>
 .cart-page {
-  padding-top: 20px;
-  padding-bottom: 110px;
+  padding-bottom: 96px;
 }
 
 .page-head {
@@ -301,87 +341,105 @@ onMounted(() => loadCart())
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
 }
 
-.page-title {
+.page-head .page-title {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
 }
 
 .region-picker {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--mm-space-2);
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
 }
 
-.empty-cart {
-  text-align: center;
-  padding: 60px 20px;
+.region-select {
+  width: 120px;
 }
 
-.empty-emoji {
-  font-size: 58px;
-  margin-bottom: 10px;
+.state-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  padding: var(--mm-space-4);
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.empty-title {
-  font-size: 18px;
-  font-weight: 600;
-  margin-bottom: 8px;
+.state-card > * {
+  width: 100%;
 }
 
-.empty-btn {
-  margin-top: 18px;
-  padding-left: 36px;
-  padding-right: 36px;
+/* ---------------- 店铺分组 ---------------- */
+.cart-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-4);
+}
+
+.cart-list.is-busy {
+  opacity: 0.7;
+  pointer-events: none;
+  transition: opacity var(--mm-transition);
 }
 
 .shop-group {
-  padding: 0;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
   overflow: hidden;
-}
-
-.shop-group + .shop-group {
-  margin-top: 16px;
 }
 
 .group-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 18px;
-  background: #fafbfc;
+  gap: var(--mm-space-2);
+  padding: var(--mm-space-3) var(--mm-space-4);
   border-bottom: 1px solid var(--mm-border);
 }
 
 .group-shop-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-sm);
   font-weight: 600;
-  font-size: 15px;
+  color: var(--mm-text-1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .group-shop-name:hover {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
+}
+
+.shop-icon {
+  flex-shrink: 0;
 }
 
 .group-count {
   margin-left: auto;
-  font-size: 12px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+  flex-shrink: 0;
 }
 
-.cart-items {
-  padding: 0 18px;
-}
-
+/* ---------------- PC 商品行 ---------------- */
 .cart-item {
   display: grid;
-  grid-template-columns: 28px 76px minmax(0, 1fr) 110px 120px 100px 36px;
+  grid-template-columns: auto 88px minmax(0, 1fr) 110px 132px 110px 36px;
+  grid-template-areas: 'check img main price qty subtotal del';
   align-items: center;
-  gap: 12px;
-  padding: 16px 0;
+  gap: var(--mm-space-3);
+  padding: var(--mm-space-4);
   border-bottom: 1px solid var(--mm-border);
 }
 
@@ -390,39 +448,45 @@ onMounted(() => loadCart())
 }
 
 .cart-item.invalid {
-  opacity: 0.72;
-  background: #fff9f9;
+  background: var(--mm-bg-subtle);
 }
 
+.item-check { grid-area: check; display: flex; align-items: center; }
+.item-img { grid-area: img; }
+.item-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; gap: var(--mm-space-1); }
+.item-price { grid-area: price; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.item-qty { grid-area: qty; }
+.item-subtotal { grid-area: subtotal; }
+.item-del { grid-area: del; }
+
 .item-img {
-  width: 76px;
-  height: 76px;
-  border-radius: 10px;
+  width: 88px;
+  height: 88px;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--mm-radius-sm);
   overflow: hidden;
-  background: linear-gradient(135deg, #fff3ed, #ffe6dc);
+  background: var(--mm-bg-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 32px;
+  color: var(--mm-text-3);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .item-img img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.item-main {
-  min-width: 0;
+  display: block;
 }
 
 .item-name {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-  margin-bottom: 6px;
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
+  color: var(--mm-text-1);
+  line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -430,350 +494,295 @@ onMounted(() => loadCart())
 }
 
 .item-name:hover {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
 }
 
 .item-spec {
-  font-size: 12px;
-  color: var(--mm-text-secondary);
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: var(--mm-space-1);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+}
+
+.spec-default {
+  color: var(--mm-text-3);
 }
 
 .virtual-chip {
-  background: #eef4ff;
-  color: #3b6fd8;
-  border-radius: 999px;
-  padding: 1px 7px;
-  font-size: 11px;
+  padding: 0 var(--mm-space-1);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-color-accent-soft);
+  color: var(--mm-color-accent);
+  font-size: var(--mm-font-xs);
+  font-weight: 500;
 }
 
 .item-issue {
-  margin-top: 6px;
-  font-size: 12px;
-  color: #e65252;
-}
-
-.item-price {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.price-now {
-  font-weight: 600;
-  font-size: 15px;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-color-error);
+  background: var(--mm-color-error-soft);
+  border-radius: var(--mm-radius-sm);
+  padding: 2px var(--mm-space-2);
+  align-self: flex-start;
 }
 
 .price-old {
-  font-size: 12px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
   text-decoration: line-through;
 }
 
 .item-subtotal {
-  font-weight: 700;
-  color: var(--mm-primary);
-  font-size: 16px;
-  text-align: right;
+  display: flex;
+  align-items: baseline;
+  gap: var(--mm-space-1);
+}
+
+.subtotal-label {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
 }
 
 .item-del {
-  color: #9aa0a6;
+  color: var(--mm-text-3);
 }
 
 .item-del:hover {
-  color: #e65252;
+  color: var(--mm-color-error);
 }
 
+/* ---------------- 分组小计 ---------------- */
 .group-foot {
-  border-top: 1px solid var(--mm-border);
-  padding: 12px 18px;
-  background: #fffcf9;
+  padding: var(--mm-space-3) var(--mm-space-4);
+  background: var(--mm-bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-2);
 }
 
 .group-summary {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 18px;
-  font-size: 13px;
-  color: var(--mm-text-secondary);
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--mm-space-2) var(--mm-space-4);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
 }
 
 .group-summary b {
-  color: var(--mm-text);
-  font-size: 15px;
+  color: var(--mm-text-1);
+  font-weight: 600;
 }
 
 .group-summary b.free {
-  color: #16a34a;
+  color: var(--mm-color-success);
 }
 
 .group-summary b.warn {
-  color: #e6a23c;
+  color: var(--mm-color-warning);
 }
 
 .group-total b {
-  color: var(--mm-primary);
-  font-size: 17px;
+  color: var(--mm-color-price);
+  font-size: var(--mm-font-sm);
 }
 
 .freight-warn {
   text-align: right;
-  font-size: 12px;
-  color: #e6a23c;
-  margin-top: 6px;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-color-warning);
 }
 
+/* ---------------- 结算栏 ---------------- */
 .checkout-bar {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
-  background: rgba(255, 255, 255, 0.97);
-  backdrop-filter: blur(8px);
-  border-top: 1px solid var(--mm-border);
-  box-shadow: 0 -6px 20px rgba(31, 35, 41, 0.08);
+  z-index: 80;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px 24px;
+  gap: var(--mm-space-4);
+  padding: var(--mm-space-3) var(--mm-space-5);
+  background: var(--mm-bg-card);
+  border-top: 1px solid var(--mm-border);
+  box-shadow: 0 -4px 16px rgba(31, 31, 31, 0.06);
 }
 
-.bar-left {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
+.bar-left,
 .bar-right {
   display: flex;
   align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  gap: var(--mm-space-4);
 }
 
-.sum-item {
-  font-size: 13px;
-  color: var(--mm-text-secondary);
-  white-space: nowrap;
+.bar-left {
+  gap: var(--mm-space-3);
 }
 
-.sum-item b {
-  color: var(--mm-text);
-  font-size: 14px;
+.bar-del {
+  border: none;
+  background: transparent;
+  color: var(--mm-color-error);
+  font-size: var(--mm-font-sm);
+  cursor: pointer;
+  padding: var(--mm-space-2) var(--mm-space-1);
 }
 
-.sum-item b.free {
-  color: #16a34a;
+.bar-del:disabled {
+  color: var(--mm-text-3);
+  cursor: not-allowed;
+}
+
+.bar-region {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+}
+
+.sum-details {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mm-space-4);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.sum-details b {
+  color: var(--mm-text-1);
+}
+
+.sum-details b.free {
+  color: var(--mm-color-success);
 }
 
 .sum-payable {
-  font-size: 14px;
-  color: var(--mm-text);
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--mm-space-1);
 }
 
-.sum-payable span {
-  color: var(--mm-primary);
-  font-size: 24px;
-  font-weight: 800;
+.pay-label {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
 }
 
 .checkout-btn {
-  padding-left: 34px;
-  padding-right: 34px;
-  height: 44px;
-  font-size: 16px;
-  font-weight: 600;
+  min-width: 128px;
 }
 
-@media (max-width: 1000px) {
-  .cart-item {
-    grid-template-columns: 24px 64px minmax(0, 1fr) 90px;
-    grid-template-areas:
-      'check img main del'
-      'check img price subtotal'
-      'check img qty subtotal';
-    row-gap: 6px;
-  }
-
-  .cart-item > :nth-child(1) { grid-area: check; align-self: center; }
-  .item-img { grid-area: img; width: 64px; height: 64px; align-self: start; }
-  .item-main { grid-area: main; }
-  .item-price { grid-area: price; flex-direction: row; align-items: baseline; gap: 6px; }
-  .item-qty { grid-area: qty; }
-  .item-subtotal { grid-area: subtotal; align-self: center; }
-  .item-del { grid-area: del; justify-self: end; }
-
-  .checkout-bar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 10px 14px;
-  }
-
-  .bar-left {
-    justify-content: space-between;
-  }
-
-  .bar-region {
-    display: none;
-  }
-
-  .bar-right {
-    justify-content: space-between;
-    gap: 8px 12px;
-  }
-
-  .sum-payable span {
-    font-size: 20px;
-  }
-
-  .checkout-btn {
-    flex: 1;
-    min-width: 110px;
-    height: 40px;
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
+/* ---------------- 手机端 ---------------- */
+@media (max-width: 767px) {
   .cart-page {
-    padding-bottom: 160px;
-  }
-}
-
-@media (max-width: 768px) {
-  .cart-page {
-    padding-bottom: 230px;
+    padding-bottom: calc(var(--mm-tabbar-h) + 76px + env(safe-area-inset-bottom));
   }
 
-  .checkout-bar {
-    bottom: calc(61px + env(safe-area-inset-bottom));
-    z-index: 45;
-    border-radius: 16px 16px 0 0;
-  }
-}
-
-@media (max-width: 600px) {
-  .cart-page {
-    padding-top: 12px;
-    padding-bottom: 250px;
-  }
-
-  .page-title {
-    font-size: 20px;
+  .page-head {
+    margin-bottom: var(--mm-space-3);
   }
 
   .region-picker {
     width: 100%;
-    flex-wrap: wrap;
-    font-size: 12px;
   }
 
-  .cart-items {
-    padding: 0 12px;
+  .cart-list {
+    gap: var(--mm-space-3);
   }
 
-  .group-head,
-  .group-foot {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  .group-summary {
-    gap: 8px 10px;
-    justify-content: flex-start;
+  .group-head {
+    padding: var(--mm-space-3);
   }
 
   .cart-item {
-    grid-template-columns: 22px 56px minmax(0, 1fr) 84px;
-    gap: 6px 8px;
+    grid-template-columns: auto 80px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'check img main del'
+      'check img price price'
+      'check img qty subtotal';
+    gap: var(--mm-space-2) var(--mm-space-2);
+    padding: var(--mm-space-3);
+    align-items: start;
+  }
+
+  .item-check {
+    padding-top: var(--mm-space-2);
   }
 
   .item-img {
-    width: 56px;
-    height: 56px;
-    font-size: 26px;
+    width: 80px;
+    height: 80px;
   }
 
-  .item-main {
+  .item-del {
     align-self: start;
-  }
-
-  .item-name {
-    font-size: 13px;
-    -webkit-line-clamp: 2;
+    padding: 0;
+    min-height: var(--mm-control-h-sm);
+    min-width: var(--mm-control-h-sm);
   }
 
   .item-price {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--mm-space-2);
+    margin-top: var(--mm-space-1);
   }
 
-  .price-now {
-    font-size: 14px;
+  .item-qty {
+    display: flex;
+    align-items: center;
   }
 
   .item-subtotal {
-    font-size: 15px;
+    justify-content: flex-end;
+    align-self: center;
   }
 
-  .item-qty :deep(.el-input-number) {
-    width: 100%;
-    min-width: 0;
+  .group-foot {
+    padding: var(--mm-space-3);
   }
 
-  .item-qty :deep(.el-input-number .el-input__wrapper) {
-    padding-left: 28px;
-    padding-right: 28px;
+  .group-summary {
+    justify-content: flex-start;
+    gap: var(--mm-space-1) var(--mm-space-3);
+  }
+
+  .freight-warn {
+    text-align: left;
   }
 
   .checkout-bar {
-    bottom: calc(61px + env(safe-area-inset-bottom));
-    z-index: 45;
-    padding: 8px 12px;
-    gap: 4px;
-    border-radius: 16px 16px 0 0;
+    bottom: calc(var(--mm-tabbar-h) + env(safe-area-inset-bottom));
+    padding: var(--mm-space-2) var(--mm-space-3);
+    gap: var(--mm-space-2);
   }
 
   .bar-left {
-    gap: 6px;
+    gap: var(--mm-space-2);
   }
 
-  .bar-left :deep(.el-button) {
-    padding: 4px 6px;
+  .bar-del {
+    font-size: var(--mm-font-xs);
+    padding: var(--mm-space-1);
   }
 
   .bar-right {
-    gap: 4px 10px;
-  }
-
-  .sum-item {
-    font-size: 12px;
+    gap: var(--mm-space-3);
+    margin-left: auto;
   }
 
   .sum-payable {
-    font-size: 12px;
-  }
-
-  .sum-payable span {
-    font-size: 19px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    line-height: 1.2;
   }
 
   .checkout-btn {
-    height: 38px;
     min-width: 96px;
-    font-size: 14px;
+    padding: 0 var(--mm-space-4);
   }
 }
 </style>

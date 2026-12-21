@@ -1,16 +1,99 @@
+<script setup>
+import { onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { operationApi } from '../../api'
+import { useBreakpoint } from '../../composables/useBreakpoint'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmError from '../../components/ui/MmError.vue'
+import MmButton from '../../components/ui/MmButton.vue'
+
+const { isMobile } = useBreakpoint()
+
+const tab = ref('center')
+const loading = ref(false)
+const error = ref(false)
+const claiming = ref(null)
+const available = ref([])
+const mine = ref([])
+const statusFilter = ref('')
+
+function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '-' }
+
+async function loadAvailable () {
+  loading.value = true
+  error.value = false
+  try {
+    available.value = (await operationApi.availableCoupons()) || []
+  } catch (e) {
+    error.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadMine () {
+  loading.value = true
+  error.value = false
+  try {
+    mine.value = (await operationApi.myCoupons(statusFilter.value)) || []
+  } catch (e) {
+    error.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+function retry () {
+  if (tab.value === 'center') loadAvailable()
+  else loadMine()
+}
+
+async function claim (c) {
+  if (claiming.value) return
+  claiming.value = c.id
+  try {
+    await operationApi.claimCoupon(c.id)
+    ElMessage.success('领取成功，已放入「我的优惠券」')
+    await loadAvailable()
+  } catch (e) {
+    ElMessage.error(e?.message || '领取失败，请稍后再试')
+  } finally {
+    claiming.value = null
+  }
+}
+
+watch(tab, (val) => {
+  error.value = false
+  if (val === 'center') loadAvailable()
+  else loadMine()
+})
+
+onMounted(async () => {
+  await Promise.all([loadAvailable(), loadMine()])
+})
+</script>
+
 <template>
   <div class="coupon-page">
     <div class="page-head">
-      <h2>优惠券中心</h2>
+      <h1 class="page-title">优惠券中心</h1>
       <el-radio-group v-model="tab">
         <el-radio-button value="center">领券中心</el-radio-button>
         <el-radio-button value="mine">我的优惠券</el-radio-button>
       </el-radio-group>
     </div>
 
-    <div v-if="tab === 'center'" v-loading="loading">
-      <el-empty v-if="!available.length" description="暂无可领取的优惠券" />
-      <div class="grid">
+    <!-- 领券中心 -->
+    <template v-if="tab === 'center'">
+      <MmSkeleton v-if="loading && !available.length" type="list" :count="4" />
+      <div v-else-if="error" class="state-card">
+        <MmError title="优惠券加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="retry" />
+      </div>
+      <div v-else-if="!available.length" class="state-card">
+        <MmEmpty icon="🎟️" title="暂无可领取的优惠券" description="新券上架时会第一时间出现在这里" />
+      </div>
+      <div v-else class="grid" :class="{ 'is-refreshing': loading }">
         <div v-for="c in available" :key="c.id" class="coupon-card">
           <div class="left">
             <div class="amount"><span>¥</span>{{ Number(c.amount).toFixed(0) }}</div>
@@ -23,21 +106,40 @@
             <div class="meta">剩余 {{ c.remaining }} / {{ c.totalCount }} 张 · 每人限领 {{ c.perUserLimit }} 张</div>
           </div>
           <div class="right">
-            <el-button type="primary" round :loading="claiming === c.id" @click="claim(c)">立即领取</el-button>
+            <MmButton
+              type="primary"
+              size="sm"
+              round
+              :disabled="Number(c.remaining) <= 0"
+              :loading="claiming === c.id"
+              @click="claim(c)"
+            >
+              {{ Number(c.remaining) <= 0 ? '已抢光' : (claiming === c.id ? '领取中' : '立即领取') }}
+            </MmButton>
           </div>
         </div>
       </div>
-    </div>
+    </template>
 
-    <div v-else v-loading="loading">
-      <el-radio-group v-model="statusFilter" size="small" class="filter" @change="loadMine">
-        <el-radio-button value="">全部</el-radio-button>
-        <el-radio-button value="UNUSED">未使用</el-radio-button>
-        <el-radio-button value="USED">已使用</el-radio-button>
-        <el-radio-button value="EXPIRED">已过期</el-radio-button>
-      </el-radio-group>
-      <el-empty v-if="!mine.length" description="暂无优惠券" />
-      <div class="grid">
+    <!-- 我的优惠券 -->
+    <template v-else>
+      <div class="filter">
+        <el-radio-group v-model="statusFilter" size="small" @change="loadMine">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="UNUSED">未使用</el-radio-button>
+          <el-radio-button value="USED">已使用</el-radio-button>
+          <el-radio-button value="EXPIRED">已过期</el-radio-button>
+        </el-radio-group>
+      </div>
+
+      <MmSkeleton v-if="loading && !mine.length" type="list" :count="4" />
+      <div v-else-if="error" class="state-card">
+        <MmError title="优惠券加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="retry" />
+      </div>
+      <div v-else-if="!mine.length" class="state-card">
+        <MmEmpty icon="🎟️" title="暂无优惠券" description="去领券中心看看有什么好券吧" />
+      </div>
+      <div v-else class="grid" :class="{ 'is-refreshing': loading }">
         <div v-for="c in mine" :key="c.id" class="coupon-card" :class="{ disabled: c.displayStatus !== 'UNUSED' }">
           <div class="left">
             <div class="amount"><span>¥</span>{{ Number(c.amount).toFixed(0) }}</div>
@@ -56,75 +158,136 @@
           </div>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
-<script setup>
-import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { operationApi } from '../../api'
-
-const tab = ref('center')
-const loading = ref(false)
-const claiming = ref(null)
-const available = ref([])
-const mine = ref([])
-const statusFilter = ref('')
-
-function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '-' }
-
-async function loadAvailable () {
-  loading.value = true
-  try { available.value = (await operationApi.availableCoupons()) || [] }
-  finally { loading.value = false }
-}
-async function loadMine () {
-  loading.value = true
-  try { mine.value = (await operationApi.myCoupons(statusFilter.value)) || [] }
-  finally { loading.value = false }
-}
-async function claim (c) {
-  claiming.value = c.id
-  try {
-    await operationApi.claimCoupon(c.id)
-    ElMessage.success('领取成功，已放入「我的优惠券」')
-    await loadAvailable()
-  } catch (e) { ElMessage.error(e.message || '领取失败') }
-  finally { claiming.value = null }
-}
-onMounted(async () => { await Promise.all([loadAvailable(), loadMine()]) })
-</script>
-
 <style scoped>
-.coupon-page { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 12px; }
-.page-head h2 { margin: 0; font-size: 22px; color: #1f2937; }
-.filter { margin-bottom: 14px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
-.coupon-card { display: flex; align-items: stretch; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(15, 23, 42, .06); border: 1px solid #f1f5f9; }
-.coupon-card.disabled { opacity: .62; }
-.left { width: 118px; flex: none; background: linear-gradient(135deg, #ff7a45, #ff4d4f); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 8px; }
-.disabled .left { background: linear-gradient(135deg, #94a3b8, #64748b); }
-.amount { font-size: 34px; font-weight: 700; line-height: 1; }
-.amount span { font-size: 16px; margin-right: 2px; }
-.cond { font-size: 12px; margin-top: 8px; opacity: .95; }
-.mid { flex: 1; padding: 14px 16px; min-width: 0; }
-.name { font-size: 16px; font-weight: 600; color: #1f2937; margin-bottom: 6px; }
-.meta { font-size: 12px; color: #64748b; line-height: 1.7; word-break: break-all; }
-.right { width: 108px; flex: none; display: flex; align-items: center; justify-content: center; padding: 8px; }
-@media (max-width: 640px) {
+.coupon-page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--mm-space-4) var(--mm-space-4) var(--mm-space-5);
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--mm-space-4);
+  flex-wrap: wrap;
+  gap: var(--mm-space-3);
+}
+
+.page-head .page-title {
+  margin: 0;
+}
+
+.filter {
+  margin-bottom: var(--mm-space-3);
+}
+
+.state-card {
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+  min-height: 240px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: var(--mm-space-3);
+}
+
+.is-refreshing {
+  opacity: 0.6;
+  pointer-events: none;
+  transition: opacity var(--mm-transition);
+}
+
+.coupon-card {
+  display: flex;
+  align-items: stretch;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  overflow: hidden;
+  box-shadow: var(--mm-shadow-1);
+  border: 1px solid var(--mm-border);
+}
+
+.coupon-card.disabled {
+  opacity: 0.62;
+}
+
+.left {
+  width: 116px;
+  flex: none;
+  background: linear-gradient(135deg, var(--mm-color-primary), var(--mm-color-accent));
+  color: var(--mm-text-inverse);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--mm-space-3) var(--mm-space-2);
+}
+
+.disabled .left {
+  background: linear-gradient(135deg, var(--mm-text-3), var(--mm-text-2));
+}
+
+.amount {
+  font-size: var(--mm-font-xl);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.amount span {
+  font-size: var(--mm-font-sm);
+  margin-right: 2px;
+}
+
+.cond {
+  font-size: var(--mm-font-xs);
+  margin-top: var(--mm-space-2);
+  opacity: 0.95;
+}
+
+.mid {
+  flex: 1;
+  padding: var(--mm-space-3) var(--mm-space-4);
+  min-width: 0;
+}
+
+.name {
+  font-size: var(--mm-font-md);
+  font-weight: 600;
+  color: var(--mm-text-1);
+  margin-bottom: var(--mm-space-1);
+}
+
+.meta {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+  line-height: 1.7;
+  word-break: break-all;
+}
+
+.right {
+  width: 112px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--mm-space-2);
+}
+
+@media (max-width: 767px) {
   .coupon-page {
-    padding: 14px 12px calc(28px + env(safe-area-inset-bottom));
+    padding: var(--mm-space-3) var(--mm-space-3) calc(var(--mm-space-5) + var(--mm-tabbar-h));
   }
 
   .page-head {
     align-items: stretch;
-    margin-bottom: 14px;
-  }
-
-  .page-head h2 {
-    font-size: 20px;
   }
 
   .page-head :deep(.el-radio-group) {
@@ -140,45 +303,35 @@ onMounted(async () => { await Promise.all([loadAvailable(), loadMine()]) })
     width: 100%;
   }
 
-  .filter {
+  .filter :deep(.el-radio-group) {
     display: flex;
     flex-wrap: wrap;
   }
 
   .grid {
     grid-template-columns: 1fr;
-    gap: 10px;
+    gap: var(--mm-space-2);
   }
 
   .left {
-    width: 92px;
-    padding: 12px 4px;
-  }
-
-  .amount {
-    font-size: 28px;
+    width: 88px;
+    padding: var(--mm-space-2) var(--mm-space-1);
   }
 
   .mid {
-    padding: 12px 10px;
+    padding: var(--mm-space-2) var(--mm-space-3);
   }
 
   .name {
-    font-size: 14px;
+    font-size: var(--mm-font-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .right {
-    width: 82px;
-    padding: 6px;
-  }
-
-  .right :deep(.el-button) {
-    padding: 0 10px;
-    min-height: 32px;
-    font-size: 12px;
+    width: 92px;
+    padding: var(--mm-space-2);
   }
 }
 </style>

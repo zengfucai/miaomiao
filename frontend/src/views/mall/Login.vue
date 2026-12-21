@@ -49,7 +49,11 @@ function safeRedirect (prefix) {
 
 async function submit () {
   if (loading.value) return
-  await formRef.value.validate()
+  try {
+    await formRef.value.validate()
+  } catch (e) {
+    return
+  }
   loading.value = true
   try {
     await store.login(form)
@@ -91,6 +95,8 @@ async function submit () {
     } else {
       router.push('/')
     }
+  } catch (e) {
+    ElMessage.error(e?.message || '登录失败，请检查用户名和密码')
   } finally {
     loading.value = false
   }
@@ -106,7 +112,7 @@ async function submit () {
       </div>
 
       <div class="brand">
-        <span class="logo">🐱</span>
+        <span class="logo" aria-hidden="true">🐱</span>
         <div>
           <div class="name">喵喵购物</div>
           <div class="mm-muted">MiaoMiao Shopping</div>
@@ -123,7 +129,9 @@ async function submit () {
         <el-form-item label="密码" prop="password">
           <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" autocomplete="current-password" />
         </el-form-item>
-        <el-button type="primary" size="large" class="submit" :loading="loading" @click="submit">{{ portalMeta.button }}</el-button>
+        <el-button type="primary" size="large" class="submit" :loading="loading" :disabled="loading" @click="submit">
+          {{ loading ? '登录中...' : portalMeta.button }}
+        </el-button>
       </el-form>
 
       <div class="keep-tip">
@@ -160,16 +168,21 @@ async function submit () {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at top left, #ffe6dc 0, #f7f8fa 45%, #fff3ed 100%);
-  padding: 20px;
+  background:
+    radial-gradient(circle at 12% 8%, var(--mm-color-primary-soft) 0, transparent 42%),
+    radial-gradient(circle at 88% 92%, var(--mm-color-gold-soft) 0, transparent 40%),
+    var(--mm-bg-page);
+  padding: var(--mm-space-5);
 }
 
 .auth-page.portal-merchant {
-  background: radial-gradient(circle at top left, #dff6f1 0, #f4f8fb 48%, #e8f1ff 100%);
+  background:
+    radial-gradient(circle at 12% 8%, var(--mm-color-success-soft) 0, transparent 42%),
+    var(--mm-bg-page);
 }
 
 .auth-page.portal-admin {
-  background: radial-gradient(circle at top left, #2b3648 0, #151b26 58%, #1c2432 100%);
+  background: var(--mm-text-1);
 }
 
 .auth-card {
@@ -177,116 +190,117 @@ async function submit () {
   width: 100%;
   max-width: 400px;
   overflow: hidden;
-  background: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  border-radius: 20px;
-  padding: 30px 32px 32px;
-  box-shadow: 0 18px 50px rgba(255, 107, 53, 0.12);
-}
-
-.portal-merchant .auth-card {
-  box-shadow: 0 18px 50px rgba(15, 159, 143, 0.14);
-}
-
-.portal-admin .auth-card {
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.38);
+  background: var(--mm-bg-card);
+  border: 1px solid var(--mm-border);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-5);
+  box-shadow: var(--mm-shadow-2);
 }
 
 .portal-bar {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 20px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: var(--mm-primary-soft, #fff1ea);
-  color: var(--mm-primary, #ff6b35);
-  font-size: 12px;
+  gap: var(--mm-space-2);
+  margin-bottom: var(--mm-space-4);
+  padding: 2px var(--mm-space-3);
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-color-primary-soft);
+  color: var(--mm-color-primary);
+  font-size: var(--mm-font-xs);
   font-weight: 600;
 }
 
 .portal-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--mm-radius-circle);
   background: currentColor;
 }
 
 .portal-merchant .portal-bar {
-  background: #e5f7f3;
-  color: #0f9f8f;
+  background: var(--mm-color-success-soft);
+  color: var(--mm-color-success);
 }
 
 .portal-admin .portal-bar {
-  background: #eef1f6;
-  color: #374151;
+  background: var(--mm-bg-subtle);
+  color: var(--mm-text-2);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: var(--mm-space-3);
+  margin-bottom: var(--mm-space-4);
 }
 
 .logo {
-  font-size: 40px;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-color-primary-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  flex-shrink: 0;
 }
 
 .name {
-  font-size: 22px;
+  font-size: var(--mm-font-lg);
   font-weight: 700;
+  color: var(--mm-text-1);
 }
 
 .heading {
-  margin: 0 0 6px;
-  font-size: 20px;
+  margin: 0 0 var(--mm-space-1);
+  font-size: var(--mm-font-lg);
+  color: var(--mm-text-1);
 }
 
 .subtitle {
-  margin: 0 0 20px;
-  color: var(--mm-text-secondary, #667085);
-  font-size: 13px;
+  margin: 0 0 var(--mm-space-4);
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
   line-height: 1.6;
 }
 
 .submit {
   width: 100%;
-  height: 46px;
-  margin-top: 8px;
-  font-size: 16px;
+  height: var(--mm-control-h);
+  margin-top: var(--mm-space-2);
+  font-size: var(--mm-font-md);
   font-weight: 600;
-  border-radius: 12px;
+  border-radius: var(--mm-radius-sm);
 }
 
 .portal-merchant .submit {
-  --el-button-bg-color: #0f9f8f;
-  --el-button-border-color: #0f9f8f;
-  --el-button-hover-bg-color: #0c8a7c;
-  --el-button-hover-border-color: #0c8a7c;
-  --el-button-active-bg-color: #0a7669;
-  --el-button-active-border-color: #0a7669;
-  box-shadow: 0 10px 22px rgba(15, 159, 143, 0.22) !important;
+  --el-button-bg-color: var(--mm-color-success);
+  --el-button-border-color: var(--mm-color-success);
+  --el-button-hover-bg-color: var(--mm-color-success);
+  --el-button-hover-border-color: var(--mm-color-success);
+  --el-button-active-bg-color: var(--mm-color-success);
+  --el-button-active-border-color: var(--mm-color-success);
+  opacity: 0.92;
 }
 
 .portal-admin .submit {
-  --el-button-bg-color: #1f2937;
-  --el-button-border-color: #1f2937;
-  --el-button-hover-bg-color: #374151;
-  --el-button-hover-border-color: #374151;
-  --el-button-active-bg-color: #111827;
-  --el-button-active-border-color: #111827;
-  box-shadow: 0 10px 22px rgba(31, 41, 55, 0.28) !important;
+  --el-button-bg-color: var(--mm-text-1);
+  --el-button-border-color: var(--mm-text-1);
+  --el-button-hover-bg-color: var(--mm-text-2);
+  --el-button-hover-border-color: var(--mm-text-2);
+  --el-button-active-bg-color: var(--mm-text-2);
+  --el-button-active-border-color: var(--mm-text-2);
 }
 
 .keep-tip {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  margin-top: 14px;
-  color: #8a9099;
-  font-size: 12px;
+  gap: var(--mm-space-1);
+  margin-top: var(--mm-space-3);
+  color: var(--mm-text-3);
+  font-size: var(--mm-font-xs);
   line-height: 1.5;
 }
 
@@ -294,56 +308,47 @@ async function submit () {
   width: 5px;
   height: 5px;
   flex: none;
-  border-radius: 50%;
-  background: #12b76a;
+  border-radius: var(--mm-radius-circle);
+  background: var(--mm-color-success);
 }
 
 .foot {
-  margin-top: 16px;
+  margin-top: var(--mm-space-4);
   text-align: center;
-  font-size: 14px;
-  color: var(--mm-text-secondary);
+  font-size: var(--mm-font-sm);
+  color: var(--mm-text-2);
 }
 
 .foot-sub {
-  margin-top: 10px;
+  margin-top: var(--mm-space-2);
 }
 
 .link {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
   font-weight: 600;
 }
 
 .portal-merchant .link {
-  color: #0f9f8f;
+  color: var(--mm-color-success);
 }
 
 .muted-link {
-  color: #98a2b3;
-  font-size: 12px;
+  color: var(--mm-text-3);
+  font-size: var(--mm-font-xs);
 }
 
 .muted-link:hover {
-  color: var(--mm-primary);
+  color: var(--mm-color-primary);
 }
 
 @media (max-width: 480px) {
   .auth-page {
     align-items: flex-start;
-    padding: 10vh 16px 24px;
+    padding: 10vh var(--mm-space-4) var(--mm-space-5);
   }
 
   .auth-card {
-    padding: 26px 22px 28px;
-    border-radius: 18px;
-  }
-
-  .logo {
-    font-size: 36px;
-  }
-
-  .name {
-    font-size: 20px;
+    padding: var(--mm-space-5) var(--mm-space-4);
   }
 }
 </style>
