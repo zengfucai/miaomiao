@@ -466,3 +466,91 @@ export const adminFinanceApi = {
     return http.get(`/admin/finance/reconciliations/${id}`)
   }
 }
+
+// ================= 阶段 7：运营一期 =================
+export const operationApi = {
+  availableCoupons (shopId) {
+    return http.get('/mall/coupons', { params: shopId ? { shopId } : {} })
+  },
+  claimCoupon (id) {
+    return http.post(`/coupons/${id}/claim`)
+  },
+  myCoupons (status) {
+    return http.get('/coupons/mine', { params: status ? { status } : {} })
+  },
+  productReviews (spuId, params) {
+    return http.get(`/mall/products/${spuId}/reviews`, { params })
+  },
+  createReviews (orderId, items) {
+    return http.post(`/orders/${orderId}/reviews`, { items })
+  },
+  myReviews (params) {
+    return http.get('/reviews/mine', { params })
+  },
+  notifications (params) {
+    return http.get('/notifications', { params })
+  },
+  unreadCount () {
+    return http.get('/notifications/unread-count')
+  },
+  markRead (id) {
+    return http.post(`/notifications/${id}/read`)
+  },
+  markAllRead () {
+    return http.post('/notifications/read-all')
+  },
+  homeContent () {
+    return http.get('/mall/home-content')
+  },
+  activities () {
+    return http.get('/mall/activities')
+  }
+}
+
+export const adminOperationApi = {
+  coupons () {
+    return http.get('/admin/operation/coupons')
+  },
+  createCoupon (data) {
+    return http.post('/admin/operation/coupons', data)
+  },
+  couponStatus (id, status) {
+    return http.post(`/admin/operation/coupons/${id}/status`, { status })
+  },
+  activities () {
+    return http.get('/admin/operation/activities')
+  },
+  createActivity (data) {
+    return http.post('/admin/operation/activities', data)
+  },
+  activityStatus (id, status) {
+    return http.post(`/admin/operation/activities/${id}/status`, { status })
+  },
+  homeConfig () {
+    return http.get('/admin/operation/home-config')
+  },
+  updateHomeConfig (data) {
+    return http.put('/admin/operation/home-config', data)
+  },
+  stats () {
+    return http.get('/admin/operation/stats')
+  }
+}
+
+export const shopOperationApi = {
+  coupons (shopId) {
+    return http.get(`/shops/${shopId}/coupons`)
+  },
+  createCoupon (shopId, data) {
+    return http.post(`/shops/${shopId}/coupons`, data)
+  },
+  couponStatus (shopId, id, status) {
+    return http.post(`/shops/${shopId}/coupons/${id}/status`, { status })
+  },
+  reviews (shopId, params) {
+    return http.get(`/shops/${shopId}/reviews`, { params })
+  },
+  replyReview (shopId, reviewId, reply) {
+    return http.post(`/shops/${shopId}/reviews/${reviewId}/reply`, { reply })
+  }
+}

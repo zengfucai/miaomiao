@@ -1,0 +1,104 @@
+<template>
+  <div class="page">
+    <div class="head">
+      <div>
+        <h2>店铺评价管理</h2>
+        <p>查看买家评价并回复，提升店铺口碑</p>
+      </div>
+      <el-button @click="load">刷新</el-button>
+    </div>
+    <el-card shadow="never">
+      <el-table :data="list" v-loading="loading" stripe>
+        <el-table-column label="商品" min-width="200">
+          <template #default="{ row }">
+            <div class="pname">{{ row.spuName }}</div>
+            <div class="sub">{{ row.skuCode }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="买家" prop="userName" width="120" />
+        <el-table-column label="评分" width="140">
+          <template #default="{ row }"><el-rate :model-value="row.rating" disabled /></template>
+        </el-table-column>
+        <el-table-column label="评价内容" min-width="240">
+          <template #default="{ row }">
+            <div>{{ row.content || '（未填写文字）' }}</div>
+            <div v-if="row.reply" class="reply">商家回复：{{ row.reply }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="评价时间" width="160">
+          <template #default="{ row }">{{ fmt(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="110" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openReply(row)">{{ row.reply ? '修改回复' : '回复' }}</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div class="pager">
+        <el-pagination background layout="total, prev, pager, next" :total="total" :page-size="size"
+          :current-page="page" @current-change="(p) => { page = p; load() }" />
+      </div>
+    </el-card>
+
+    <el-dialog v-model="dialog" :title="`回复评价 #${current?.id || ''}`" width="520px">
+      <div class="quote">{{ current?.content || '（买家未填写文字评价）' }}</div>
+      <el-input v-model="replyText" type="textarea" :rows="4" maxlength="1000" show-word-limit placeholder="请输入回复内容" />
+      <template #footer>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitReply">提交回复</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { shopOperationApi } from '../../api'
+
+const props = defineProps({ id: { type: [String, Number], required: true } })
+const list = ref([])
+const total = ref(0)
+const page = ref(1)
+const size = 10
+const loading = ref(false)
+const dialog = ref(false)
+const saving = ref(false)
+const current = ref(null)
+const replyText = ref('')
+
+function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '-' }
+async function load () {
+  loading.value = true
+  try {
+    const res = await shopOperationApi.reviews(props.id, { page: page.value, size })
+    list.value = res.data.data.list || []
+    total.value = res.data.data.total || 0
+  } catch (e) { ElMessage.error(e.message || '加载失败') }
+  finally { loading.value = false }
+}
+function openReply (row) { current.value = row; replyText.value = row.reply || ''; dialog.value = true }
+async function submitReply () {
+  if (!replyText.value.trim()) return ElMessage.warning('请输入回复内容')
+  saving.value = true
+  try {
+    await shopOperationApi.replyReview(props.id, current.value.id, replyText.value.trim())
+    ElMessage.success('回复成功')
+    dialog.value = false
+    await load()
+  } catch (e) { ElMessage.error(e.message || '回复失败') }
+  finally { saving.value = false }
+}
+onMounted(load)
+</script>
+
+<style scoped>
+.head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+.head h2 { margin: 0 0 6px; font-size: 20px; color: #1f2937; }
+.head p { margin: 0; color: #64748b; font-size: 13px; }
+.pname { font-weight: 600; color: #1f2937; }
+.sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+.reply { margin-top: 6px; padding: 6px 10px; background: #f0f9ff; color: #0369a1; border-radius: 6px; font-size: 13px; }
+.pager { display: flex; justify-content: flex-end; margin-top: 16px; }
+.quote { background: #f8fafc; border-radius: 8px; padding: 10px 12px; color: #475569; margin-bottom: 12px; font-size: 13px; }
+</style>

@@ -50,6 +50,7 @@ public class PaymentService {
     private final CardKeyService cardKeyService;
     private final FulfillmentService fulfillmentService;
     private final FinanceService financeService;
+    private final com.miaomiao.operation.service.OperationService operationService;
     private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
@@ -320,6 +321,8 @@ public class PaymentService {
         }
         log(order.getId(), fromStatus, "PAID", operatorType, operatorId, remark);
         financeService.onOrderPaid(order, items);
+        operationService.notify(order.getUserId(), "PAYMENT", "订单支付成功",
+                "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，商家将尽快发货", "ORDER", order.getId());
     }
 
     private void log(Long orderId, String from, String to, String operatorType, Long operatorId, String remark) {

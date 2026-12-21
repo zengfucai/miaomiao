@@ -10,6 +10,7 @@ const route = useRoute()
 
 const menus = computed(() => {
   const items = [
+    { label: '运营中心', path: '/admin/operation', permission: 'admin:overview:view' },
     { label: '数据总览', path: '/admin', permission: 'admin:overview:view' },
     { label: '用户管理', path: '/admin/users', permission: 'admin:user:manage' },
     { label: '商家审核', path: '/admin/merchants', permission: 'admin:merchant:review' },

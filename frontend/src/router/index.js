@@ -19,7 +19,9 @@ const routes = [
       { path: 'aftersales', name: 'aftersales', component: () => import('../views/mall/Aftersales.vue') },
       { path: 'addresses', name: 'addresses', component: () => import('../views/mall/Addresses.vue') },
       { path: 'merchant/apply', name: 'merchantApply', component: () => import('../views/mall/MerchantApply.vue') },
-      { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') }
+      { path: 'account', name: 'account', component: () => import('../views/mall/Account.vue') },
+      { path: 'coupons', name: 'coupons', component: () => import('../views/mall/Coupons.vue') },
+      { path: 'notifications', name: 'notifications', component: () => import('../views/mall/Notifications.vue') }
     ]
   },
   {
@@ -34,7 +36,9 @@ const routes = [
       { path: 'shops/:id/freight', name: 'merchantFreight', component: () => import('../views/merchant/FreightTemplates.vue'), props: true },
       { path: 'shops/:id/orders', name: 'merchantOrders', component: () => import('../views/merchant/Orders.vue'), props: true },
       { path: 'shops/:id/aftersales', name: 'merchantAftersales', component: () => import('../views/merchant/Aftersales.vue'), props: true },
-      { path: 'shops/:id/finance', name: 'merchantFinance', component: () => import('../views/merchant/Finance.vue'), props: true }
+      { path: 'shops/:id/finance', name: 'merchantFinance', component: () => import('../views/merchant/Finance.vue'), props: true },
+      { path: 'shops/:id/reviews', name: 'merchantReviews', component: () => import('../views/merchant/Reviews.vue'), props: true },
+      { path: 'shops/:id/coupons', name: 'merchantCoupons', component: () => import('../views/merchant/Coupons.vue'), props: true }
     ]
   },
   {
@@ -52,6 +56,7 @@ const routes = [
       { path: 'products', name: 'adminProducts', component: () => import('../views/admin/ProductReview.vue'), meta: { permission: 'admin:product:review' } },
       { path: 'payments', name: 'adminPayments', component: () => import('../views/admin/OfflinePayments.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'finance', name: 'adminFinance', component: () => import('../views/admin/Finance.vue'), meta: { permission: 'admin:finance:manage' } },
+      { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:overview:view' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },
       { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
     ]

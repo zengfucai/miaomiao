@@ -60,6 +60,7 @@ public class OrderService {
     private final AftersaleMapper aftersaleMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final com.miaomiao.operation.service.OperationService operationService;
 
     // ==================================================================
     // 结算预览
@@ -111,6 +112,13 @@ public class OrderService {
         totalGoods = totalGoods.setScale(2, RoundingMode.HALF_UP);
         totalFreight = totalFreight.setScale(2, RoundingMode.HALF_UP);
         BigDecimal payable = totalGoods.add(totalFreight).setScale(2, RoundingMode.HALF_UP);
+        Map<Long, BigDecimal> goodsByShop = new LinkedHashMap<>();
+        for (ShopGroup g : groups) goodsByShop.put(g.shopId, g.goodsAmount);
+        Long userCouponId = parseLong(body.get("userCouponId"));
+        Map<String, Object> coupon = operationService.prepareCoupon(userId, userCouponId, totalGoods, totalFreight, goodsByShop);
+        if (coupon != null) {
+            payable = payable.subtract((BigDecimal) coupon.get("discount")).setScale(2, RoundingMode.HALF_UP);
+        }
 
         String region = joinRegion(address.getProvince(), address.getCity(), address.getDistrict());
         String fullAddress = region + " " + address.getDetail();
@@ -145,7 +153,15 @@ public class OrderService {
             sub.setStatus("PENDING_PAYMENT");
             sub.setGoodsAmount(g.goodsAmount);
             sub.setFreightAmount(g.freightAmount);
-            sub.setPayableAmount(g.goodsAmount.add(g.freightAmount).setScale(2, RoundingMode.HALF_UP));
+            BigDecimal subDiscount = BigDecimal.ZERO;
+            if (coupon != null) {
+                Object sd = ((Map<?, ?>) coupon.get("shopDiscounts")).get(g.shopId);
+                if (sd instanceof BigDecimal bd) subDiscount = bd;
+                else if (sd != null) subDiscount = new BigDecimal(sd.toString());
+            }
+            BigDecimal subPayable = g.goodsAmount.add(g.freightAmount).subtract(subDiscount).setScale(2, RoundingMode.HALF_UP);
+            if (subPayable.compareTo(new BigDecimal("0.01")) < 0) subPayable = new BigDecimal("0.01");
+            sub.setPayableAmount(subPayable);
             sub.setReceiverName(address.getReceiverName());
             sub.setReceiverPhone(address.getPhone());
             sub.setReceiverRegion(region);
@@ -184,6 +200,8 @@ public class OrderService {
         // 下单成功后从购物车移除本次结算商品
         cartMapper.deleteByIds(userId, usedCartItemIds);
         log(order.getId(), null, null, "PENDING_PAYMENT", "BUYER", userId, "提交订单，共 " + groups.size() + " 个店铺");
+        operationService.recordCouponUsed(coupon, order);
+        operationService.notify(userId, "ORDER", "订单提交成功", "订单 " + order.getOrderNo() + " 已提交，请尽快完成支付", "ORDER", order.getId());
         return detailById(order.getId());
     }
 
@@ -220,7 +238,9 @@ public class OrderService {
         if (order == null) {
             throw new BusinessException(404, "订单不存在");
         }
-        return buildDetail(order);
+        Map<String, Object> detail = buildDetail(order);
+        detail.put("coupon", operationService.orderCoupon(orderId));
+        return detail;
     }
 
     // ==================================================================
@@ -269,6 +289,9 @@ public class OrderService {
         orderMainMapper.markCancelled(order.getId(), from, LocalDateTime.now(), reason);
         orderSubMapper.forceStatusByOrder(order.getId(), "CANCELLED");
         log(order.getId(), null, from, "CANCELLED", operatorType, operatorId, reason);
+        operationService.releaseCouponForOrder(order.getId());
+        operationService.notify(order.getUserId(), "ORDER", "订单已取消",
+                "订单 " + order.getOrderNo() + " 已取消：" + reason + "；使用的优惠券已退回账户", "ORDER", order.getId());
     }
 
     /** 供定时任务查询已超时的待支付订单 */
