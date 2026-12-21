@@ -26,9 +26,51 @@ const offlineForm = reactive({ payerName: '', transferNo: '', remark: '' })
 const statusMeta = {
   PENDING_PAYMENT: { text: '待支付', type: 'warning', icon: '⏳', desc: '请在倒计时结束前完成支付，超时订单将自动取消' },
   PAYMENT_REVIEW: { text: '线下转账审核中', type: 'primary', icon: '🏦', desc: '转账凭证已提交，平台财务核实到账后订单将自动变为已支付' },
-  PAID: { text: '已支付', type: 'success', icon: '✅', desc: '支付成功！商家备货与发货进度将在阶段 5 开放' },
+  PAID: { text: '已支付 · 待发货', type: 'success', icon: '✅', desc: '支付成功！商家正在备货，发货后可在此查看包裹物流与预计送达进度' },
+  SHIPPED: { text: '已发货', type: 'primary', icon: '🚚', desc: '商家已发货，请注意查收包裹；收到货后请及时确认收货，超时将自动确认' },
+  COMPLETED: { text: '已完成', type: 'success', icon: '🎉', desc: '订单已完成，感谢您的支持！如有问题可在商品上申请售后' },
+  REFUNDED: { text: '已退款', type: 'info', icon: '↩️', desc: '订单已全部退款，款项已模拟原路退回' },
   CANCELLED: { text: '已取消', type: 'info', icon: '🚫', desc: '订单已取消，占用的库存已释放' }
 }
+
+const asTypeMeta = {
+  REFUND_ONLY: { text: '仅退款', type: 'warning' },
+  RETURN_REFUND: { text: '退货退款', type: 'danger' },
+  EXCHANGE: { text: '换货', type: 'primary' }
+}
+const asStatusMeta = {
+  PENDING: { text: '待商家处理', type: 'warning' },
+  WAIT_RETURN: { text: '待买家退货', type: 'primary' },
+  RETURNED: { text: '待商家收货', type: 'primary' },
+  REFUNDED: { text: '已退款', type: 'success' },
+  EXCHANGED: { text: '换货已寄出', type: 'success' },
+  REJECTED: { text: '商家已驳回', type: 'danger' },
+  PLATFORM: { text: '平台介入中', type: 'danger' },
+  CLOSED: { text: '已关闭', type: 'info' },
+  CANCELLED: { text: '买家已撤销', type: 'info' }
+}
+
+const asDialog = ref(false)
+const asItem = ref(null)
+const asSub = ref(null)
+const asSubmitting = ref(false)
+const asForm = reactive({ type: 'REFUND_ONLY', quantity: 1, reason: '', description: '', evidence: '' })
+const asTypeOptions = computed(() => {
+  const isVirtual = asItem.value?.productType === 'VIRTUAL'
+  return isVirtual
+    ? [{ value: 'REFUND_ONLY', label: '仅退款' }]
+    : [{ value: 'REFUND_ONLY', label: '仅退款' }, { value: 'RETURN_REFUND', label: '退货退款' }, { value: 'EXCHANGE', label: '换货' }]
+})
+const asMaxQty = computed(() => {
+  const it = asItem.value
+  if (!it) return 1
+  return Math.max(1, (it.quantity || 1) - (it.refundedQuantity || 0))
+})
+const asRefundPreview = computed(() => {
+  if (!asItem.value) return 0
+  if (asForm.type === 'EXCHANGE') return 0
+  return Number(asItem.value.unitPrice || 0) * Number(asForm.quantity || 1)
+})
 
 const meta = computed(() => statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '📦', desc: '' })
 const remaining = computed(() => {
@@ -186,6 +228,58 @@ async function cancelOrder () {
   }
 }
 
+async function confirmReceipt (sub) {
+  await ElMessageBox.confirm(
+    `确认已收到「${sub.shopName}」的包裹吗？确认后该子订单将完成，无法撤销。`,
+    '确认收货',
+    { type: 'warning', confirmButtonText: '确认收货', cancelButtonText: '再等等' }
+  )
+  try {
+    await orderApi.confirmReceipt(order.value.id, { subOrderId: sub.id })
+    ElMessage.success('已确认收货')
+    await reload()
+  } catch (e) {}
+}
+
+function openAftersale (item, sub) {
+  asItem.value = item
+  asSub.value = sub
+  const maxQty = Math.max(1, (item.quantity || 1) - (item.refundedQuantity || 0))
+  asForm.type = 'REFUND_ONLY'
+  asForm.quantity = maxQty
+  asForm.reason = ''
+  asForm.description = ''
+  asForm.evidence = ''
+  asDialog.value = true
+}
+
+async function submitAftersale () {
+  if (asForm.reason.trim().length < 2) {
+    ElMessage.warning('请填写售后申请原因（至少 2 个字符）')
+    return
+  }
+  if (asForm.quantity < 1 || asForm.quantity > asMaxQty.value) {
+    ElMessage.warning(`申请数量需在 1 ~ ${asMaxQty.value} 之间`)
+    return
+  }
+  asSubmitting.value = true
+  try {
+    await orderApi.applyAftersale(order.value.id, {
+      orderItemId: asItem.value.id,
+      type: asForm.type,
+      quantity: asForm.quantity,
+      reason: asForm.reason.trim(),
+      description: asForm.description.trim() || undefined,
+      evidence: asForm.evidence.trim() || undefined
+    })
+    asDialog.value = false
+    ElMessage.success('售后申请已提交，请等待商家处理')
+    await reload()
+  } finally {
+    asSubmitting.value = false
+  }
+}
+
 onMounted(() => {
   load()
   timer = setInterval(tick, 1000)
@@ -199,6 +293,7 @@ onBeforeUnmount(() => {
   <div class="mm-page order-detail-page">
     <div class="detail-top">
       <el-button text :icon="ArrowLeft" @click="router.push('/orders')">返回我的订单</el-button>
+      <el-button text type="primary" @click="router.push('/aftersales')">🛡️ 退款/售后记录</el-button>
     </div>
 
     <div v-if="loading && !order" class="mm-card" style="min-height: 260px" v-loading="true"></div>
@@ -303,7 +398,16 @@ onBeforeUnmount(() => {
                   🏪 <b>{{ sub.shopName }}</b>
                   <span class="mm-muted">子订单号：{{ sub.subOrderNo }}</span>
                 </div>
-                <el-tag size="small" effect="plain" round>{{ sub.statusText }}</el-tag>
+                <div class="sub-head-right">
+                  <el-tag size="small" effect="plain" round>{{ sub.statusText }}</el-tag>
+                  <el-button
+                    v-if="sub.canConfirmReceipt"
+                    type="primary"
+                    size="small"
+                    round
+                    @click="confirmReceipt(sub)"
+                  >确认收货</el-button>
+                </div>
               </div>
               <div v-for="item in sub.items" :key="item.id" class="order-item">
                 <div class="item-row">
@@ -331,6 +435,61 @@ onBeforeUnmount(() => {
                   <div v-for="c in item.cards" :key="c.id" class="card-row">
                     <code class="card-content">{{ c.cardContent }}</code>
                     <el-button text size="small" :icon="CopyDocument" @click="copy(c.cardContent, '卡密')">复制</el-button>
+                  </div>
+                </div>
+                <!-- 虚拟商品交付内容 -->
+                <div v-if="item.virtualDelivery" class="virtual-box">
+                  <div class="vb-label">⚡ 虚拟商品已交付（{{ item.virtualDelivery.deliveredAt?.replace('T', ' ') }}）</div>
+                  <div class="vb-content">{{ item.virtualDelivery.deliveryContent }}</div>
+                </div>
+                <!-- 商品售后与操作 -->
+                <div v-if="(item.aftersales && item.aftersales.length) || item.canApplyAftersale || item.refundedQuantity" class="item-extra">
+                  <div class="item-extra-tags">
+                    <el-tag v-if="item.refundedQuantity" size="small" type="info" effect="plain">已退款 {{ item.refundedQuantity }} 件 · ¥{{ Number(item.refundedAmount || 0).toFixed(2) }}</el-tag>
+                    <el-tag
+                      v-for="a in (item.aftersales || [])"
+                      :key="a.id"
+                      size="small"
+                      :type="asStatusMeta[a.status]?.type || 'info'"
+                      effect="light"
+                    >{{ asTypeMeta[a.type]?.text || a.typeText }} · {{ asStatusMeta[a.status]?.text || a.statusText }}</el-tag>
+                  </div>
+                  <div class="item-extra-actions">
+                    <el-button
+                      v-if="item.canApplyAftersale"
+                      size="small"
+                      round
+                      plain
+                      type="warning"
+                      @click="openAftersale(item, sub)"
+                    >申请售后</el-button>
+                  </div>
+                </div>
+              </div>
+              <!-- 包裹与物流轨迹 -->
+              <div v-if="sub.deliveries && sub.deliveries.length" class="deliveries-box">
+                <div class="deliveries-title">🚚 包裹与物流（{{ sub.deliveries.length }} 个包裹）</div>
+                <div v-for="d in sub.deliveries" :key="d.id" class="delivery-card">
+                  <div class="dv-head">
+                    <div class="dv-no">包裹 {{ d.deliveryNo }} · {{ d.carrier }} <b>{{ d.trackingNo }}</b></div>
+                    <el-tag size="small" :type="d.status === 'DELIVERED' ? 'success' : 'primary'" effect="plain" round>{{ d.statusText || d.status }}</el-tag>
+                  </div>
+                  <div class="dv-meta">
+                    <span>发货时间：{{ d.shippedAt?.replace('T', ' ') || '-' }}</span>
+                    <span v-if="d.deliveredAt">签收时间：{{ d.deliveredAt.replace('T', ' ') }}</span>
+                    <span v-if="d.remark">备注：{{ d.remark }}</span>
+                  </div>
+                  <div class="dv-items">
+                    <span v-for="di in (d.items || [])" :key="di.id || di.orderItemId" class="dv-item-chip">
+                      {{ di.spuName || '商品' }} × {{ di.quantity }}
+                    </span>
+                  </div>
+                  <div v-if="d.traces && d.traces.length" class="dv-traces">
+                    <div v-for="(t, ti) in d.traces" :key="t.id || ti" class="dv-trace">
+                      <span class="dv-dot" :class="{ active: ti === 0 }"></span>
+                      <span class="dv-trace-text">{{ t.content || t.description || t.remark || t.nodeDesc }}</span>
+                      <span class="dv-trace-time">{{ (t.traceTime || t.createdAt || t.occurredAt || '').replace('T', ' ') }}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -369,6 +528,7 @@ onBeforeUnmount(() => {
             <div class="amount-line"><span>运费总额</span><span>{{ Number(order.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(order.freightAmount).toFixed(2) }}</span></div>
             <div class="amount-line total"><span>应付总额</span><span class="big">¥{{ Number(order.payableAmount).toFixed(2) }}</span></div>
             <div v-if="order.paidAt" class="amount-line paid"><span>实付金额</span><span>¥{{ Number(order.paidAmount).toFixed(2) }}</span></div>
+            <div v-if="Number(order.refundedAmount || 0) > 0" class="amount-line refund"><span>已退款金额</span><span>- ¥{{ Number(order.refundedAmount).toFixed(2) }}</span></div>
             <div class="meta-lines">
               <div><span>下单时间</span><span>{{ order.createdAt?.replace('T', ' ') }}</span></div>
               <div v-if="order.paidAt"><span>支付时间</span><span>{{ order.paidAt.replace('T', ' ') }}</span></div>
@@ -391,6 +551,19 @@ onBeforeUnmount(() => {
               <div v-if="p.payerName" class="pi-line"><span>付款人</span><span>{{ p.payerName }}</span></div>
               <div v-if="p.reviewRemark" class="pi-line"><span>审核意见</span><span>{{ p.reviewRemark }}</span></div>
               <div class="pi-time">{{ p.createdAt?.replace('T', ' ') }}</div>
+            </div>
+          </div>
+
+          <div class="mm-card" v-if="order.refunds && order.refunds.length">
+            <h2 class="section-title">↩️ 退款记录</h2>
+            <div v-for="r in order.refunds" :key="r.id" class="refund-item">
+              <div class="rf-top">
+                <span class="rf-no">{{ r.refundNo }}</span>
+                <span class="rf-amount">¥{{ Number(r.amount).toFixed(2) }}</span>
+              </div>
+              <div class="rf-line"><span>退款方式</span><span>模拟原路退回 · 即时到账</span></div>
+              <div v-if="r.remark" class="rf-line"><span>说明</span><span>{{ r.remark }}</span></div>
+              <div class="rf-time">{{ r.createdAt?.replace('T', ' ') }}</div>
             </div>
           </div>
         </aside>
@@ -439,12 +612,298 @@ onBeforeUnmount(() => {
         <el-button type="primary" :loading="offlineSubmitting" @click="submitOffline">我已转账，提交凭证</el-button>
       </template>
     </el-dialog>
+
+    <!-- 申请售后弹窗 -->
+    <el-dialog v-model="asDialog" title="🛡️ 申请售后" width="520px" append-to-body>
+      <div v-if="asItem" class="as-goods-preview">
+        <div class="agp-img">
+          <img v-if="asItem.imageUrl" :src="asItem.imageUrl" :alt="asItem.spuName" />
+          <span v-else>🐱</span>
+        </div>
+        <div class="agp-info">
+          <div class="agp-name">{{ asItem.spuName }}</div>
+          <div class="mm-muted" style="font-size: 12px">{{ specText(asItem.spec) || '默认规格' }} · 单价 ¥{{ Number(asItem.unitPrice).toFixed(2) }} × {{ asItem.quantity }}</div>
+          <div v-if="asItem.productType === 'VIRTUAL'" class="agp-virtual">虚拟商品仅支持「仅退款」，卡密类商品不支持售后</div>
+        </div>
+      </div>
+      <el-form label-position="top" style="margin-top: 14px">
+        <el-form-item label="售后类型" required>
+          <el-radio-group v-model="asForm.type">
+            <el-radio-button v-for="opt in asTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="申请数量" required>
+          <el-input-number v-model="asForm.quantity" :min="1" :max="asMaxQty" />
+          <span class="mm-muted" style="margin-left: 10px; font-size: 12px">最多可申请 {{ asMaxQty }} 件</span>
+        </el-form-item>
+        <el-form-item label="申请原因" required>
+          <el-input v-model="asForm.reason" maxlength="60" show-word-limit placeholder="例如：不想要了 / 商品破损 / 发错货 / 质量问题" />
+        </el-form-item>
+        <el-form-item label="问题描述（选填）">
+          <el-input v-model="asForm.description" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="补充说明问题情况，便于商家核实" />
+        </el-form-item>
+        <el-form-item label="凭证说明（选填）">
+          <el-input v-model="asForm.evidence" maxlength="200" placeholder="可描述照片/聊天记录等凭证情况（演示环境无需上传图片）" />
+        </el-form-item>
+      </el-form>
+      <div class="as-refund-tip">
+        <template v-if="asForm.type === 'EXCHANGE'">
+          换货：商家同意后买家寄回商品，商家确认收货并重新寄出换货商品，不产生退款。
+        </template>
+        <template v-else>
+          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（单价 × 数量）。{{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后立即模拟原路退回。' }}
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="asDialog = false">取消</el-button>
+        <el-button type="primary" :loading="asSubmitting" @click="submitAftersale">提交申请</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
 .detail-top {
   margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.status-banner.st-shipped {
+  background: linear-gradient(120deg, #eef5ff 0%, #ffffff 100%);
+  border-color: #cfe0ff;
+}
+.status-banner.st-completed {
+  background: linear-gradient(120deg, #edfbf3 0%, #ffffff 100%);
+  border-color: #c6efd8;
+}
+.status-banner.st-refunded {
+  background: linear-gradient(120deg, #f5f6f8 0%, #ffffff 100%);
+  border-color: #e2e5ea;
+}
+.sub-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.virtual-box {
+  margin-top: 10px;
+  margin-left: 70px;
+  background: #f3f0ff;
+  border: 1px dashed #cfc4ff;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.vb-label {
+  font-size: 12px;
+  color: #6d4bd8;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.vb-content {
+  font-size: 13px;
+  color: #333;
+  word-break: break-all;
+  line-height: 1.6;
+}
+.item-extra {
+  margin-top: 8px;
+  margin-left: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.item-extra-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.deliveries-box {
+  margin: 0 14px 12px;
+  border: 1px dashed #cfd8e3;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fbfcfe;
+}
+.deliveries-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.delivery-card {
+  border: 1px solid var(--mm-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+}
+.delivery-card + .delivery-card {
+  margin-top: 8px;
+}
+.dv-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.dv-no b {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.dv-meta {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--mm-text-secondary);
+  margin-top: 4px;
+}
+.dv-items {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.dv-item-chip {
+  font-size: 12px;
+  background: #f5f6f8;
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+.dv-traces {
+  margin-top: 8px;
+  border-top: 1px dashed var(--mm-border);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dv-trace {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+.dv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c9cdd4;
+  flex-shrink: 0;
+}
+.dv-dot.active {
+  background: var(--mm-primary);
+}
+.dv-trace-text {
+  flex: 1;
+  color: var(--mm-text);
+}
+.dv-trace-time {
+  color: #9ca3af;
+  white-space: nowrap;
+}
+.amount-line.refund {
+  color: #d94b4b;
+}
+.refund-item {
+  border: 1px solid #ffe0d2;
+  background: #fffaf7;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.refund-item + .refund-item {
+  margin-top: 8px;
+}
+.rf-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.rf-no {
+  font-weight: 600;
+  word-break: break-all;
+}
+.rf-amount {
+  color: #d94b4b;
+  font-size: 15px;
+  font-weight: 700;
+}
+.rf-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--mm-text-secondary);
+  margin-top: 4px;
+}
+.rf-time {
+  margin-top: 4px;
+  color: #9ca3af;
+}
+.as-goods-preview {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  background: #fafafa;
+  border-radius: 10px;
+  padding: 12px;
+}
+.agp-img {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  background: #f0f0f0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 22px;
+}
+.agp-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.agp-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.agp-virtual {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #6d4bd8;
+}
+.as-refund-tip {
+  background: #fff7f0;
+  border: 1px solid #ffe2cc;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.as-refund-tip b {
+  color: #d94b4b;
+  font-size: 16px;
+}
+@media (max-width: 900px) {
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+  .detail-side {
+    position: static;
+  }
+  .pay-methods {
+    grid-template-columns: 1fr;
+  }
+  .cards-box,
+  .virtual-box,
+  .item-extra {
+    margin-left: 0;
+  }
 }
 .status-banner {
   display: flex;

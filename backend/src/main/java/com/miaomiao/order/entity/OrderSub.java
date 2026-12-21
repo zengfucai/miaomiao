@@ -19,6 +19,9 @@ public class OrderSub {
     private BigDecimal goodsAmount;
     private BigDecimal freightAmount;
     private BigDecimal payableAmount;
+    private BigDecimal refundedAmount;
+    private LocalDateTime shippedAt;
+    private LocalDateTime completedAt;
     private String receiverName;
     private String receiverPhone;
     private String receiverRegion;
@@ -26,4 +29,8 @@ public class OrderSub {
     private String buyerRemark;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    // 联表展示字段
+    private String buyerName;
+    private String mainStatus;
 }

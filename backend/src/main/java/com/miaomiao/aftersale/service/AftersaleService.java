@@ -1,0 +1,683 @@
+package com.miaomiao.aftersale.service;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.miaomiao.aftersale.entity.AfterSale;
+import com.miaomiao.aftersale.entity.AfterSaleLog;
+import com.miaomiao.aftersale.entity.RefundRecord;
+import com.miaomiao.aftersale.mapper.AftersaleMapper;
+import com.miaomiao.common.BusinessException;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.fulfillment.entity.OrderVirtualDelivery;
+import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
+import com.miaomiao.fulfillment.service.FulfillmentService;
+import com.miaomiao.inventory.service.InventoryService;
+import com.miaomiao.order.entity.OrderItem;
+import com.miaomiao.order.entity.OrderMain;
+import com.miaomiao.order.entity.OrderStatusLog;
+import com.miaomiao.order.entity.OrderSub;
+import com.miaomiao.order.mapper.OrderMainMapper;
+import com.miaomiao.order.mapper.OrderStatusLogMapper;
+import com.miaomiao.order.mapper.OrderSubMapper;
+import com.miaomiao.order.service.OrderService;
+import com.miaomiao.shop.service.ShopAccessService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/**
+ * 售后服务：
+ *  - 买家申请（仅退款 / 退货退款 / 换货）、撤销、寄回商品、申请平台介入；
+ *  - 商家同意/驳回/确认收到退货（退款或换货重发）；
+ *  - 平台介入裁定（支持买家退款/换货，或驳回关闭）；
+ *  - 退款记录（演示环境模拟原路退回）、库存回补、订单/子订单/明细退款汇总与状态聚合。
+ */
+@Service
+@RequiredArgsConstructor
+public class AftersaleService {
+
+    private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Set<String> ELIGIBLE_SUB_STATUS = Set.of("PAID", "SHIPPED", "COMPLETED");
+    private static final Set<String> ACTIVE_STATUS = Set.of("PENDING", "WAIT_RETURN", "RETURNED", "REJECTED", "PLATFORM");
+
+    private final AftersaleMapper mapper;
+    private final FulfillmentMapper fulfillmentMapper;
+    private final FulfillmentService fulfillmentService;
+    private final OrderMainMapper orderMainMapper;
+    private final OrderSubMapper orderSubMapper;
+    private final OrderStatusLogMapper statusLogMapper;
+    private final InventoryService inventoryService;
+    private final ShopAccessService shopAccess;
+    private final ObjectMapper objectMapper;
+
+    // ==================================================================
+    // 买家端
+    // ==================================================================
+
+    @Transactional
+    public Map<String, Object> apply(Long userId, Long orderId, Map<String, Object> body) {
+        OrderMain order = orderMainMapper.findById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        if (!Set.of("PAID", "SHIPPED", "COMPLETED").contains(order.getStatus())) {
+            throw new BusinessException("订单当前状态为「" + OrderService.statusText(order.getStatus()) + "」，暂不支持申请售后");
+        }
+        Long itemId = parseLong(body == null ? null : body.get("orderItemId"), "请选择要申请售后的商品");
+        OrderItem item = fulfillmentMapper.lockItem(itemId);
+        if (item == null || !item.getOrderId().equals(orderId)) {
+            throw new BusinessException(404, "订单商品不存在");
+        }
+        OrderSub sub = fulfillmentMapper.findSub(item.getSubOrderId());
+        if (sub == null || !ELIGIBLE_SUB_STATUS.contains(sub.getStatus())) {
+            throw new BusinessException("该商品所在子订单当前状态不支持申请售后");
+        }
+        String type = normalizeType(body == null ? null : body.get("type"));
+        boolean virtual = "VIRTUAL".equals(item.getProductType());
+        if (virtual) {
+            if ("CARD_KEY".equals(item.getVirtualDeliveryType())) {
+                throw new BusinessException("虚拟卡密商品一经发放不支持退换货；如卡密异常请联系店铺客服或平台介入");
+            }
+            if (!"REFUND_ONLY".equals(type)) {
+                throw new BusinessException("虚拟商品不支持退货或换货，仅支持申请仅退款");
+            }
+        }
+        int refundedQty = nz(item.getRefundedQuantity());
+        int activeQty = mapper.sumActiveQuantity(itemId);
+        int remaining = item.getQuantity() - refundedQty - activeQty;
+        if (remaining <= 0) {
+            throw new BusinessException("该商品已有进行中的售后申请或已全部申请售后，请先处理完成");
+        }
+        Integer quantity = item.getQuantity();
+        if (body != null && body.get("quantity") != null) {
+            quantity = parseInt(body.get("quantity"), "售后数量格式错误");
+        }
+        if (quantity == null || quantity <= 0 || quantity > remaining) {
+            throw new BusinessException("售后数量必须在 1~" + remaining + " 之间");
+        }
+        String reason = trim(body == null ? null : body.get("reason"));
+        String description = trim(body == null ? null : body.get("description"));
+        String evidence = trim(body == null ? null : body.get("evidence"));
+        if (reason == null || reason.length() < 2 || reason.length() > 100) {
+            throw new BusinessException("请填写 2~100 个字符的售后原因");
+        }
+        if (description != null && description.length() > 500) {
+            throw new BusinessException("问题描述不能超过 500 个字符");
+        }
+        if (evidence != null && evidence.length() > 500) {
+            throw new BusinessException("凭证说明不能超过 500 个字符");
+        }
+        BigDecimal refundAmount = "EXCHANGE".equals(type)
+                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : item.getUnitPrice().multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP);
+
+        AfterSale a = new AfterSale();
+        a.setAfterSaleNo(generateNo("AS"));
+        a.setOrderId(orderId);
+        a.setSubOrderId(item.getSubOrderId());
+        a.setShopId(item.getShopId());
+        a.setOrderItemId(itemId);
+        a.setUserId(userId);
+        a.setType(type);
+        a.setQuantity(quantity);
+        a.setRefundAmount(refundAmount);
+        a.setReason(reason);
+        a.setDescription(description);
+        a.setEvidence(evidence);
+        a.setStatus("PENDING");
+        mapper.insert(a);
+        log(a.getId(), null, "PENDING", "BUYER", userId,
+                "买家申请" + typeText(type) + "，数量 " + quantity + "，原因：" + reason);
+        return findViewById(a.getId());
+    }
+
+    public PageResult<Map<String, Object>> listMy(Long userId, String status, int page, int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 50);
+        String st = normalizeFilter(status);
+        long total = mapper.countByUser(userId, st);
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (AfterSale a : mapper.listByUser(userId, st, (p - 1) * s, s)) {
+            list.add(toView(a, false));
+        }
+        return new PageResult<>(list, total, p, s);
+    }
+
+    public Map<String, Object> getMy(Long userId, Long id) {
+        AfterSale a = mapper.findById(id);
+        if (a == null || !a.getUserId().equals(userId)) {
+            throw new BusinessException(404, "售后单不存在");
+        }
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> cancel(Long userId, Long id) {
+        AfterSale a = lockOwned(userId, id);
+        if (!Set.of("PENDING", "WAIT_RETURN", "REJECTED").contains(a.getStatus())) {
+            throw new BusinessException("当前售后状态为「" + statusText(a.getStatus()) + "」，不可撤销");
+        }
+        String from = a.getStatus();
+        if (mapper.cancelByBuyer(id, userId) != 1) {
+            throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+        }
+        log(id, from, "CANCELLED", "BUYER", userId, "买家撤销售后申请");
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> returnShipment(Long userId, Long id, Map<String, Object> body) {
+        AfterSale a = lockOwned(userId, id);
+        if (!"WAIT_RETURN".equals(a.getStatus())) {
+            throw new BusinessException("当前售后状态为「" + statusText(a.getStatus()) + "」，无需寄回商品");
+        }
+        String carrier = trim(body == null ? null : body.get("returnCarrier"));
+        String trackingNo = trim(body == null ? null : body.get("returnTrackingNo"));
+        if (carrier == null || carrier.length() < 2 || carrier.length() > 60) {
+            throw new BusinessException("请填写 2~60 个字符的退货物流公司");
+        }
+        if (trackingNo == null || trackingNo.length() < 4 || trackingNo.length() > 80) {
+            throw new BusinessException("请填写 4~80 个字符的退货物流单号");
+        }
+        if (mapper.markReturnShipped(id, carrier, trackingNo, LocalDateTime.now()) != 1) {
+            throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+        }
+        log(id, "WAIT_RETURN", "RETURNED", "BUYER", userId,
+                "买家已寄回商品：" + carrier + " " + trackingNo);
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> applyPlatform(Long userId, Long id, Map<String, Object> body) {
+        AfterSale a = lockOwned(userId, id);
+        if (!"REJECTED".equals(a.getStatus())) {
+            throw new BusinessException("只有被商家驳回的售后单可以申请平台介入");
+        }
+        String remark = trim(body == null ? null : body.get("reason"));
+        if (remark == null || remark.length() < 2 || remark.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的介入说明");
+        }
+        if (mapper.applyPlatform(id, userId, remark) != 1) {
+            throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+        }
+        log(id, "REJECTED", "PLATFORM", "BUYER", userId, "买家申请平台介入：" + remark);
+        return findViewById(id);
+    }
+
+    // ==================================================================
+    // 商家端
+    // ==================================================================
+
+    public PageResult<Map<String, Object>> listByShop(Long userId, Long shopId, String status,
+                                                      String keyword, int page, int size) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 50);
+        String st = normalizeFilter(status);
+        String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.trim();
+        long total = mapper.countByShop(shopId, st, kw);
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (AfterSale a : mapper.listByShop(shopId, st, kw, (p - 1) * s, s)) {
+            list.add(toView(a, false));
+        }
+        return new PageResult<>(list, total, p, s);
+    }
+
+    public Map<String, Object> getShopAfterSale(Long userId, Long shopId, Long id) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        AfterSale a = mapper.findById(id);
+        if (a == null || !shopId.equals(a.getShopId())) {
+            throw new BusinessException(404, "售后单不存在");
+        }
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> merchantApprove(Long userId, Long shopId, Long id, Map<String, Object> body) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        AfterSale a = lockShopAfterSale(shopId, id);
+        if (!"PENDING".equals(a.getStatus())) {
+            throw new BusinessException("售后单当前状态为「" + statusText(a.getStatus()) + "」，不可重复处理");
+        }
+        String remark = trim(body == null ? null : body.get("remark"));
+        if (remark != null && remark.length() > 200) {
+            throw new BusinessException("商家备注不能超过 200 个字符");
+        }
+        if ("REFUND_ONLY".equals(a.getType())) {
+            LocalDateTime now = LocalDateTime.now();
+            if (mapper.markRefunded(id, now) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "PENDING", "REFUNDED", "MERCHANT", userId, "商家同意仅退款" + suffix(remark));
+            doRefundEffects(a, "MERCHANT", userId, "REFUND_ONLY", "商家同意仅退款" + suffix(remark));
+        } else {
+            if (mapper.merchantTransition(id, "PENDING", "WAIT_RETURN", remark) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "PENDING", "WAIT_RETURN", "MERCHANT", userId,
+                    "商家同意" + typeText(a.getType()) + "，请买家寄回商品" + suffix(remark));
+        }
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> merchantReject(Long userId, Long shopId, Long id, Map<String, Object> body) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        AfterSale a = lockShopAfterSale(shopId, id);
+        if (!"PENDING".equals(a.getStatus())) {
+            throw new BusinessException("售后单当前状态为「" + statusText(a.getStatus()) + "」，不可驳回");
+        }
+        String reason = trim(body == null ? null : body.get("reason"));
+        String remark = trim(body == null ? null : body.get("remark"));
+        if (reason == null || reason.length() < 2 || reason.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的驳回原因");
+        }
+        if (mapper.merchantReject(id, reason, remark) != 1) {
+            throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+        }
+        log(id, "PENDING", "REJECTED", "MERCHANT", userId, "商家驳回售后：" + reason);
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> merchantConfirmReturn(Long userId, Long shopId, Long id, Map<String, Object> body) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        AfterSale a = lockShopAfterSale(shopId, id);
+        if (!"RETURNED".equals(a.getStatus())) {
+            throw new BusinessException("售后单当前状态为「" + statusText(a.getStatus()) + "」，不能确认收货");
+        }
+        String remark = trim(body == null ? null : body.get("remark"));
+        if (remark != null && remark.length() > 200) {
+            throw new BusinessException("商家备注不能超过 200 个字符");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if ("RETURN_REFUND".equals(a.getType())) {
+            if (mapper.markRefunded(id, now) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "RETURNED", "REFUNDED", "MERCHANT", userId, "商家确认收到退货并同意退款" + suffix(remark));
+            doRefundEffects(a, "MERCHANT", userId, "RETURN_REFUND", "商家确认收到退货并退款" + suffix(remark));
+        } else if ("EXCHANGE".equals(a.getType())) {
+            String carrier = trim(body == null ? null : body.get("exchangeCarrier"));
+            String trackingNo = trim(body == null ? null : body.get("exchangeTrackingNo"));
+            if (carrier == null || carrier.length() < 2 || carrier.length() > 60) {
+                throw new BusinessException("请填写换货寄出的物流公司（2~60 个字符）");
+            }
+            if (trackingNo == null || trackingNo.length() < 4 || trackingNo.length() > 80) {
+                throw new BusinessException("请填写换货寄出的物流单号（4~80 个字符）");
+            }
+            if (mapper.markExchanged(id, carrier, trackingNo, remark, now) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "RETURNED", "EXCHANGED", "MERCHANT", userId,
+                    "商家确认收到退货，换货商品已重新寄出：" + carrier + " " + trackingNo + suffix(remark));
+        } else {
+            throw new BusinessException("当前售后类型无需确认收货");
+        }
+        return findViewById(id);
+    }
+
+    // ==================================================================
+    // 平台介入
+    // ==================================================================
+
+    public PageResult<Map<String, Object>> adminList(String status, int page, int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 100);
+        String st = normalizeFilter(status);
+        long total = mapper.countAll(st);
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (AfterSale a : mapper.listAll(st, (p - 1) * s, s)) {
+            list.add(toView(a, false));
+        }
+        return new PageResult<>(list, total, p, s);
+    }
+
+    public Map<String, Object> adminDetail(Long id) {
+        if (mapper.findById(id) == null) throw new BusinessException(404, "售后单不存在");
+        return findViewById(id);
+    }
+
+    @Transactional
+    public Map<String, Object> adminResolve(Long adminId, Long id, Map<String, Object> body) {
+        AfterSale a = mapper.lockById(id);
+        if (a == null) throw new BusinessException(404, "售后单不存在");
+        if (!"PLATFORM".equals(a.getStatus())) {
+            throw new BusinessException("该售后单当前状态为「" + statusText(a.getStatus()) + "」，不在平台介入处理中");
+        }
+        String result = trim(body == null ? null : body.get("result"));
+        result = result == null ? "" : result.toUpperCase();
+        if (!"APPROVE".equals(result) && !"REJECT".equals(result)) {
+            throw new BusinessException("处理结果只能为 APPROVE（支持买家）或 REJECT（驳回买家）");
+        }
+        String remark = trim(body == null ? null : body.get("remark"));
+        if (remark == null || remark.length() < 2 || remark.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的平台处理说明");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if ("REJECT".equals(result)) {
+            if (mapper.platformResolve(id, "CLOSED", "REJECT", remark, adminId, now) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "PLATFORM", "CLOSED", "PLATFORM", adminId, "平台介入驳回买家申请：" + remark);
+        } else if ("EXCHANGE".equals(a.getType())) {
+            if (mapper.platformResolve(id, "WAIT_RETURN", "APPROVE", remark, adminId, now) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "PLATFORM", "WAIT_RETURN", "PLATFORM", adminId,
+                    "平台介入支持买家换货，请买家寄回商品：" + remark);
+        } else {
+            if (mapper.platformResolve(id, "REFUNDED", "APPROVE", remark, adminId, now) != 1) {
+                throw new BusinessException(409, "售后状态已变更，请刷新后重试");
+            }
+            log(id, "PLATFORM", "REFUNDED", "PLATFORM", adminId, "平台介入支持买家退款：" + remark);
+            doRefundEffects(a, "PLATFORM", adminId, "PLATFORM", "平台介入裁定退款：" + remark);
+        }
+        return findViewById(id);
+    }
+
+    // ==================================================================
+    // 内部：退款落地
+    // ==================================================================
+
+    private void doRefundEffects(AfterSale a, String operatorType, Long operatorId, String refundType, String remark) {
+        LocalDateTime now = LocalDateTime.now();
+        BigDecimal amount = a.getRefundAmount() == null ? BigDecimal.ZERO : a.getRefundAmount();
+        RefundRecord rr = new RefundRecord();
+        rr.setRefundNo(generateNo("RF"));
+        rr.setAfterSaleId(a.getId());
+        rr.setOrderId(a.getOrderId());
+        rr.setSubOrderId(a.getSubOrderId());
+        rr.setUserId(a.getUserId());
+        rr.setAmount(amount);
+        rr.setType(refundType);
+        rr.setChannel("MOCK");
+        rr.setStatus("SUCCESS");
+        rr.setOperatorType(operatorType);
+        rr.setOperatorId(operatorId);
+        rr.setRemark(truncate(remark, 250));
+        mapper.insertRefund(rr);
+
+        OrderItem item = fulfillmentMapper.lockItem(a.getOrderItemId());
+        if (fulfillmentMapper.addRefundedQuantity(item.getId(), a.getQuantity(), amount) != 1) {
+            throw new BusinessException(409, "商品可退款数量不足，请刷新后重试");
+        }
+        if (amount.compareTo(BigDecimal.ZERO) > 0) {
+            if (fulfillmentMapper.addSubRefundedAmount(a.getSubOrderId(), amount) != 1
+                    || fulfillmentMapper.addMainRefundedAmount(a.getOrderId(), amount) != 1) {
+                throw new BusinessException(409, "订单可退款金额不足，请刷新后重试");
+            }
+        }
+        // 实体商品：未发货的仅退款直接回补可售库存；退货退款在商家确认收到退货后回补
+        int shippedBefore = nz(item.getShippedQuantity());
+        if ("PHYSICAL".equals(item.getProductType())
+                && (shippedBefore == 0 || "RETURN_REFUND".equals(a.getType()))) {
+            inventoryService.restoreSold(item.getSkuId(), a.getQuantity(), "AFTERSALE", rr.getId(),
+                    "售后退款回补库存（" + typeText(a.getType()) + "）");
+        }
+
+        // 若子订单内全部商品数量均已退款，子订单与总订单置为已退款
+        OrderItem fresh = fulfillmentMapper.lockItem(item.getId());
+        boolean allRefunded = true;
+        for (OrderItem it : fulfillmentMapper.listItemsBySub(a.getSubOrderId())) {
+            OrderItem cur = it.getId().equals(fresh.getId()) ? fresh : it;
+            int rq = nz(cur.getRefundedQuantity());
+            if (rq < cur.getQuantity()) {
+                allRefunded = false;
+                break;
+            }
+        }
+        if (allRefunded) {
+            OrderSub sub = fulfillmentMapper.lockSub(a.getSubOrderId());
+            if (sub != null && Set.of("PAID", "SHIPPED", "COMPLETED").contains(sub.getStatus())) {
+                if (fulfillmentMapper.markSubRefunded(sub.getId(), now) == 1) {
+                    logOrder(sub.getOrderId(), sub.getId(), sub.getStatus(), "REFUNDED", operatorType, operatorId,
+                            "子订单商品已全部退款");
+                }
+            }
+        }
+        fulfillmentService.recomputeMainStatus(a.getOrderId(), operatorType, operatorId, "售后退款完成");
+    }
+
+    // ==================================================================
+    // 内部：视图 / 工具
+    // ==================================================================
+
+    private Map<String, Object> findViewById(Long id) {
+        AfterSale a = mapper.findViewById(id);
+        if (a == null) throw new BusinessException(404, "售后单不存在");
+        return toView(a, true);
+    }
+
+    private Map<String, Object> toView(AfterSale a, boolean withDetail) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId());
+        m.put("afterSaleNo", a.getAfterSaleNo());
+        m.put("orderId", a.getOrderId());
+        m.put("orderNo", a.getOrderNo());
+        m.put("subOrderId", a.getSubOrderId());
+        m.put("shopId", a.getShopId());
+        m.put("shopName", a.getShopName());
+        m.put("orderItemId", a.getOrderItemId());
+        m.put("userId", a.getUserId());
+        m.put("buyerName", a.getBuyerName());
+        m.put("spuName", a.getSpuName());
+        m.put("skuCode", a.getSkuCode());
+        m.put("spec", parseSpec(a.getSpecJson()));
+        m.put("imageUrl", a.getImageUrl());
+        m.put("unitPrice", a.getUnitPrice());
+        m.put("productType", a.getProductType());
+        m.put("virtualDeliveryType", a.getVirtualDeliveryType());
+        m.put("type", a.getType());
+        m.put("typeText", typeText(a.getType()));
+        m.put("quantity", a.getQuantity());
+        m.put("refundAmount", a.getRefundAmount());
+        m.put("reason", a.getReason());
+        m.put("description", a.getDescription());
+        m.put("evidence", a.getEvidence());
+        m.put("status", a.getStatus());
+        m.put("statusText", statusText(a.getStatus()));
+        m.put("merchantRemark", a.getMerchantRemark());
+        m.put("rejectReason", a.getRejectReason());
+        m.put("returnCarrier", a.getReturnCarrier());
+        m.put("returnTrackingNo", a.getReturnTrackingNo());
+        m.put("returnShippedAt", a.getReturnShippedAt());
+        m.put("exchangeCarrier", a.getExchangeCarrier());
+        m.put("exchangeTrackingNo", a.getExchangeTrackingNo());
+        m.put("exchangeShippedAt", a.getExchangeShippedAt());
+        m.put("platformResult", a.getPlatformResult());
+        m.put("platformRemark", a.getPlatformRemark());
+        m.put("platformTime", a.getPlatformTime());
+        m.put("completedAt", a.getCompletedAt());
+        m.put("createdAt", a.getCreatedAt());
+        m.put("updatedAt", a.getUpdatedAt());
+        if (withDetail) {
+            List<Map<String, Object>> logs = new ArrayList<>();
+            for (AfterSaleLog l : mapper.listLogs(a.getId())) {
+                Map<String, Object> lm = new LinkedHashMap<>();
+                lm.put("id", l.getId());
+                lm.put("fromStatus", l.getFromStatus());
+                lm.put("fromStatusText", l.getFromStatus() == null ? null : statusText(l.getFromStatus()));
+                lm.put("toStatus", l.getToStatus());
+                lm.put("toStatusText", statusText(l.getToStatus()));
+                lm.put("operatorType", l.getOperatorType());
+                lm.put("operatorTypeText", operatorText(l.getOperatorType()));
+                lm.put("remark", l.getRemark());
+                lm.put("createdAt", l.getCreatedAt());
+                logs.add(lm);
+            }
+            m.put("logs", logs);
+            List<Map<String, Object>> refunds = new ArrayList<>();
+            for (RefundRecord r : mapper.listRefundsByAfterSale(a.getId())) {
+                Map<String, Object> rm = new LinkedHashMap<>();
+                rm.put("id", r.getId());
+                rm.put("refundNo", r.getRefundNo());
+                rm.put("amount", r.getAmount());
+                rm.put("type", r.getType());
+                rm.put("channel", r.getChannel());
+                rm.put("status", r.getStatus());
+                rm.put("remark", r.getRemark());
+                rm.put("createdAt", r.getCreatedAt());
+                refunds.add(rm);
+            }
+            m.put("refunds", refunds);
+        }
+        return m;
+    }
+
+    private AfterSale lockOwned(Long userId, Long id) {
+        AfterSale a = mapper.lockById(id);
+        if (a == null || !a.getUserId().equals(userId)) {
+            throw new BusinessException(404, "售后单不存在");
+        }
+        return a;
+    }
+
+    private AfterSale lockShopAfterSale(Long shopId, Long id) {
+        AfterSale a = mapper.lockById(id);
+        if (a == null || !shopId.equals(a.getShopId())) {
+            throw new BusinessException(404, "售后单不存在");
+        }
+        return a;
+    }
+
+    private void log(Long afterSaleId, String from, String to, String opType, Long opId, String remark) {
+        AfterSaleLog l = new AfterSaleLog();
+        l.setAfterSaleId(afterSaleId);
+        l.setFromStatus(from);
+        l.setToStatus(to);
+        l.setOperatorType(opType);
+        l.setOperatorId(opId);
+        l.setRemark(truncate(remark, 255));
+        mapper.insertLog(l);
+    }
+
+    private void logOrder(Long orderId, Long subId, String from, String to, String opType, Long opId, String remark) {
+        OrderStatusLog l = new OrderStatusLog();
+        l.setOrderId(orderId);
+        l.setSubOrderId(subId);
+        l.setFromStatus(from);
+        l.setToStatus(to);
+        l.setOperatorType(opType);
+        l.setOperatorId(opId);
+        l.setRemark(truncate(remark, 255));
+        statusLogMapper.insert(l);
+    }
+
+    public String generateNo(String prefix) {
+        for (int i = 0; i < 5; i++) {
+            String no = prefix + LocalDateTime.now().format(NO_FMT) + String.format("%06d", RANDOM.nextInt(1_000_000));
+            if (prefix.equals("AS")) {
+                // 售后单号冲突概率极低，数据库唯一键兜底
+                return no;
+            }
+            return no;
+        }
+        throw new BusinessException(500, "单号生成失败，请重试");
+    }
+
+    private String normalizeType(Object raw) {
+        String t = raw == null ? "" : raw.toString().trim().toUpperCase();
+        return switch (t) {
+            case "REFUND_ONLY", "RETURN_REFUND", "EXCHANGE" -> t;
+            default -> throw new BusinessException("售后类型只能为仅退款(REFUND_ONLY)、退货退款(RETURN_REFUND)或换货(EXCHANGE)");
+        };
+    }
+
+    private String normalizeFilter(String status) {
+        if (status == null) return null;
+        String st = status.trim().toUpperCase();
+        return st.isEmpty() || "ALL".equals(st) ? null : st;
+    }
+
+    private Map<String, Object> parseSpec(String specJson) {
+        if (specJson == null || specJson.isBlank()) return Map.of();
+        try {
+            return objectMapper.readValue(specJson, new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    private String trim(Object v) {
+        if (v == null) return null;
+        String s = v.toString().trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private String suffix(String remark) {
+        return remark == null ? "" : "（" + remark + "）";
+    }
+
+    private String truncate(String s, int max) {
+        if (s == null) return null;
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
+    private Long parseLong(Object v, String message) {
+        if (v == null) throw new BusinessException(message);
+        try {
+            return Long.valueOf(v.toString());
+        } catch (Exception e) {
+            throw new BusinessException(message);
+        }
+    }
+
+    private Integer parseInt(Object v, String message) {
+        if (v == null) throw new BusinessException(message);
+        try {
+            return Integer.valueOf(v.toString());
+        } catch (Exception e) {
+            throw new BusinessException(message);
+        }
+    }
+
+    private int nz(Integer v) {
+        return v == null ? 0 : v;
+    }
+
+    public static String statusText(String status) {
+        if (status == null) return "";
+        return switch (status) {
+            case "PENDING" -> "待商家处理";
+            case "WAIT_RETURN" -> "待买家退货";
+            case "RETURNED" -> "待商家收货";
+            case "REFUNDED" -> "已退款";
+            case "EXCHANGED" -> "换货已寄出";
+            case "REJECTED" -> "商家已驳回";
+            case "PLATFORM" -> "平台介入中";
+            case "CLOSED" -> "已关闭";
+            case "CANCELLED" -> "已撤销";
+            default -> status;
+        };
+    }
+
+    public static String typeText(String type) {
+        if (type == null) return "";
+        return switch (type) {
+            case "REFUND_ONLY" -> "仅退款";
+            case "RETURN_REFUND" -> "退货退款";
+            case "EXCHANGE" -> "换货";
+            default -> type;
+        };
+    }
+
+    private String operatorText(String type) {
+        if (type == null) return "";
+        return switch (type) {
+            case "BUYER" -> "买家";
+            case "MERCHANT" -> "商家";
+            case "PLATFORM" -> "平台";
+            case "SYSTEM" -> "系统";
+            default -> type;
+        };
+    }
+}

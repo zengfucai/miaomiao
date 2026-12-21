@@ -4,6 +4,12 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.address.entity.UserAddress;
 import com.miaomiao.address.service.AddressService;
+import com.miaomiao.aftersale.entity.AfterSale;
+import com.miaomiao.aftersale.entity.RefundRecord;
+import com.miaomiao.aftersale.mapper.AftersaleMapper;
+import com.miaomiao.aftersale.service.AftersaleService;
+import com.miaomiao.fulfillment.entity.*;
+import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
 import com.miaomiao.cardkey.service.CardKeyService;
 import com.miaomiao.cart.entity.CartItem;
 import com.miaomiao.cart.mapper.CartMapper;
@@ -50,6 +56,8 @@ public class OrderService {
     private final OrderStatusLogMapper statusLogMapper;
     private final OrderCardMapper orderCardMapper;
     private final PaymentRecordMapper paymentMapper;
+    private final FulfillmentMapper fulfillmentMapper;
+    private final AftersaleMapper aftersaleMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -505,6 +513,35 @@ public class OrderService {
             c.put("usedAt", cv.get("usedAt"));
             cardsByItem.computeIfAbsent(itemId, k -> new ArrayList<>()).add(c);
         }
+        // 虚拟商品交付记录
+        Map<Long, Map<String, Object>> virtualByItem = new LinkedHashMap<>();
+        for (OrderVirtualDelivery vd : fulfillmentMapper.listVirtualByOrder(o.getId())) {
+            Map<String, Object> vm = new LinkedHashMap<>();
+            vm.put("id", vd.getId());
+            vm.put("deliveryType", vd.getDeliveryType());
+            vm.put("deliveryContent", vd.getDeliveryContent());
+            vm.put("status", vd.getStatus());
+            vm.put("deliveredAt", vd.getDeliveredAt());
+            virtualByItem.put(vd.getOrderItemId(), vm);
+        }
+        // 包裹与物流轨迹
+        Map<Long, OrderItem> itemById = new LinkedHashMap<>();
+        for (OrderItem it : items) itemById.put(it.getId(), it);
+        List<Map<String, Object>> allDeliveries = new ArrayList<>();
+        Map<Long, List<Map<String, Object>>> deliveriesBySub = new LinkedHashMap<>();
+        for (OrderDelivery d : fulfillmentMapper.listDeliveriesByOrder(o.getId())) {
+            Map<String, Object> dm = buildDeliveryView(d, itemById);
+            deliveriesBySub.computeIfAbsent(d.getSubOrderId(), k -> new ArrayList<>()).add(dm);
+            allDeliveries.add(dm);
+        }
+        // 该订单的售后单
+        List<Map<String, Object>> aftersaleViews = new ArrayList<>();
+        Map<Long, List<Map<String, Object>>> aftersalesByItem = new LinkedHashMap<>();
+        for (AfterSale a : aftersaleMapper.listByOrderId(o.getId())) {
+            Map<String, Object> am = buildAftersaleView(a);
+            aftersaleViews.add(am);
+            aftersalesByItem.computeIfAbsent(a.getOrderItemId(), k -> new ArrayList<>()).add(am);
+        }
         List<Map<String, Object>> subViews = new ArrayList<>();
         for (OrderSub s : subs) {
             Map<String, Object> sv = new LinkedHashMap<>();
@@ -515,10 +552,15 @@ public class OrderService {
             sv.put("shopId", s.getShopId());
             sv.put("shopName", s.getShopName());
             sv.put("status", s.getStatus());
-            sv.put("statusText", statusText(s.getStatus()));
+            sv.put("statusText", subStatusText(s.getStatus()));
             sv.put("goodsAmount", s.getGoodsAmount());
             sv.put("freightAmount", s.getFreightAmount());
             sv.put("payableAmount", s.getPayableAmount());
+            sv.put("refundedAmount", s.getRefundedAmount());
+            sv.put("shippedAt", s.getShippedAt());
+            sv.put("completedAt", s.getCompletedAt());
+            sv.put("deliveries", deliveriesBySub.getOrDefault(s.getId(), List.of()));
+            sv.put("canConfirmReceipt", "SHIPPED".equals(s.getStatus()));
             List<Map<String, Object>> ivs = new ArrayList<>();
             for (OrderItem it : bySub.getOrDefault(s.getId(), List.of())) {
                 Map<String, Object> iv = new LinkedHashMap<>();
@@ -537,7 +579,17 @@ public class OrderService {
                 iv.put("unitPrice", it.getUnitPrice());
                 iv.put("quantity", it.getQuantity());
                 iv.put("totalAmount", it.getTotalAmount());
+                int shippedQty = it.getShippedQuantity() == null ? 0 : it.getShippedQuantity();
+                int refundedQty = it.getRefundedQuantity() == null ? 0 : it.getRefundedQuantity();
+                iv.put("shippedQuantity", shippedQty);
+                iv.put("refundedQuantity", refundedQty);
+                iv.put("refundedAmount", it.getRefundedAmount());
                 iv.put("cards", cardsByItem.getOrDefault(it.getId(), List.of()));
+                iv.put("virtualDelivery", virtualByItem.get(it.getId()));
+                iv.put("aftersales", aftersalesByItem.getOrDefault(it.getId(), List.of()));
+                iv.put("canApplyAftersale", Set.of("PAID", "SHIPPED", "COMPLETED").contains(s.getStatus())
+                        && refundedQty + activeAftersaleQty(aftersalesByItem.getOrDefault(it.getId(), List.of())) < it.getQuantity()
+                        && !("VIRTUAL".equals(it.getProductType()) && "CARD_KEY".equals(it.getVirtualDeliveryType())));
                 ivs.add(iv);
             }
             sv.put("items", ivs);
@@ -588,6 +640,24 @@ public class OrderService {
         receiver.put("fullAddress", o.getReceiverRegion() + " " + o.getReceiverAddress());
         m.put("receiver", receiver);
         m.put("subOrders", subViews);
+        m.put("deliveries", allDeliveries);
+        m.put("aftersales", aftersaleViews);
+        List<Map<String, Object>> refundViews = new ArrayList<>();
+        for (RefundRecord r : aftersaleMapper.listRefundsByOrder(o.getId())) {
+            Map<String, Object> rm = new LinkedHashMap<>();
+            rm.put("id", r.getId());
+            rm.put("refundNo", r.getRefundNo());
+            rm.put("afterSaleId", r.getAfterSaleId());
+            rm.put("amount", r.getAmount());
+            rm.put("type", r.getType());
+            rm.put("channel", r.getChannel());
+            rm.put("status", r.getStatus());
+            rm.put("remark", r.getRemark());
+            rm.put("createdAt", r.getCreatedAt());
+            refundViews.add(rm);
+        }
+        m.put("refunds", refundViews);
+        m.put("autoConfirmDays", configInt("order.auto_confirm_days", 7));
         m.put("payments", payments);
         m.put("statusLogs", logs);
         long remaining = 0;
@@ -608,6 +678,7 @@ public class OrderService {
         m.put("freightAmount", o.getFreightAmount());
         m.put("payableAmount", o.getPayableAmount());
         m.put("paidAmount", o.getPaidAmount());
+        m.put("refundedAmount", o.getRefundedAmount());
         m.put("paymentMethod", o.getPaymentMethod());
         m.put("paymentMethodText", o.getPaymentMethod() == null ? null
                 : ("OFFLINE_TRANSFER".equals(o.getPaymentMethod()) ? "线下转账" : "模拟支付"));
@@ -708,9 +779,108 @@ public class OrderService {
             case "PENDING_PAYMENT" -> "待支付";
             case "PAYMENT_REVIEW" -> "线下转账审核中";
             case "PAID" -> "已支付";
+            case "SHIPPED" -> "已发货";
+            case "COMPLETED" -> "已完成";
+            case "REFUNDED" -> "已退款";
             case "CANCELLED" -> "已取消";
             default -> status;
         };
+    }
+
+    public static String subStatusText(String status) {
+        return switch (status) {
+            case "PENDING_PAYMENT" -> "待支付";
+            case "PAYMENT_REVIEW" -> "线下转账审核中";
+            case "PAID" -> "待发货";
+            case "SHIPPED" -> "已发货";
+            case "COMPLETED" -> "已完成";
+            case "CANCELLED" -> "已取消";
+            case "REFUNDED" -> "已退款";
+            default -> status;
+        };
+    }
+
+    private int activeAftersaleQty(List<Map<String, Object>> list) {
+        int sum = 0;
+        for (Map<String, Object> m : list) {
+            Object st = m.get("status");
+            if (st != null && Set.of("PENDING", "WAIT_RETURN", "RETURNED", "REJECTED", "PLATFORM").contains(st.toString())) {
+                Object q = m.get("quantity");
+                if (q instanceof Number n) sum += n.intValue();
+            }
+        }
+        return sum;
+    }
+
+    private Map<String, Object> buildDeliveryView(OrderDelivery d, Map<Long, OrderItem> itemById) {
+        Map<String, Object> dm = new LinkedHashMap<>();
+        dm.put("id", d.getId());
+        dm.put("deliveryNo", d.getDeliveryNo());
+        dm.put("orderId", d.getOrderId());
+        dm.put("subOrderId", d.getSubOrderId());
+        dm.put("carrier", d.getCarrier());
+        dm.put("trackingNo", d.getTrackingNo());
+        dm.put("status", d.getStatus());
+        dm.put("statusText", "DELIVERED".equals(d.getStatus()) ? "已签收" : "运输中");
+        dm.put("remark", d.getRemark());
+        dm.put("shippedAt", d.getShippedAt());
+        dm.put("deliveredAt", d.getDeliveredAt());
+        List<Map<String, Object>> diViews = new ArrayList<>();
+        for (OrderDeliveryItem di : fulfillmentMapper.listDeliveryItems(d.getId())) {
+            OrderItem it = itemById.get(di.getOrderItemId());
+            Map<String, Object> im = new LinkedHashMap<>();
+            im.put("orderItemId", di.getOrderItemId());
+            im.put("quantity", di.getQuantity());
+            im.put("spuName", it == null ? "" : it.getSpuName());
+            im.put("imageUrl", it == null ? null : it.getImageUrl());
+            im.put("spec", it == null ? Map.of() : parseSpec(it.getSpecJson()));
+            diViews.add(im);
+        }
+        dm.put("items", diViews);
+        List<Map<String, Object>> traces = new ArrayList<>();
+        for (OrderLogisticsTrace t : fulfillmentMapper.listTraces(d.getId())) {
+            Map<String, Object> tm = new LinkedHashMap<>();
+            tm.put("id", t.getId());
+            tm.put("traceTime", t.getTraceTime());
+            tm.put("description", t.getDescription());
+            tm.put("location", t.getLocation());
+            traces.add(tm);
+        }
+        dm.put("traces", traces);
+        return dm;
+    }
+
+    private Map<String, Object> buildAftersaleView(AfterSale a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId());
+        m.put("afterSaleNo", a.getAfterSaleNo());
+        m.put("orderId", a.getOrderId());
+        m.put("subOrderId", a.getSubOrderId());
+        m.put("shopId", a.getShopId());
+        m.put("orderItemId", a.getOrderItemId());
+        m.put("type", a.getType());
+        m.put("typeText", AftersaleService.typeText(a.getType()));
+        m.put("status", a.getStatus());
+        m.put("statusText", AftersaleService.statusText(a.getStatus()));
+        m.put("quantity", a.getQuantity());
+        m.put("refundAmount", a.getRefundAmount());
+        m.put("reason", a.getReason());
+        m.put("description", a.getDescription());
+        m.put("evidence", a.getEvidence());
+        m.put("merchantRemark", a.getMerchantRemark());
+        m.put("rejectReason", a.getRejectReason());
+        m.put("returnCarrier", a.getReturnCarrier());
+        m.put("returnTrackingNo", a.getReturnTrackingNo());
+        m.put("returnShippedAt", a.getReturnShippedAt());
+        m.put("exchangeCarrier", a.getExchangeCarrier());
+        m.put("exchangeTrackingNo", a.getExchangeTrackingNo());
+        m.put("exchangeShippedAt", a.getExchangeShippedAt());
+        m.put("platformResult", a.getPlatformResult());
+        m.put("platformRemark", a.getPlatformRemark());
+        m.put("platformTime", a.getPlatformTime());
+        m.put("completedAt", a.getCompletedAt());
+        m.put("createdAt", a.getCreatedAt());
+        return m;
     }
 
     private String paymentStatusText(String status) {

@@ -16,6 +16,7 @@ public class OrderMain {
     private BigDecimal freightAmount;
     private BigDecimal payableAmount;
     private BigDecimal paidAmount;
+    private BigDecimal refundedAmount;
     private String paymentMethod;
     private String receiverName;
     private String receiverPhone;

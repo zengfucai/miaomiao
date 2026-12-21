@@ -4,6 +4,7 @@ import com.miaomiao.cardkey.entity.CardKey;
 import com.miaomiao.cardkey.service.CardKeyService;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.inventory.service.InventoryService;
 import com.miaomiao.order.entity.OrderCard;
 import com.miaomiao.order.entity.OrderItem;
@@ -46,6 +47,7 @@ public class PaymentService {
     private final PaymentRecordMapper paymentMapper;
     private final InventoryService inventoryService;
     private final CardKeyService cardKeyService;
+    private final FulfillmentService fulfillmentService;
     private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
@@ -308,6 +310,8 @@ public class PaymentService {
                 }
             }
         }
+        // 虚拟商品交付记录（卡密另行落入 order_card，其余虚拟交付写 order_virtual_delivery）
+        fulfillmentService.deliverVirtualItems(order, items);
         int rows = orderMainMapper.markPaid(order.getId(), fromStatus, method, paidAt);
         if (rows != 1) {
             throw new BusinessException(409, "订单状态已变更，请刷新后重试");

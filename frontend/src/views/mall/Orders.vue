@@ -18,14 +18,20 @@ const tabs = [
   { label: '全部订单', value: '' },
   { label: '待支付', value: 'PENDING_PAYMENT' },
   { label: '转账审核中', value: 'PAYMENT_REVIEW' },
-  { label: '已支付', value: 'PAID' },
+  { label: '待发货', value: 'PAID' },
+  { label: '已发货', value: 'SHIPPED' },
+  { label: '已完成', value: 'COMPLETED' },
+  { label: '已退款', value: 'REFUNDED' },
   { label: '已取消', value: 'CANCELLED' }
 ]
 
 const statusMeta = {
   PENDING_PAYMENT: { text: '待支付', type: 'warning' },
   PAYMENT_REVIEW: { text: '线下转账审核中', type: 'primary' },
-  PAID: { text: '已支付', type: 'success' },
+  PAID: { text: '已支付 · 待发货', type: 'success' },
+  SHIPPED: { text: '已发货', type: 'primary' },
+  COMPLETED: { text: '已完成', type: 'success' },
+  REFUNDED: { text: '已退款', type: 'info' },
   CANCELLED: { text: '已取消', type: 'info' }
 }
 
@@ -87,6 +93,7 @@ onMounted(load)
         <div class="mm-muted">多店铺订单统一结算，按店铺拆分子订单</div>
       </div>
       <div class="head-search">
+        <el-button @click="router.push('/aftersales')">🛡️ 退款/售后</el-button>
         <el-button @click="router.push('/addresses')">收货地址</el-button>
         <el-input v-model="keyword" placeholder="搜索订单号" clearable style="width: 220px" @keyup.enter="doSearch" @clear="doSearch">
           <template #prefix><el-icon><Search /></el-icon></template>
@@ -156,6 +163,7 @@ onMounted(load)
         <div class="order-foot">
           <div class="foot-summary">
             共 {{ o.totalQuantity }} 件 · 货款 ¥{{ Number(o.goodsAmount).toFixed(2) }} · 运费 ¥{{ Number(o.freightAmount).toFixed(2) }}
+            <span v-if="Number(o.refundedAmount || 0) > 0" class="refunded">已退款 ¥{{ Number(o.refundedAmount).toFixed(2) }}</span>
             <span class="payable">实付/应付 <b>¥{{ Number(o.payableAmount).toFixed(2) }}</b></span>
           </div>
           <div class="foot-actions">
@@ -358,6 +366,10 @@ onMounted(load)
 .foot-summary {
   font-size: 13px;
   color: var(--mm-text-secondary);
+}
+.refunded {
+  margin-left: 10px;
+  color: #d94b4b;
 }
 .payable {
   margin-left: 10px;

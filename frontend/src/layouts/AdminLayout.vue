@@ -16,6 +16,7 @@ const menus = computed(() => {
     { label: '店铺管理', path: '/admin/shops', permission: 'admin:shop:manage' },
     { label: '商品审核', path: '/admin/products', permission: 'admin:product:review' },
     { label: '线下转账审核', path: '/admin/payments', permission: 'admin:finance:manage' },
+    { label: '售后介入处理', path: '/admin/aftersales', permission: 'admin:aftersale:manage' },
     { label: '分类管理', path: '/admin/categories', permission: 'admin:category:manage' },
     { label: '品牌管理', path: '/admin/brands', permission: 'admin:brand:manage' },
     { label: '角色权限', path: '/admin/roles', permission: 'admin:role:manage' },

@@ -23,5 +23,8 @@ public class OrderItem {
     private BigDecimal unitPrice;
     private Integer quantity;
     private BigDecimal totalAmount;
+    private Integer shippedQuantity;
+    private Integer refundedQuantity;
+    private BigDecimal refundedAmount;
     private LocalDateTime createdAt;
 }

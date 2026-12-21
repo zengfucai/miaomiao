@@ -1,7 +1,9 @@
 package com.miaomiao.order.controller;
 
+import com.miaomiao.aftersale.service.AftersaleService;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.order.service.OrderService;
 import com.miaomiao.payment.service.PaymentService;
 import com.miaomiao.security.AuthContext;
@@ -17,6 +19,8 @@ public class OrderController {
 
     private final OrderService orderService;
     private final PaymentService paymentService;
+    private final FulfillmentService fulfillmentService;
+    private final AftersaleService aftersaleService;
 
     /** 结算预览：按收货地址/地区计算各店铺货款与运费 */
     @PostMapping("/preview")
@@ -54,6 +58,24 @@ public class OrderController {
     @PostMapping("/{id}/pay/mock")
     public ApiResponse<Map<String, Object>> payMock(@PathVariable Long id) {
         return ApiResponse.ok(paymentService.payMock(AuthContext.currentUserId(), id));
+    }
+
+    /** 买家确认收货：可不传 subOrderId 一次确认全部已发货子订单 */
+    @PostMapping("/{id}/confirm-receipt")
+    public ApiResponse<Map<String, Object>> confirmReceipt(@PathVariable Long id,
+                                                           @RequestBody(required = false) Map<String, Object> body) {
+        Long subOrderId = null;
+        if (body != null && body.get("subOrderId") != null) {
+            subOrderId = Long.valueOf(body.get("subOrderId").toString());
+        }
+        return ApiResponse.ok(fulfillmentService.confirmReceipt(AuthContext.currentUserId(), id, subOrderId));
+    }
+
+    /** 买家申请售后：针对订单内某一商品申请仅退款 / 退货退款 / 换货 */
+    @PostMapping("/{id}/aftersales")
+    public ApiResponse<Map<String, Object>> applyAftersale(@PathVariable Long id,
+                                                           @RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(aftersaleService.apply(AuthContext.currentUserId(), id, body));
     }
 
     /** 线下转账：提交转账凭证，等待平台财务审核 */

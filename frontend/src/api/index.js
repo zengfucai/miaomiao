@@ -314,6 +314,72 @@ export const orderApi = {
   },
   payOffline (id, data) {
     return http.post(`/orders/${id}/pay/offline`, data)
+  },
+  confirmReceipt (id, data) {
+    return http.post(`/orders/${id}/confirm-receipt`, data || {})
+  },
+  applyAftersale (id, data) {
+    return http.post(`/orders/${id}/aftersales`, data)
+  }
+}
+
+export const fulfillmentApi = {
+  subOrders (shopId, params) {
+    return http.get(`/shops/${shopId}/sub-orders`, { params })
+  },
+  subOrder (shopId, subId) {
+    return http.get(`/shops/${shopId}/sub-orders/${subId}`)
+  },
+  ship (shopId, subId, data) {
+    return http.post(`/shops/${shopId}/sub-orders/${subId}/deliveries`, data)
+  }
+}
+
+export const shopAftersaleApi = {
+  list (shopId, params) {
+    return http.get(`/shops/${shopId}/aftersales`, { params })
+  },
+  detail (shopId, id) {
+    return http.get(`/shops/${shopId}/aftersales/${id}`)
+  },
+  approve (shopId, id, data) {
+    return http.post(`/shops/${shopId}/aftersales/${id}/approve`, data || {})
+  },
+  reject (shopId, id, data) {
+    return http.post(`/shops/${shopId}/aftersales/${id}/reject`, data)
+  },
+  confirmReturn (shopId, id, data) {
+    return http.post(`/shops/${shopId}/aftersales/${id}/confirm-return`, data || {})
+  }
+}
+
+export const aftersaleApi = {
+  list (params) {
+    return http.get('/aftersales', { params })
+  },
+  detail (id) {
+    return http.get(`/aftersales/${id}`)
+  },
+  cancel (id) {
+    return http.post(`/aftersales/${id}/cancel`)
+  },
+  returnShipment (id, data) {
+    return http.post(`/aftersales/${id}/return-shipment`, data)
+  },
+  platformIntervene (id, data) {
+    return http.post(`/aftersales/${id}/platform-intervene`, data)
+  }
+}
+
+export const adminAftersaleApi = {
+  list (params) {
+    return http.get('/admin/aftersales', { params })
+  },
+  detail (id) {
+    return http.get(`/admin/aftersales/${id}`)
+  },
+  resolve (id, data) {
+    return http.post(`/admin/aftersales/${id}/resolve`, data)
   }
 }
 
