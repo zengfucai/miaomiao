@@ -1,4 +1,4 @@
-﻿# MiniStock / MiniMiao 数据库恢复脚本
+# Miaomiao（喵喵购物）数据库恢复脚本
 # 恢复演练建议先恢复到临时库，验证无误后再切换：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\restore-mysql.ps1 -BackupFile backup\miaomiao-backup-xxx.sql -TargetDb miaomiao_restore_test
 # 覆盖恢复原库需显式加 -AllowOverwrite：

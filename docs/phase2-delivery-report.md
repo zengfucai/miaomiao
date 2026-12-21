@@ -1,6 +1,6 @@
 # 阶段 2 交付报告：商品与库存
 
-> 项目：喵喵购物（MiaoMiao Shopping） · 仓库：`zengfucai/MiniStock` · 日期：2026-12-21
+> 项目：喵喵购物（MiaoMiao Shopping） · 仓库：`zengfucai/miaomiao` · 日期：2026-12-21
 
 ## 一、本阶段完成内容
 

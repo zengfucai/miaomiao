@@ -1,4 +1,4 @@
-﻿# MiniStock / MiniMiao 数据库逻辑备份脚本
+# Miaomiao（喵喵购物）数据库逻辑备份脚本
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup-mysql.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\backup-mysql.ps1 -OutDir D:\backup

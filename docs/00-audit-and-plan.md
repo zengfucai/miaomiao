@@ -1,7 +1,7 @@
 # 喵喵购物（MiaoMiao Shopping）项目审计报告与实施计划
 
 - 审计日期：2026-12-21
-- 审计对象：`https://github.com/zengfucai/MiniStock`（本地克隆 `D:\DevelopmentEnvironment\JavaCode\MiniStock`）
+- 审计对象：`https://github.com/zengfucai/miaomiao`（本地克隆 `D:\DevelopmentEnvironment\JavaCode\miaomiao`）
 - 当前代码基线：`9bed612 修复自动部署 pkill 误杀`（main 分支，工作区干净）
 - 对应需求：阶段 0「项目审计与改造准备」
 
