@@ -125,13 +125,23 @@ async function createOrder () {
   }
 }
 
-function pad (n) {
-  return String(n).padStart(2, '0')
-}
-
 function nowText () {
-  const d = new Date()
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  // 转账时间统一按北京时间填写，避免浏览器所在时区与服务端业务时区不一致导致校验失败
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date())
+  const m = {}
+  parts.forEach((p) => {
+    if (p.type !== 'literal') m[p.type] = p.value
+  })
+  return `${m.year}-${m.month}-${m.day} ${m.hour}:${m.minute}:${m.second}`
 }
 
 function openConfirmDialog () {
@@ -481,7 +491,7 @@ onMounted(() => {
           </el-input>
           <div class="form-hint">须与上方充值金额一致，否则审核会被驳回</div>
         </el-form-item>
-        <el-form-item label="实际转账时间" required>
+        <el-form-item label="实际转账时间（北京时间）" required>
           <el-date-picker
             v-model="transferForm.transferTime"
             type="datetime"
@@ -492,6 +502,7 @@ onMounted(() => {
             placeholder="请选择实际转账时间"
             :clearable="false"
           />
+          <div class="form-hint">请以转账凭证上的北京时间为准（UTC+8）</div>
         </el-form-item>
       </el-form>
       <template #footer>
