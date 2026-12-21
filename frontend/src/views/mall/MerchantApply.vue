@@ -68,7 +68,19 @@ onMounted(load)
 
 <template>
   <div class="mm-page">
-    <div class="mm-card" v-loading="loading">
+    <div class="apply-wrap">
+      <aside class="apply-aside">
+        <div class="as-eyebrow">MIAOMIAO MERCHANT</div>
+        <h1>开店好生意<br>从喵喵购物开始</h1>
+        <p>免费入驻，触达全平台买家，实体商品与虚拟商品都能卖。</p>
+        <ul>
+          <li>0 元开店 · 平台审核</li>
+          <li>多店铺统一工作台</li>
+          <li>订单、售后、财务一站式管理</li>
+        </ul>
+        <router-link to="/merchant/login" class="as-login">已有商家账号？去登录 →</router-link>
+      </aside>
+      <div class="mm-card" v-loading="loading">
       <h2 class="mm-title">商家入驻</h2>
 
       <el-result
@@ -136,11 +148,21 @@ onMounted(load)
           </el-table>
         </template>
       </template>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.apply-wrap { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--mm-space-4); max-width: 1000px; margin: 0 auto; align-items: start; }
+.apply-aside { position: sticky; top: 144px; min-height: 460px; border-radius: var(--mm-radius-lg); padding: 34px 28px; background: var(--mm-gradient-primary); color: #fff; box-shadow: 0 12px 26px rgba(140, 40, 0, 0.2); display: flex; flex-direction: column; }
+.as-eyebrow { font-size: var(--mm-font-xs); letter-spacing: 1.5px; opacity: 0.82; font-weight: 700; }
+.apply-aside h1 { font-size: 28px; line-height: 1.35; margin: 18px 0 12px; font-weight: 800; }
+.apply-aside p { margin: 0 0 22px; font-size: var(--mm-font-sm); line-height: 1.8; opacity: 0.92; }
+.apply-aside ul { list-style: none; margin: 0 0 28px; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: var(--mm-font-sm); }
+.apply-aside li { display: flex; align-items: center; gap: 8px; }
+.apply-aside li::before { content: "✓"; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+.as-login { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; min-height: var(--mm-control-h-pc); padding: 0 var(--mm-space-4); border-radius: var(--mm-radius-pill); background: rgba(255, 255, 255, 0.94); color: var(--mm-color-primary); font-weight: 700; font-size: var(--mm-font-sm); }
 .mb16 {
   margin-bottom: 16px;
 }
@@ -149,6 +171,11 @@ onMounted(load)
   max-width: 620px;
 }
 
+@media (max-width: 860px) {
+  .apply-wrap { grid-template-columns: 1fr; }
+  .apply-aside { position: static; min-height: 0; padding: 24px 20px; }
+  .apply-aside h1 { font-size: 22px; margin: 12px 0 8px; }
+}
 @media (max-width: 600px) {
   .apply-form :deep(.el-form-item__label) {
     width: 88px !important;

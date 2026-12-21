@@ -270,6 +270,7 @@ onMounted(load)
   cursor: pointer;
   font-size: var(--mm-font-sm);
   color: var(--mm-text-2);
+  transition: all var(--mm-transition);
 }
 
 .status-tab:hover {
@@ -278,9 +279,10 @@ onMounted(load)
 }
 
 .status-tab.active {
-  background: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
   color: var(--mm-text-inverse);
   font-weight: 600;
+  box-shadow: 0 3px 8px rgba(var(--mm-color-primary-rgb), 0.22);
 }
 
 .table-card {
