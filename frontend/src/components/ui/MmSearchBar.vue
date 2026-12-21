@@ -86,31 +86,41 @@ function submit () {
 .mm-search-input :deep(.el-input__wrapper) {
   border-radius: var(--mm-radius-pill) 0 0 var(--mm-radius-pill);
   padding-left: var(--mm-space-4);
-  height: var(--mm-control-h);
+  height: 42px;
   box-shadow: 0 0 0 2px var(--mm-color-primary) inset;
+  background: var(--mm-bg-card);
+}
+
+.mm-search-input :deep(.el-input__inner) {
+  font-size: var(--mm-font-sm);
 }
 
 .mm-search-input :deep(.el-input-group__append) {
   border-radius: 0 var(--mm-radius-pill) var(--mm-radius-pill) 0;
-  background: var(--mm-color-primary);
-  box-shadow: 0 0 0 2px var(--mm-color-primary) inset;
+  background: var(--mm-gradient-primary);
+  box-shadow: none;
   padding: 0;
   overflow: hidden;
+  min-width: 84px;
 }
 
-.mm-search-btn {
-  height: var(--mm-control-h);
-  padding: 0 var(--mm-space-5);
-  color: var(--mm-text-inverse);
+.mm-search-input :deep(.mm-search-btn) {
+  width: 100%;
+  height: 42px;
+  padding: 0 var(--mm-space-4) !important;
+  color: var(--mm-text-inverse) !important;
   font-size: var(--mm-font-md);
-  font-weight: 600;
-  background: transparent;
+  font-weight: 700;
+  letter-spacing: 1px;
+  background: transparent !important;
   border: none;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
-.mm-search-btn:hover,
-.mm-search-btn:focus {
-  background: var(--mm-color-primary-hover);
-  color: var(--mm-text-inverse);
+.mm-search-input :deep(.mm-search-btn:hover),
+.mm-search-input :deep(.mm-search-btn:focus) {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: var(--mm-text-inverse) !important;
 }
 </style>

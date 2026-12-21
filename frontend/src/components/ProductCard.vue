@@ -67,8 +67,9 @@ function goDetail () {
 
 <style scoped>
 .product-card {
+  position: relative;
   background: var(--mm-bg-card);
-  border: 1px solid var(--mm-border);
+  border: 1px solid transparent;
   border-radius: var(--mm-radius-md);
   overflow: hidden;
   box-shadow: var(--mm-shadow-1);
@@ -86,9 +87,13 @@ function goDetail () {
 
 @media (hover: hover) {
   .product-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-3px);
     border-color: var(--mm-primary-7);
-    box-shadow: var(--mm-shadow-2);
+    box-shadow: var(--mm-shadow-hover);
+  }
+
+  .product-card:hover .pc-cover img {
+    transform: scale(1.05);
   }
 
   .product-card:hover .pc-name {
@@ -112,6 +117,7 @@ function goDetail () {
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 0.35s ease;
 }
 
 .pc-cover-placeholder {
@@ -134,14 +140,15 @@ function goDetail () {
   font-weight: 600;
   line-height: 1.4;
   color: var(--mm-text-inverse);
-  background: var(--mm-color-accent);
+  background: var(--mm-gradient-hot);
+  box-shadow: 0 2px 6px rgba(var(--mm-color-primary-rgb), 0.3);
 }
 
 .pc-body {
   padding: var(--mm-space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--mm-space-2);
+  gap: var(--mm-space-1);
   flex: 1;
 }
 
@@ -149,13 +156,13 @@ function goDetail () {
   margin: 0;
   font-size: var(--mm-font-sm);
   font-weight: 500;
-  line-height: 1.45;
+  line-height: 1.42;
   color: var(--mm-text-1);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: calc(var(--mm-font-sm) * 1.45 * 2);
+  min-height: calc(var(--mm-font-sm) * 1.42 * 2);
   transition: color var(--mm-transition);
 }
 
@@ -164,7 +171,7 @@ function goDetail () {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--mm-space-2);
-  margin-top: auto;
+  margin-top: var(--mm-space-1);
 }
 
 .pc-sales {
@@ -175,10 +182,37 @@ function goDetail () {
 }
 
 .pc-shop {
+  display: flex;
+  align-items: center;
+  gap: 3px;
   font-size: var(--mm-font-xs);
   color: var(--mm-text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-top: var(--mm-space-1);
+  border-top: 1px dashed var(--mm-border);
+}
+
+.pc-shop::before {
+  content: '🏪';
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .pc-body {
+    padding: var(--mm-space-2) var(--mm-space-2) var(--mm-space-3);
+  }
+
+  .pc-name {
+    font-size: var(--mm-font-xs);
+    line-height: 1.45;
+    min-height: calc(var(--mm-font-xs) * 1.45 * 2);
+  }
+
+  .pc-sales {
+    font-size: 11px;
+  }
 }
 </style>

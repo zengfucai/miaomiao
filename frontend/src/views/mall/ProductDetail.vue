@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ShoppingCart, Van, Service } from '@element-plus/icons-vue'
+import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
 import { mallApi, freightApi, cartApi, chatApi } from '../../api'
 import { useUserStore } from '../../stores/user'
@@ -40,6 +40,7 @@ const detail = ref(null)
 const selected = reactive({})
 const quantity = ref(1)
 const adding = ref(false)
+const buying = ref(false)
 
 const regions = [
   { label: '默认地区', code: '' },
@@ -222,6 +223,35 @@ async function handleAddCart () {
   }
 }
 
+async function handleBuyNow () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再购买')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (!matchedSku.value) {
+    ElMessage.warning('请先选择完整的商品规格')
+    return
+  }
+  if (matchedSku.value.available <= 0) {
+    ElMessage.warning('该规格暂时无货')
+    return
+  }
+  buying.value = true
+  try {
+    const data = await cartApi.add(matchedSku.value.id, quantity.value)
+    cartStore.cart = data
+    cartStore.count = (data.shops || []).reduce(
+      (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
+    )
+    router.push('/cart')
+  } catch (e) {
+    ElMessage.error(e.message || '购买失败，请稍后再试')
+  } finally {
+    buying.value = false
+  }
+}
+
 function guessTemplateType () {
   if (!freightTemplate.value) return ''
   return freightTemplate.value.chargeType === 'WEIGHT' ? '按重量计费' : '按件数计费'
@@ -315,6 +345,14 @@ onMounted(load)
             </div>
           </div>
 
+          <!-- 服务保障（淘宝风） -->
+          <div class="service-row">
+            <span><el-icon><CircleCheck /></el-icon>正品保障</span>
+            <span><el-icon><CircleCheck /></el-icon>极速发货</span>
+            <span><el-icon><CircleCheck /></el-icon>7天无理由</span>
+            <span><el-icon><CircleCheck /></el-icon>售后无忧</span>
+          </div>
+
           <!-- 规格选择 -->
           <div class="spec-block" v-if="specDefs.length">
             <div v-for="def in specDefs" :key="def.name" class="spec-row">
@@ -365,6 +403,7 @@ onMounted(load)
             <MmButton
               type="primary"
               size="lg"
+              class="btn-cart"
               :loading="adding"
               :disabled="!canAdd"
               @click="handleAddCart"
@@ -372,8 +411,19 @@ onMounted(load)
               <el-icon class="btn-icon"><ShoppingCart /></el-icon>
               加入购物车
             </MmButton>
-            <MmButton size="lg" @click="router.push('/cart')">去购物车</MmButton>
-            <MmButton size="lg" :disabled="!shop.id" @click="contactShop">联系客服</MmButton>
+            <MmButton
+              type="danger"
+              size="lg"
+              class="btn-buy"
+              :loading="buying"
+              :disabled="!canAdd"
+              @click="handleBuyNow"
+            >
+              立即购买
+            </MmButton>
+            <MmButton type="text" size="sm" class="btn-service" :disabled="!shop.id" @click="contactShop">
+              <el-icon class="btn-icon"><Service /></el-icon>联系客服
+            </MmButton>
           </div>
 
           <div v-if="!isMobile" class="action-tip">
@@ -472,8 +522,16 @@ onMounted(load)
         <el-icon :size="20"><Service /></el-icon>
         <span>客服</span>
       </button>
-      <MmButton type="plain" block :disabled="!detail" @click="router.push('/cart')">去购物车</MmButton>
-      <MmButton type="primary" block :loading="adding" :disabled="!canAdd" @click="handleAddCart">加入购物车</MmButton>
+      <button
+        type="button"
+        class="ma-service"
+        @click="router.push('/cart')"
+      >
+        <el-icon :size="20"><ShoppingCart /></el-icon>
+        <span>购物车</span>
+      </button>
+      <MmButton type="primary" class="btn-cart" block :loading="adding" :disabled="!canAdd" @click="handleAddCart">加入购物车</MmButton>
+      <MmButton type="danger" class="btn-buy" block :loading="buying" :disabled="!canAdd" @click="handleBuyNow">立即购买</MmButton>
     </div>
   </div>
 </template>
@@ -504,7 +562,7 @@ onMounted(load)
   flex-direction: column;
   gap: var(--mm-space-4);
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   padding: var(--mm-space-4);
   box-shadow: var(--mm-shadow-1);
 }
@@ -603,14 +661,36 @@ onMounted(load)
   margin-top: calc(var(--mm-space-2) * -1);
 }
 
-/* 价格区：橙红底，价格大字号突出，销量弱化 */
+/* 价格区：淘宝风暖橙渐变，价格大字号突出，销量弱化 */
 .price-panel {
-  background: var(--mm-color-price-soft);
+  background: var(--mm-gradient-soft);
+  border: 1px solid #ffe4d4;
   border-radius: var(--mm-radius-md);
   padding: var(--mm-space-3) var(--mm-space-4);
   display: flex;
   flex-direction: column;
   gap: var(--mm-space-1);
+}
+
+/* 服务保障 */
+.service-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mm-space-2) var(--mm-space-4);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.service-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.service-row .el-icon {
+  color: var(--mm-color-primary);
+  font-size: 14px;
 }
 
 .price-line {
@@ -728,9 +808,47 @@ onMounted(load)
 }
 
 .actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--mm-space-3);
-  flex-wrap: wrap;
+  align-items: center;
+}
+
+.actions .btn-cart,
+.actions .btn-buy {
+  width: 100%;
+  min-width: 0;
+}
+
+.actions .btn-service {
+  grid-column: 1 / -1;
+  justify-self: start;
+  color: var(--mm-text-2);
+  padding-left: 0;
+  padding-right: var(--mm-space-2);
+}
+
+.btn-cart {
+  min-width: 172px;
+}
+
+.btn-buy {
+  min-width: 140px;
+  background: var(--mm-gradient-hot) !important;
+  border-color: transparent !important;
+  color: var(--mm-text-inverse) !important;
+  box-shadow: 0 6px 16px rgba(var(--mm-color-primary-rgb), 0.26);
+}
+
+.btn-buy:hover {
+  filter: brightness(1.05);
+  color: var(--mm-text-inverse) !important;
+}
+
+.btn-cart:not(.van-button) {
+  background: var(--mm-gradient-primary) !important;
+  border-color: transparent !important;
+  box-shadow: 0 6px 16px rgba(var(--mm-color-primary-rgb), 0.22);
 }
 
 .btn-icon {
@@ -827,7 +945,7 @@ onMounted(load)
 
 .block-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   padding: var(--mm-space-5);
   box-shadow: var(--mm-shadow-1);
   min-width: 0;
@@ -978,6 +1096,19 @@ onMounted(load)
 
   .mobile-action-bar > :deep(.mm-btn) {
     flex: 1;
+    min-width: 0;
+    padding-left: var(--mm-space-1);
+    padding-right: var(--mm-space-1);
+  }
+
+  .mobile-action-bar .btn-cart {
+    background: var(--mm-gradient-primary) !important;
+    border-color: transparent !important;
+    color: var(--mm-text-inverse) !important;
+  }
+
+  .mobile-action-bar .ma-service {
+    min-width: 44px;
   }
 
   .ma-service {

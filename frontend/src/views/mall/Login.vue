@@ -105,57 +105,78 @@ async function submit () {
 
 <template>
   <div class="auth-page" :class="`portal-${portal}`">
-    <div class="auth-card">
-      <div class="portal-bar">
-        <span class="portal-dot" />
-        <span>{{ portalMeta.badge }}</span>
-      </div>
-
-      <div class="brand">
-        <span class="logo" aria-hidden="true">🐱</span>
-        <div>
-          <div class="name">喵喵购物</div>
-          <div class="mm-muted">MiaoMiao Shopping</div>
+    <div class="auth-shell">
+      <!-- 买家登录：左侧淘宝风品牌面板（PC 显示） -->
+      <aside v-if="portal === 'mall'" class="auth-side" aria-hidden="true">
+        <div class="as-brand">
+          <span class="as-logo">🐱</span>
+          <span class="as-name">喵喵购物</span>
         </div>
-      </div>
+        <h1 class="as-title">好物与好店<br />都在喵喵购物</h1>
+        <p class="as-desc">平台自营 + 第三方商家 · 实体商品与虚拟卡密一站式购齐</p>
+        <ul class="as-points">
+          <li><i>✓</i>正品保障 · 极速发货</li>
+          <li><i>✓</i>多店铺统一购物车</li>
+          <li><i>✓</i>喵币钱包 · 安全支付</li>
+          <li><i>✓</i>7 天无理由售后</li>
+        </ul>
+        <div class="as-glow g1"></div>
+        <div class="as-glow g2"></div>
+        <div class="as-cat">🐱</div>
+      </aside>
 
-      <h2 class="heading">{{ portalMeta.heading }}</h2>
-      <p class="subtitle">{{ portalMeta.subtitle }}</p>
-
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
-        <el-form-item label="用户名" prop="username">
-          <el-input v-model="form.username" placeholder="请输入用户名" size="large" autocomplete="username" />
-        </el-form-item>
-        <el-form-item label="密码" prop="password">
-          <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" autocomplete="current-password" />
-        </el-form-item>
-        <el-button type="primary" size="large" class="submit" :loading="loading" :disabled="loading" @click="submit">
-          {{ loading ? '登录中...' : portalMeta.button }}
-        </el-button>
-      </el-form>
-
-      <div class="keep-tip">
-        <span class="keep-dot" />
-        登录状态将保持 30 天，下次打开无需重新输入
-      </div>
-
-      <div v-if="portal === 'mall'" class="foot">
-        还没有账号？
-        <router-link to="/register" class="link">立即注册</router-link>
-      </div>
-
-      <div v-else-if="portal === 'merchant'" class="foot">
-        还没有商家账号？
-        <router-link :to="{ path: '/register', query: { role: 'MERCHANT' } }" class="link">注册商家账号</router-link>
-        <div class="foot-sub">
-          <router-link to="/login" class="muted-link">返回买家登录</router-link>
+      <div class="auth-card">
+        <div class="portal-bar">
+          <span class="portal-dot" />
+          <span>{{ portalMeta.badge }}</span>
         </div>
-      </div>
 
-      <div v-else class="foot">
-        仅限平台授权账号登录
-        <div class="foot-sub">
-          <router-link to="/login" class="muted-link">返回买家登录</router-link>
+        <div class="brand">
+          <span class="logo" aria-hidden="true">🐱</span>
+          <div>
+            <div class="name">喵喵购物</div>
+            <div class="mm-muted">MiaoMiao Shopping</div>
+          </div>
+        </div>
+
+        <h2 class="heading">{{ portalMeta.heading }}</h2>
+        <p class="subtitle">{{ portalMeta.subtitle }}</p>
+
+        <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
+          <el-form-item label="用户名" prop="username">
+            <el-input v-model="form.username" placeholder="请输入用户名" size="large" autocomplete="username" />
+          </el-form-item>
+          <el-form-item label="密码" prop="password">
+            <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" autocomplete="current-password" />
+          </el-form-item>
+          <el-button type="primary" size="large" class="submit" :loading="loading" :disabled="loading" @click="submit">
+            {{ loading ? '登录中...' : portalMeta.button }}
+          </el-button>
+        </el-form>
+
+        <div class="keep-tip">
+          <span class="keep-dot" />
+          登录状态将保持 30 天，下次打开无需重新输入
+        </div>
+
+        <div v-if="portal === 'mall'" class="foot">
+          还没有账号？
+          <router-link to="/register" class="link">立即注册</router-link>
+        </div>
+
+        <div v-else-if="portal === 'merchant'" class="foot">
+          还没有商家账号？
+          <router-link :to="{ path: '/register', query: { role: 'MERCHANT' } }" class="link">注册商家账号</router-link>
+          <div class="foot-sub">
+            <router-link to="/login" class="muted-link">返回买家登录</router-link>
+          </div>
+        </div>
+
+        <div v-else class="foot">
+          仅限平台授权账号登录
+          <div class="foot-sub">
+            <router-link to="/login" class="muted-link">返回买家登录</router-link>
+          </div>
         </div>
       </div>
     </div>
@@ -185,16 +206,172 @@ async function submit () {
   background: var(--mm-text-1);
 }
 
+.auth-shell {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-width: 400px;
+  border-radius: var(--mm-radius-lg);
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(31, 31, 31, 0.14);
+  background: var(--mm-bg-card);
+}
+
+.portal-mall .auth-shell {
+  max-width: 880px;
+}
+
+/* 左侧品牌面板 */
+.auth-side {
+  position: relative;
+  flex: 1 1 440px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 48px 40px;
+  color: var(--mm-text-inverse);
+  background: var(--mm-gradient-primary);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.as-brand {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+  margin-bottom: var(--mm-space-5);
+}
+
+.as-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--mm-radius-md);
+  background: rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.as-name {
+  font-size: var(--mm-font-lg);
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.as-title {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 var(--mm-space-3);
+  font-size: 34px;
+  line-height: 1.3;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-shadow: 0 2px 10px rgba(160, 40, 0, 0.2);
+}
+
+.as-desc {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 var(--mm-space-5);
+  font-size: var(--mm-font-sm);
+  line-height: 1.7;
+  opacity: 0.92;
+  max-width: 300px;
+}
+
+.as-points {
+  position: relative;
+  z-index: 1;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-2);
+  font-size: var(--mm-font-sm);
+}
+
+.as-points li {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+}
+
+.as-points i {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--mm-radius-circle);
+  background: rgba(255, 255, 255, 0.24);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.as-glow {
+  position: absolute;
+  border-radius: var(--mm-radius-circle);
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+
+.as-glow.g1 {
+  width: 240px;
+  height: 240px;
+  right: -80px;
+  top: -70px;
+}
+
+.as-glow.g2 {
+  width: 160px;
+  height: 160px;
+  left: -50px;
+  bottom: -60px;
+}
+
+.as-cat {
+  position: absolute;
+  right: 28px;
+  bottom: 24px;
+  width: 92px;
+  height: 92px;
+  border-radius: var(--mm-radius-circle);
+  background: rgba(255, 255, 255, 0.94);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 52px;
+  box-shadow: 0 12px 26px rgba(140, 40, 0, 0.2);
+  transform: rotate(-6deg);
+}
+
 .auth-card {
   position: relative;
   width: 100%;
   max-width: 400px;
+  flex: 0 0 400px;
   overflow: hidden;
   background: var(--mm-bg-card);
   border: 1px solid var(--mm-border);
   border-radius: var(--mm-radius-md);
   padding: var(--mm-space-5);
   box-shadow: var(--mm-shadow-2);
+}
+
+.auth-shell .auth-card {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 36px 36px 32px;
+}
+
+.auth-shell:not(.has-side) .auth-card {
+  max-width: 400px;
 }
 
 .portal-bar {
@@ -274,6 +451,16 @@ async function submit () {
   border-radius: var(--mm-radius-sm);
 }
 
+.portal-mall .submit {
+  background: var(--mm-gradient-primary) !important;
+  border-color: transparent !important;
+  box-shadow: 0 8px 20px rgba(var(--mm-color-primary-rgb), 0.26);
+}
+
+.portal-mall .submit:hover {
+  filter: brightness(1.04);
+}
+
 .portal-merchant .submit {
   --el-button-bg-color: var(--mm-color-success);
   --el-button-border-color: var(--mm-color-success);
@@ -341,13 +528,35 @@ async function submit () {
   color: var(--mm-color-primary);
 }
 
+@media (max-width: 820px) {
+  .auth-side {
+    display: none;
+  }
+
+  .portal-mall .auth-shell {
+    max-width: 420px;
+  }
+
+  .auth-card,
+  .auth-shell .auth-card {
+    flex: 1 1 auto;
+    max-width: none;
+    padding: var(--mm-space-5) var(--mm-space-4);
+  }
+
+  .auth-shell {
+    border-radius: var(--mm-radius-md);
+  }
+}
+
 @media (max-width: 480px) {
   .auth-page {
     align-items: flex-start;
     padding: 10vh var(--mm-space-4) var(--mm-space-5);
   }
 
-  .auth-card {
+  .auth-card,
+  .auth-shell .auth-card {
     padding: var(--mm-space-5) var(--mm-space-4);
   }
 }

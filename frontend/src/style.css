@@ -371,6 +371,24 @@ img {
   border-top: 1px solid var(--mm-border);
 }
 
+.van-tabbar-item--active .van-tabbar-item__icon {
+  transform: scale(1.12);
+}
+
+.van-tabbar-item__icon {
+  transition: transform var(--mm-transition);
+}
+
+/* 淘宝风圆形勾选框 */
+.el-checkbox__inner {
+  border-radius: 50%;
+}
+
+.van-stepper__minus,
+.van-stepper__plus {
+  border-radius: var(--mm-radius-sm);
+}
+
 .van-empty__image {
   width: 96px;
   height: 96px;

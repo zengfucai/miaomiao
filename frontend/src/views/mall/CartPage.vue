@@ -391,7 +391,7 @@ onMounted(() => loadCart())
 
 .shop-group {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   overflow: hidden;
 }
@@ -671,7 +671,16 @@ onMounted(() => loadCart())
 }
 
 .checkout-btn {
-  min-width: 128px;
+  min-width: 140px;
+  border-radius: var(--mm-radius-pill) !important;
+  background: var(--mm-gradient-hot) !important;
+  border-color: transparent !important;
+  color: var(--mm-text-inverse) !important;
+  box-shadow: 0 6px 16px rgba(var(--mm-color-primary-rgb), 0.28);
+}
+
+.checkout-btn:hover {
+  filter: brightness(1.04);
 }
 
 /* ---------------- 手机端 ---------------- */

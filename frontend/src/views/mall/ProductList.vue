@@ -756,7 +756,7 @@ onMounted(async () => {
 
 @media (max-width: 767px) {
   .mobile-topbar {
-    top: 88px;
+    top: 100px;
     background: var(--mm-bg-page);
     padding: var(--mm-space-1) 0;
   }

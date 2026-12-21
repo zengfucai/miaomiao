@@ -19,6 +19,7 @@ const { isMobile } = useBreakpoint()
 const keyword = ref('')
 const notifyUnread = ref(0)
 const chatUnread = ref(0)
+const hotSearch = ['手机数码', '女装', '零食', '虚拟卡密', '优惠券']
 let offSocket = null
 let unreadTimer = null
 
@@ -155,59 +156,99 @@ onUnmounted(() => {
 
 <template>
   <div class="mall-layout">
-    <!-- ============ PC 端头部（≥768px）：顶部导航 + 搜索 ============ -->
-    <header v-if="!isMobile" class="mall-header">
-      <div class="header-inner">
-        <router-link to="/" class="brand">
-          <span class="brand-logo" aria-hidden="true">🐱</span>
-          <span class="brand-text">喵喵购物</span>
-        </router-link>
-
-        <div class="search-box">
-          <MmSearchBar
-            :model-value="keyword"
-            placeholder="搜索商品 / 品牌 / 店铺好物"
-            to="/products"
-            @update:model-value="keyword = $event"
-          />
-        </div>
-
-        <nav class="nav" aria-label="主导航">
-          <router-link
-            v-for="item in navItems"
-            :key="item.path"
-            :to="item.path"
-            class="nav-item"
-            :class="{ active: isActive(item) }"
-          >
-            {{ item.label }}
-          </router-link>
-        </nav>
-
-        <div class="header-right">
-          <router-link to="/cart" class="cart-link" :class="{ active: route.path === '/cart' }" title="购物车">
-            <el-badge :value="badgeCount" :hidden="!cartStore.count" :max="99">
-              <el-icon :size="20"><ShoppingCart /></el-icon>
-            </el-badge>
-            <span class="cart-text">购物车</span>
-          </router-link>
-
-          <template v-if="store.isLogin">
-            <router-link to="/account" class="user-chip">
-              <span class="avatar">{{ avatarText }}</span>
-              <span class="username">{{ store.user?.nickname || store.user?.username }}</span>
-            </router-link>
-            <button type="button" class="logout-btn" @click="handleLogout">退出</button>
-          </template>
-          <template v-else>
-            <router-link to="/login" class="login-link">登录</router-link>
-            <router-link to="/register" class="register-link">免费注册</router-link>
-          </template>
+    <!-- ============ PC 端：顶部工具栏 + 搜索头部 + 导航栏（≥768px） ============ -->
+    <template v-if="!isMobile">
+      <div class="pc-topbar">
+        <div class="topbar-inner">
+          <span class="topbar-welcome">🐱 欢迎来到喵喵购物</span>
+          <div class="topbar-links">
+            <template v-if="store.isLogin">
+              <router-link to="/account">我的喵喵</router-link>
+              <router-link to="/orders">我的订单</router-link>
+              <router-link to="/wallet">喵币钱包</router-link>
+              <router-link to="/notifications">
+                消息<span v-if="notifyUnread" class="topbar-dot">{{ notifyUnread > 99 ? '99+' : notifyUnread }}</span>
+              </router-link>
+              <button type="button" class="topbar-logout" @click="handleLogout">退出</button>
+            </template>
+            <template v-else>
+              <router-link to="/login">请登录</router-link>
+              <router-link to="/register" class="topbar-register">免费注册</router-link>
+            </template>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <router-link v-if="!store.isMerchant && !store.isPlatformUser" to="/merchant/apply">商家入驻</router-link>
+            <router-link v-if="store.isMerchant" to="/merchant/shops">商家工作台</router-link>
+            <router-link v-if="store.isPlatformUser" to="/admin">平台后台</router-link>
+          </div>
         </div>
       </div>
-    </header>
 
-    <!-- ============ 手机端头部（<768px）：简版 + Vant 搜索栏 ============ -->
+      <header class="mall-header">
+        <div class="header-inner">
+          <router-link to="/" class="brand">
+            <span class="brand-logo" aria-hidden="true">🐱</span>
+            <span class="brand-text">喵喵购物</span>
+          </router-link>
+
+          <div class="search-wrap">
+            <div class="search-box">
+              <MmSearchBar
+                :model-value="keyword"
+                placeholder="搜索商品 / 品牌 / 店铺好物"
+                to="/products"
+                @update:model-value="keyword = $event"
+              />
+            </div>
+            <div class="search-hot">
+              <span class="hot-label">热搜：</span>
+              <button
+                v-for="w in hotSearch"
+                :key="w"
+                type="button"
+                class="hot-word"
+                @click="handleSearch(w)"
+              >{{ w }}</button>
+            </div>
+          </div>
+
+          <div class="header-right">
+            <router-link to="/cart" class="cart-link" :class="{ active: route.path === '/cart' }" title="购物车">
+              <el-badge :value="badgeCount" :hidden="!cartStore.count" :max="99">
+                <el-icon :size="20"><ShoppingCart /></el-icon>
+              </el-badge>
+              <span class="cart-text">购物车</span>
+            </router-link>
+
+            <template v-if="store.isLogin">
+              <router-link to="/account" class="user-chip">
+                <span class="avatar">{{ avatarText }}</span>
+                <span class="username">{{ store.user?.nickname || store.user?.username }}</span>
+              </router-link>
+            </template>
+            <template v-else>
+              <router-link to="/login" class="login-link">登录</router-link>
+              <router-link to="/register" class="register-link">免费注册</router-link>
+            </template>
+          </div>
+        </div>
+
+        <nav class="nav-bar" aria-label="主导航">
+          <div class="nav-inner">
+            <router-link
+              v-for="item in navItems"
+              :key="item.path"
+              :to="item.path"
+              class="nav-item"
+              :class="{ active: isActive(item) }"
+            >
+              {{ item.label }}
+            </router-link>
+          </div>
+        </nav>
+      </header>
+    </template>
+
+    <!-- ============ 手机端头部（<768px）：橙色渐变 + 白色胶囊搜索 ============ -->
     <header v-else class="mobile-header">
       <div class="mh-row">
         <router-link to="/" class="brand">
@@ -277,6 +318,80 @@ onUnmounted(() => {
   background: var(--mm-bg-page);
 }
 
+/* ---------------- PC 顶部工具栏 ---------------- */
+.pc-topbar {
+  background: #f5f5f5;
+  border-bottom: 1px solid var(--mm-border);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.topbar-inner {
+  max-width: var(--mm-page-max);
+  margin: 0 auto;
+  padding: 0 var(--mm-space-4);
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mm-space-4);
+}
+
+.topbar-welcome {
+  color: var(--mm-text-3);
+  white-space: nowrap;
+}
+
+.topbar-links {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-4);
+  white-space: nowrap;
+}
+
+.topbar-links a,
+.topbar-logout {
+  color: var(--mm-text-2);
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: var(--mm-font-xs);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: color var(--mm-transition);
+}
+
+.topbar-links a:hover,
+.topbar-logout:hover {
+  color: var(--mm-color-primary);
+}
+
+.topbar-register {
+  color: var(--mm-color-primary) !important;
+  font-weight: 600;
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 12px;
+  background: var(--mm-border-strong);
+}
+
+.topbar-dot {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-color-accent);
+  color: var(--mm-text-inverse);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  font-weight: 600;
+}
+
 /* ---------------- PC 头部 ---------------- */
 .mall-header {
   position: sticky;
@@ -284,13 +399,13 @@ onUnmounted(() => {
   z-index: var(--mm-z-header);
   background: var(--mm-bg-card);
   border-bottom: 1px solid var(--mm-border);
+  box-shadow: 0 2px 10px rgba(31, 31, 31, 0.04);
 }
 
 .header-inner {
   max-width: var(--mm-page-max);
   margin: 0 auto;
-  padding: 0 var(--mm-space-4);
-  height: var(--mm-header-h);
+  padding: var(--mm-space-3) var(--mm-space-4) var(--mm-space-2);
   display: flex;
   align-items: center;
   gap: var(--mm-space-5);
@@ -304,54 +419,66 @@ onUnmounted(() => {
 }
 
 .brand-logo {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--mm-radius-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
-  background: var(--mm-color-primary-soft);
+  font-size: 23px;
+  background: var(--mm-gradient-primary);
+  box-shadow: 0 4px 10px rgba(var(--mm-color-primary-rgb), 0.25);
 }
 
 .brand-text {
-  font-size: var(--mm-font-lg);
+  font-size: 22px;
   font-weight: 800;
-  color: var(--mm-color-primary);
-  letter-spacing: 0.2px;
+  background: var(--mm-gradient-primary);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: 0.5px;
   white-space: nowrap;
+}
+
+.search-wrap {
+  flex: 1 1 auto;
+  max-width: 560px;
+  min-width: 260px;
 }
 
 .search-box {
-  flex: 0 1 420px;
-  min-width: 240px;
+  width: 100%;
 }
 
-.nav {
+.search-hot {
   display: flex;
   align-items: center;
-  gap: var(--mm-space-1);
-  margin-left: auto;
-}
-
-.nav-item {
-  padding: var(--mm-space-2) var(--mm-space-3);
-  border-radius: var(--mm-radius-sm);
-  color: var(--mm-text-2);
-  font-size: var(--mm-font-sm);
+  gap: var(--mm-space-3);
+  margin-top: 5px;
+  padding-left: var(--mm-space-4);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+  overflow: hidden;
   white-space: nowrap;
-  transition: color var(--mm-transition), background-color var(--mm-transition);
 }
 
-.nav-item:hover {
-  color: var(--mm-color-primary);
-  background: var(--mm-color-primary-soft);
+.hot-label {
+  flex-shrink: 0;
 }
 
-.nav-item.active {
+.hot-word {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+  cursor: pointer;
+  transition: color var(--mm-transition);
+}
+
+.hot-word:hover {
   color: var(--mm-color-primary);
-  font-weight: 600;
-  background: var(--mm-color-primary-soft);
 }
 
 .header-right {
@@ -359,22 +486,28 @@ onUnmounted(() => {
   align-items: center;
   gap: var(--mm-space-3);
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .cart-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--mm-space-1);
-  padding: var(--mm-space-2) var(--mm-space-3);
-  border-radius: var(--mm-radius-sm);
-  color: var(--mm-text-1);
-  transition: color var(--mm-transition), background-color var(--mm-transition);
+  gap: var(--mm-space-2);
+  height: 38px;
+  padding: 0 var(--mm-space-4);
+  border-radius: var(--mm-radius-pill);
+  border: 1px solid var(--mm-primary-7);
+  background: var(--mm-color-primary-softer);
+  color: var(--mm-color-primary);
+  font-weight: 600;
+  transition: background-color var(--mm-transition), border-color var(--mm-transition), color var(--mm-transition);
 }
 
 .cart-link:hover,
 .cart-link.active {
-  color: var(--mm-color-primary);
-  background: var(--mm-color-primary-soft);
+  color: var(--mm-text-inverse);
+  background: var(--mm-gradient-primary);
+  border-color: transparent;
 }
 
 .cart-text {
@@ -385,6 +518,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--mm-space-2);
+  padding: var(--mm-space-1) var(--mm-space-2) var(--mm-space-1) var(--mm-space-1);
+  border-radius: var(--mm-radius-pill);
+  transition: background-color var(--mm-transition);
+}
+
+.user-chip:hover {
+  background: var(--mm-color-primary-softer);
 }
 
 .avatar {
@@ -394,7 +534,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
   color: var(--mm-text-inverse);
   font-size: var(--mm-font-sm);
   font-weight: 600;
@@ -407,21 +547,6 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.logout-btn {
-  border: none;
-  background: transparent;
-  color: var(--mm-text-3);
-  font-size: var(--mm-font-sm);
-  cursor: pointer;
-  padding: var(--mm-space-1) var(--mm-space-2);
-  border-radius: var(--mm-radius-sm);
-}
-
-.logout-btn:hover {
-  color: var(--mm-color-primary);
-  background: var(--mm-color-primary-soft);
 }
 
 .login-link {
@@ -438,14 +563,66 @@ onUnmounted(() => {
   font-size: var(--mm-font-sm);
   font-weight: 600;
   color: var(--mm-text-inverse);
-  background: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
   padding: var(--mm-space-2) var(--mm-space-4);
   border-radius: var(--mm-radius-pill);
-  transition: background-color var(--mm-transition);
+  transition: opacity var(--mm-transition), box-shadow var(--mm-transition);
+  box-shadow: 0 4px 12px rgba(var(--mm-color-primary-rgb), 0.24);
 }
 
 .register-link:hover {
-  background: var(--mm-color-primary-hover);
+  opacity: 0.92;
+  box-shadow: 0 6px 16px rgba(var(--mm-color-primary-rgb), 0.32);
+}
+
+/* ---------------- PC 导航条 ---------------- */
+.nav-bar {
+  border-top: 1px solid var(--mm-border);
+  background: var(--mm-bg-card);
+}
+
+.nav-inner {
+  max-width: var(--mm-page-max);
+  margin: 0 auto;
+  padding: 0 var(--mm-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
+  height: 44px;
+}
+
+.nav-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--mm-space-4);
+  color: var(--mm-text-1);
+  font-size: var(--mm-font-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color var(--mm-transition);
+}
+
+.nav-item:hover,
+.nav-item.active {
+  color: var(--mm-color-primary);
+}
+
+.nav-item.active {
+  font-weight: 700;
+}
+
+.nav-item.active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 3px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
 }
 
 .mall-main {
@@ -485,16 +662,21 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   z-index: var(--mm-z-header);
-  background: var(--mm-bg-card);
-  border-bottom: 1px solid var(--mm-border);
+  background: var(--mm-gradient-primary);
+  padding-bottom: var(--mm-space-2);
+  box-shadow: 0 4px 14px rgba(var(--mm-color-primary-rgb), 0.22);
 }
 
 .mh-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--mm-space-2) var(--mm-space-3) 0;
-  height: 44px;
+  padding: var(--mm-space-3) var(--mm-space-3) 0;
+  height: 48px;
+}
+
+.mobile-header .brand {
+  gap: var(--mm-space-2);
 }
 
 .mobile-header .brand-logo {
@@ -502,10 +684,17 @@ onUnmounted(() => {
   height: 30px;
   font-size: 18px;
   border-radius: var(--mm-radius-sm);
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: none;
 }
 
 .mobile-header .brand-text {
-  font-size: var(--mm-font-md);
+  font-size: var(--mm-font-lg);
+  font-weight: 800;
+  color: var(--mm-text-inverse);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  letter-spacing: 0.5px;
 }
 
 .mh-right {
@@ -521,7 +710,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--mm-text-1);
+  color: var(--mm-text-inverse);
   border-radius: var(--mm-radius-circle);
 }
 
@@ -532,7 +721,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   border-radius: var(--mm-radius-circle);
-  background: var(--mm-color-accent);
+  background: var(--mm-color-gold);
   border: 1px solid var(--mm-bg-card);
 }
 
@@ -543,20 +732,47 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--mm-color-primary);
-  color: var(--mm-text-inverse);
+  background: var(--mm-bg-card);
+  color: var(--mm-color-primary);
   font-size: var(--mm-font-sm);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .mh-login {
   font-size: var(--mm-font-sm);
   font-weight: 600;
-  color: var(--mm-color-primary);
-  padding: var(--mm-space-2);
-  min-height: 44px;
+  color: var(--mm-text-inverse);
+  padding: var(--mm-space-1) var(--mm-space-3);
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
+  border-radius: var(--mm-radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.mobile-header :deep(.van-search) {
+  padding: var(--mm-space-2) var(--mm-space-3) 0 !important;
+  background: transparent !important;
+}
+
+.mobile-header :deep(.van-search__content) {
+  background: var(--mm-bg-card) !important;
+  border-radius: var(--mm-radius-pill) !important;
+  height: 38px;
+  padding-left: var(--mm-space-3);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.mobile-header :deep(.van-search__content .van-field__control) {
+  color: var(--mm-text-1);
+}
+
+.mobile-header :deep(.van-search .van-field__left-icon) {
+  color: var(--mm-color-primary);
+}
+
+.mobile-header :deep(.van-field__right-icon) {
+  color: var(--mm-text-3);
 }
 
 /* ---------------- 手机端底部 Tab ---------------- */

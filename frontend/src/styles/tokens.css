@@ -20,6 +20,13 @@
   --mm-primary-9: #ffede5;
   --mm-primary-dark: #cc4000;
 
+  /* 淘宝系渐变：头部 / 主按钮 / 促销 Banner */
+  --mm-gradient-primary: linear-gradient(135deg, #ff8a00 0%, #ff5000 55%, #ff2e2e 100%);
+  --mm-gradient-hot: linear-gradient(90deg, #ff8800 0%, #ff5000 52%, #ff2e4d 100%);
+  --mm-gradient-soft: linear-gradient(135deg, #fff8f3 0%, #ffefe6 100%);
+  --mm-gradient-gold: linear-gradient(90deg, #ffc53d 0%, #ff9a00 100%);
+  --mm-color-primary-rgb: 255, 80, 0;
+
   /* 辅色：活动红（角标、促销、标签） */
   --mm-color-accent: #ff2e4d;
   --mm-color-accent-soft: #ffecef;
@@ -29,9 +36,9 @@
   --mm-color-gold-soft: #fff6db;
 
   /* ---------- 背景 ---------- */
-  --mm-bg-page: #f7f6f4;
+  --mm-bg-page: #f4f4f4;
   --mm-bg-card: #ffffff;
-  --mm-bg-subtle: #f2f1ee;
+  --mm-bg-subtle: #f2f2f2;
   --mm-bg-mask: rgba(20, 16, 12, 0.45);
 
   /* ---------- 文字三级灰 ---------- */
@@ -83,21 +90,23 @@
   --mm-space-4: 16px;
   --mm-space-5: 24px;
 
-  /* ---------- 圆角 8 / 12（另含胶囊与圆形） ---------- */
+  /* ---------- 圆角 8 / 12 / 16（另含胶囊与圆形） ---------- */
   --mm-radius-sm: 8px;
   --mm-radius-md: 12px;
+  --mm-radius-lg: 16px;
   --mm-radius-pill: 999px;
   --mm-radius-circle: 50%;
 
   /* ---------- 阴影两级 ---------- */
-  --mm-shadow-1: 0 1px 2px rgba(31, 31, 31, 0.04), 0 2px 8px rgba(31, 31, 31, 0.04);
-  --mm-shadow-2: 0 8px 24px rgba(31, 31, 31, 0.1);
+  --mm-shadow-1: 0 1px 3px rgba(31, 31, 31, 0.04), 0 4px 12px rgba(31, 31, 31, 0.04);
+  --mm-shadow-2: 0 10px 30px rgba(31, 31, 31, 0.12);
+  --mm-shadow-hover: 0 10px 28px rgba(var(--mm-color-primary-rgb), 0.16), 0 2px 8px rgba(31, 31, 31, 0.05);
 
   /* ---------- 尺寸与动效 ---------- */
   --mm-control-h: 44px;       /* 移动端最小可点高度 */
   --mm-control-h-pc: 36px;    /* PC 端常规控件高度 */
   --mm-control-h-sm: 32px;    /* 紧凑控件高度 */
-  --mm-header-h: 64px;
+  --mm-header-h: 132px;
   --mm-tabbar-h: 56px;
   --mm-page-max: 1200px;
   --mm-transition: 0.2s ease;
