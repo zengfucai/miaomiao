@@ -42,6 +42,9 @@ export const merchantApi = {
   my () {
     return http.get('/merchant/my')
   },
+  workbench () {
+    return http.get('/merchant/workbench')
+  },
   shops () {
     return http.get('/merchant/shops')
   },
