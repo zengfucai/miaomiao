@@ -4,6 +4,8 @@ import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.security.RequirePermission;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,6 +20,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/admin/ops")
 @RequiredArgsConstructor
@@ -91,21 +94,21 @@ public class AdminOpsController {
         return ApiResponse.ok(data);
     }
 
+    @Scheduled(cron = "0 0 3 * * ?", zone = "Asia/Shanghai")
+    public void scheduledBackup() {
+        try {
+            runBackupScript();
+            log.info("定时数据库备份完成");
+        } catch (Exception e) {
+            log.error("定时数据库备份失败: {}", e.getMessage());
+        }
+    }
+
     @PostMapping("/backup")
     @RequirePermission("admin:system:manage")
     public ApiResponse<Map<String, Object>> backup() {
-        File script = new File(BACKUP_SCRIPT);
-        if (!script.exists()) throw new BusinessException("服务器尚未配置备份脚本");
         try {
-            Process p = new ProcessBuilder("/bin/bash", BACKUP_SCRIPT)
-                    .redirectErrorStream(true).start();
-            boolean done = p.waitFor(90, TimeUnit.SECONDS);
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            if (!done) {
-                p.destroyForcibly();
-                throw new BusinessException("备份超时，请稍后重试");
-            }
-            if (p.exitValue() != 0) throw new BusinessException("备份失败：" + (out.isEmpty() ? "退出码 " + p.exitValue() : out));
+            String out = runBackupScript();
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("success", true);
             data.put("message", "数据库备份完成");
@@ -115,6 +118,23 @@ public class AdminOpsController {
             throw e;
         } catch (Exception e) {
             throw new BusinessException("备份执行异常：" + e.getMessage());
+        }
+    }
+
+    private String runBackupScript() throws Exception {
+        File script = new File(BACKUP_SCRIPT);
+        if (!script.exists()) throw new BusinessException("服务器尚未配置备份脚本");
+        {
+            Process p = new ProcessBuilder("/bin/bash", BACKUP_SCRIPT)
+                    .redirectErrorStream(true).start();
+            boolean done = p.waitFor(90, TimeUnit.SECONDS);
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            if (!done) {
+                p.destroyForcibly();
+                throw new BusinessException("备份超时，请稍后重试");
+            }
+            if (p.exitValue() != 0) throw new BusinessException("备份失败：" + (out.isEmpty() ? "退出码 " + p.exitValue() : out));
+            return out;
         }
     }
 
