@@ -497,4 +497,13 @@ onMounted(async () => {
     gap: 10px;
   }
 }
+
+@media (max-width: 480px) {
+  .mobile-cats {
+    margin-left: -10px;
+    margin-right: -10px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
 </style>
