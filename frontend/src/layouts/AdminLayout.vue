@@ -22,6 +22,7 @@ const menus = computed(() => {
     { label: '分类管理', path: '/admin/categories', permission: 'admin:category:manage' },
     { label: '品牌管理', path: '/admin/brands', permission: 'admin:brand:manage' },
     { label: '角色权限', path: '/admin/roles', permission: 'admin:role:manage' },
+    { label: '风控与运维', path: '/admin/risk', permission: 'admin:overview:view' },
     { label: '操作日志', path: '/admin/audit-logs', permission: 'admin:audit:view' }
   ]
   return items.filter((i) => store.hasPermission(i.permission))

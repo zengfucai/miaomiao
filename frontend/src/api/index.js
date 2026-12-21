@@ -1,4 +1,4 @@
-﻿import http from './http'
+import http from './http'
 
 export const authApi = {
   register (data) {
@@ -75,6 +75,15 @@ export const shopApi = {
 }
 
 export const adminApi = {
+  riskOverview () {
+    return http.get('/admin/risk/overview')
+  },
+  opsStatus () {
+    return http.get('/admin/ops/status')
+  },
+  runBackup () {
+    return http.post('/admin/ops/backup')
+  },
   dashboard () {
     return http.get('/admin/dashboard')
   },

@@ -107,6 +107,12 @@ public class OrderService {
 
     @Transactional
     public Map<String, Object> create(Long userId, Map<String, Object> body) {
+        Integer recentOrders = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_main WHERE user_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 60 SECOND)",
+                Integer.class, userId);
+        if (recentOrders != null && recentOrders >= 20) {
+            throw new BusinessException("下单过于频繁，请稍后再试");
+        }
         Long addressId = parseLong(body == null ? null : body.get("addressId"));
         UserAddress address = addressService.requireOwned(userId, addressId);
         String buyerRemark = body.get("buyerRemark") == null ? null : body.get("buyerRemark").toString().trim();
