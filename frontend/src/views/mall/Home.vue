@@ -836,6 +836,48 @@ onMounted(() => {
   .notice-bar {
     margin-bottom: var(--mm-space-3);
   }
+
+  .hero-inner {
+    border-radius: var(--mm-radius-lg);
+    min-height: 120px;
+  }
+
+  .hero-badge {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .section {
+    border-radius: var(--mm-radius-lg);
+    padding: var(--mm-space-3);
+  }
+
+  .section + .section {
+    margin-top: var(--mm-space-3);
+  }
+
+  .category-grid {
+    gap: 10px 4px;
+  }
+
+  .cat-emoji {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+
+  .category-item.child .cat-emoji {
+    width: 38px;
+    height: 38px;
+    font-size: 17px;
+  }
+
+  .cat-name {
+    font-size: 11px;
+  }
+
+  .shop-grid {
+    gap: var(--mm-space-2);
+  }
 }
 
 .search-history {

@@ -464,12 +464,152 @@ onMounted(async () => {
     padding-top: var(--mm-space-3);
   }
 
+  .account-grid {
+    gap: var(--mm-space-3);
+  }
+
+  /* 手淘风格：橙色渐变个人头部 */
   .user-card {
-    padding: var(--mm-space-4);
+    position: relative;
+    overflow: hidden;
+    align-items: flex-start;
+    text-align: left;
+    gap: 6px;
+    padding: 22px 16px 16px;
+    background: var(--mm-gradient-primary);
+    color: var(--mm-text-inverse);
+    box-shadow: 0 10px 24px rgba(var(--mm-color-primary-rgb), 0.22);
+  }
+
+  .user-card::before,
+  .user-card::after {
+    content: '';
+    position: absolute;
+    border-radius: var(--mm-radius-circle);
+    background: rgba(255, 255, 255, 0.12);
+    pointer-events: none;
+  }
+
+  .user-card::before {
+    width: 190px;
+    height: 190px;
+    right: -70px;
+    top: -95px;
+  }
+
+  .user-card::after {
+    width: 120px;
+    height: 120px;
+    left: -45px;
+    bottom: -55px;
+  }
+
+  .user-card > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .avatar {
+    width: 60px;
+    height: 60px;
+    font-size: 22px;
+    background: rgba(255, 255, 255, 0.24);
+    border: 2px solid rgba(255, 255, 255, 0.55);
+    box-shadow: none;
+    margin-bottom: 4px;
+  }
+
+  .uname {
+    color: #fff;
+    font-size: 18px;
+  }
+
+  .username,
+  .reg-time {
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  .tags :deep(.el-tag) {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.42);
+  }
+
+  .wallet-box {
+    margin-top: 10px;
+    padding: 12px;
+    align-items: flex-start;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+  }
+
+  .wb-main {
+    align-items: flex-start;
+  }
+
+  .wb-label {
+    color: rgba(255, 255, 255, 0.86);
+  }
+
+  .wb-num {
+    color: #fff;
+    font-size: 26px;
+  }
+
+  .wb-actions {
+    margin-top: 2px;
+  }
+
+  .wb-actions :deep(.kind-primary) {
+    background: #fff !important;
+    color: var(--mm-color-primary) !important;
+    border-color: transparent !important;
+    box-shadow: none;
+  }
+
+  .wb-actions :deep(.van-button--default) {
+    background: rgba(255, 255, 255, 0.18) !important;
+    color: #fff !important;
+    border-color: rgba(255, 255, 255, 0.5) !important;
+  }
+
+  .user-actions {
+    margin-top: 12px;
+    gap: 8px;
+  }
+
+  .user-actions :deep(.van-button--default) {
+    background: rgba(255, 255, 255, 0.16) !important;
+    color: #fff !important;
+    border-color: rgba(255, 255, 255, 0.36) !important;
+  }
+
+  .user-actions :deep(.van-button--primary) {
+    background: #fff !important;
+    color: var(--mm-color-primary) !important;
+    border-color: transparent !important;
+    box-shadow: none;
+  }
+
+  .block-card {
+    padding: var(--mm-space-4) var(--mm-space-3);
+  }
+
+  .quick-links {
+    gap: var(--mm-space-2);
+  }
+
+  .quick-link {
+    padding: 10px;
+  }
+
+  .ql-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 17px;
   }
 
   .ql-text small {
     display: none;
   }
-}
-</style>
+}</style>

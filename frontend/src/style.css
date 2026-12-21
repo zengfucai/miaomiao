@@ -584,6 +584,22 @@ img {
     padding-top: env(safe-area-inset-top);
   }
 
+  .mm-product-grid {
+    gap: var(--mm-space-2);
+  }
+
+  .mm-product-grid > * {
+    min-width: 0;
+  }
+
+  .van-tabbar-item__icon {
+    margin-bottom: 2px;
+  }
+
+  .van-tabbar-item--active .van-tabbar-item__text {
+    font-weight: 700;
+  }
+
   .page-head > div:first-child,
   .head > div:first-child {
     min-width: 0;
