@@ -594,7 +594,7 @@ onMounted(load)
 
 .state-card {
   background: var(--mm-bg-card);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
   padding: var(--mm-space-4);
   min-height: 300px;
@@ -708,7 +708,7 @@ onMounted(load)
 /* 价格区：淘宝风暖橙渐变，价格大字号突出，销量弱化 */
 .price-panel {
   background: var(--mm-gradient-soft);
-  border: 1px solid #ffe4d4;
+  border: 1px solid var(--mm-primary-8);
   border-radius: var(--mm-radius-md);
   padding: var(--mm-space-3) var(--mm-space-4);
   display: flex;
@@ -1017,13 +1017,23 @@ onMounted(load)
 }
 
 .block-title {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-2);
   font-size: var(--mm-font-md);
-  font-weight: 700;
+  font-weight: 800;
   color: var(--mm-text-1);
   margin-bottom: var(--mm-space-4);
-  padding-left: var(--mm-space-3);
-  border-left: 3px solid var(--mm-color-primary);
   line-height: 1.2;
+}
+
+.block-title::before {
+  content: "";
+  width: 4px;
+  height: 16px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
+  flex-shrink: 0;
 }
 
 .desc-content {
@@ -1061,8 +1071,8 @@ onMounted(load)
 .shop-logo {
   width: 48px;
   height: 48px;
-  border-radius: var(--mm-radius-sm);
-  background: var(--mm-bg-subtle);
+  border-radius: var(--mm-radius-md);
+  background: var(--mm-color-primary-softer);
   display: flex;
   align-items: center;
   justify-content: center;

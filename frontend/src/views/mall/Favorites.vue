@@ -194,7 +194,7 @@ onMounted(load)
   margin-bottom: var(--mm-space-4);
   background: var(--mm-bg-card);
   padding: var(--mm-space-2);
-  border-radius: var(--mm-radius-md);
+  border-radius: var(--mm-radius-lg);
   box-shadow: var(--mm-shadow-1);
 }
 
@@ -216,8 +216,9 @@ onMounted(load)
 }
 
 .tab-btn.active {
-  background: var(--mm-color-primary-soft);
-  color: var(--mm-color-primary);
+  background: var(--mm-gradient-primary);
+  color: var(--mm-text-inverse);
+  box-shadow: 0 4px 12px rgba(var(--mm-color-primary-rgb), 0.22);
 }
 
 .tab-icon {
@@ -227,8 +228,8 @@ onMounted(load)
 .tab-count {
   font-size: 11px;
   padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--mm-color-primary);
+  border-radius: var(--mm-radius-pill);
+  background: rgba(255, 255, 255, 0.26);
   color: #fff;
 }
 
@@ -278,7 +279,7 @@ onMounted(load)
   bottom: 76px;
   z-index: 2;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--mm-radius-pill);
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font-size: 11px;

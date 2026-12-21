@@ -70,13 +70,13 @@ onMounted(load)
       <div class="ops-card" :class="{ warn: disk.healthy === false }">
         <div class="ops-top"><span>💾 磁盘空间</span><el-tag size="small" :type="disk.healthy === false ? 'danger' : 'success'" round>{{ disk.healthy === false ? '需关注' : '正常' }}</el-tag></div>
         <div class="ops-big">{{ disk.usedPercent ?? 0 }}%</div>
-        <div class="progress"><i :style="{ width: Math.min(100, Number(disk.usedPercent || 0)) + '%', background: (disk.usedPercent || 0) > 90 ? '#ef4444' : '#ff6b35' }"></i></div>
+        <div class="progress"><i :style="{ width: Math.min(100, Number(disk.usedPercent || 0)) + '%', background: (disk.usedPercent || 0) > 90 ? 'var(--mm-color-error)' : 'var(--mm-color-primary)' }"></i></div>
         <div class="ops-sub">已用 {{ disk.usedGb ?? 0 }}G / 共 {{ disk.totalGb ?? 0 }}G · 可用 {{ disk.freeGb ?? 0 }}G</div>
       </div>
       <div class="ops-card">
         <div class="ops-top"><span>🧠 JVM 内存</span><el-tag size="small" type="info" round>运行 {{ fmtUptime(jvm.uptimeSeconds) }}</el-tag></div>
         <div class="ops-big">{{ jvm.heapUsedPercent ?? 0 }}%</div>
-        <div class="progress"><i :style="{ width: Math.min(100, Number(jvm.heapUsedPercent || 0)) + '%', background: '#3b82f6' }"></i></div>
+        <div class="progress"><i :style="{ width: Math.min(100, Number(jvm.heapUsedPercent || 0)) + '%', background: 'var(--mm-color-info)' }"></i></div>
         <div class="ops-sub">已用 {{ jvm.heapUsedMb ?? 0 }}MB / 上限 {{ jvm.heapMaxMb ?? 0 }}MB · {{ jvm.availableProcessors ?? 0 }} 核</div>
       </div>
       <div class="ops-card">
@@ -157,24 +157,26 @@ onMounted(load)
 .risk-page { padding-bottom: 28px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .ops-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin-bottom: 16px; }
-.ops-card { background: #fff; border-radius: 16px; padding: 18px 20px; box-shadow: var(--mm-shadow-1); border: 1px solid #f1eee9; }
-.ops-card.warn { border-color: #fecaca; background: #fff7f7; }
+.ops-card { background: var(--mm-bg-card); border-radius: var(--mm-radius-lg); padding: 18px 20px; box-shadow: var(--mm-shadow-1); border: 1px solid transparent; transition: box-shadow var(--mm-transition), transform var(--mm-transition); }
+.ops-card:hover { box-shadow: var(--mm-shadow-hover); transform: translateY(-2px); }
+.ops-card.warn { border-color: var(--mm-color-error-soft); background: var(--mm-color-error-soft); }
 .ops-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--mm-text-secondary); margin-bottom: 10px; }
 .ops-big { font-size: 28px; font-weight: 800; line-height: 1.2; }
 .ops-big small { font-size: 13px; font-weight: 500; color: var(--mm-text-tertiary); }
-.progress { height: 7px; background: #f3efea; border-radius: 999px; overflow: hidden; margin: 12px 0 8px; }
-.progress i { display: block; height: 100%; border-radius: 999px; transition: width .4s; }
+.progress { height: 7px; background: var(--mm-border); border-radius: var(--mm-radius-pill); overflow: hidden; margin: 12px 0 8px; }
+.progress i { display: block; height: 100%; border-radius: var(--mm-radius-pill); transition: width .4s; }
 .ops-sub { font-size: 12px; color: var(--mm-text-tertiary); }
 .backup-card { padding: 20px; margin-bottom: 20px; }
 .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .section-title { margin-top: 6px; }
 .risk-summary { display: flex; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
-.rs-item { background: #fff; border-radius: 12px; padding: 10px 18px; box-shadow: var(--mm-shadow-1); display: flex; flex-direction: column; min-width: 96px; }
+.rs-item { background: var(--mm-bg-card); border-radius: var(--mm-radius-lg); padding: 10px 18px; box-shadow: var(--mm-shadow-1); display: flex; flex-direction: column; min-width: 96px; transition: box-shadow var(--mm-transition), transform var(--mm-transition); }
+.rs-item:hover { box-shadow: var(--mm-shadow-hover); transform: translateY(-2px); }
 .rs-item b { font-size: 22px; line-height: 1.2; }
 .rs-item span { font-size: 12px; color: var(--mm-text-tertiary); }
-.rs-item.high b { color: #ef4444; }
-.rs-item.medium b { color: #f59e0b; }
-.alert-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px dashed #f0ece6; }
+.rs-item.high b { color: var(--mm-color-error); }
+.rs-item.medium b { color: var(--mm-color-warning); }
+.alert-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px dashed var(--mm-border); }
 .alert-row:last-child { border-bottom: none; }
 .alert-main { flex: 1; min-width: 0; }
 .alert-title { font-size: 14px; font-weight: 600; margin-bottom: 3px; }
@@ -182,7 +184,7 @@ onMounted(load)
 .empty-wrap { text-align: center; padding: 28px 0; color: var(--mm-text-tertiary); font-size: 14px; }
 .empty-icon { font-size: 34px; margin-bottom: 8px; }
 .empty-tip { color: var(--mm-text-tertiary); font-size: 13px; padding: 20px 0; text-align: center; }
-.danger { color: #ef4444; font-weight: 700; }
+.danger { color: var(--mm-color-error); font-weight: 700; }
 .mm-card { margin-bottom: 16px; }
 @media (max-width: 768px) {
   .ops-grid { grid-template-columns: 1fr; }

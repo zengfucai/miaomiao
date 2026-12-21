@@ -15,6 +15,7 @@
   /* 品牌色派生（供 Element Plus / Vant 主题映射使用） */
   --mm-primary-3: #ff7a33;
   --mm-primary-5: #ffa77f;
+  --mm-primary-6: #ff9d66;
   --mm-primary-7: #ffcab3;
   --mm-primary-8: #ffdbcc;
   --mm-primary-9: #ffede5;
@@ -59,6 +60,7 @@
   --mm-color-warning: #ff8f1f;
   --mm-color-warning-soft: #fff3e5;
   --mm-color-error: #f53f3f;
+  --mm-color-danger: var(--mm-color-error);
   --mm-color-error-soft: #ffecec;
   --mm-color-info: #2563eb;
   --mm-color-info-soft: #eef4ff;

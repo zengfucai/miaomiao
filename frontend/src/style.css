@@ -10,6 +10,7 @@
   --mm-primary-soft: var(--mm-color-primary-soft);
   --mm-text: var(--mm-text-1);
   --mm-text-secondary: var(--mm-text-2);
+  --mm-text-tertiary: var(--mm-text-3);
   --mm-text-placeholder: var(--mm-text-3);
   --mm-border: var(--mm-border);
   --mm-bg: var(--mm-bg-page);
@@ -429,6 +430,75 @@ img {
 
 .el-tabs__item {
   font-weight: 500;
+}
+
+.el-tabs__item.is-active {
+  color: var(--mm-color-primary);
+  font-weight: 700;
+}
+
+.el-tabs__active-bar {
+  height: 3px;
+  border-radius: var(--mm-radius-pill);
+  background: var(--mm-gradient-primary);
+}
+
+.el-tabs__nav-wrap::after {
+  height: 1px;
+  background: var(--mm-border);
+}
+
+/* 淘宝风单选按钮组 / 分页 / 进度条 / 开关 / 下拉选中 */
+.el-radio-button__original-radio:checked + .el-radio-button__inner {
+  background: var(--mm-gradient-primary);
+  border-color: transparent;
+  box-shadow: -1px 0 0 0 transparent;
+  color: var(--mm-text-inverse);
+  font-weight: 600;
+}
+
+.el-pagination.is-background .el-pager li.is-active {
+  background: var(--mm-gradient-primary);
+  border-color: transparent;
+  box-shadow: 0 3px 8px rgba(var(--mm-color-primary-rgb), 0.22);
+}
+
+.el-pager li.is-active {
+  color: var(--mm-color-primary);
+  font-weight: 700;
+}
+
+.el-progress-bar__inner {
+  background: var(--mm-gradient-primary);
+}
+
+.el-switch.is-checked .el-switch__core {
+  background: var(--mm-gradient-primary);
+  border-color: transparent;
+}
+
+.el-select-dropdown__item.is-selected {
+  color: var(--mm-color-primary);
+  font-weight: 600;
+}
+
+.el-dropdown-menu__item:not(.is-disabled):hover,
+.el-dropdown-menu__item:not(.is-disabled):focus {
+  background: var(--mm-color-primary-softer);
+  color: var(--mm-color-primary);
+}
+
+.el-alert {
+  border-radius: var(--mm-radius-md);
+}
+
+.el-empty__description {
+  color: var(--mm-text-2);
+}
+
+.el-step__head.is-process {
+  color: var(--mm-color-primary);
+  border-color: var(--mm-color-primary);
 }
 
 .el-message {

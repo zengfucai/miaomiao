@@ -124,7 +124,7 @@ onMounted(load)
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
 .head .page-title { margin: 0 0 6px; }
-.head p { margin: 0; color: #64748b; font-size: 13px; }
+.head p { margin: 0; color: var(--mm-text-2); font-size: var(--mm-font-sm); }
 .amount { font-size: 18px; font-weight: 700; color: var(--mm-color-price); }
 .sub { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
 </style>
