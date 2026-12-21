@@ -291,4 +291,15 @@ onMounted(load)
   justify-content: center;
   margin-top: var(--mm-space-5);
 }
+@media (max-width: 767px) {
+  .favorites-page { padding-top: var(--mm-space-3); }
+  .head-row { margin-bottom: var(--mm-space-3); }
+  .page-title { font-size: var(--mm-font-lg); }
+  .tabs { border-radius: var(--mm-radius-lg); margin-bottom: var(--mm-space-3); }
+  .tab-btn { min-height: var(--mm-control-h); font-size: var(--mm-font-sm); }
+  .fav-grid { gap: var(--mm-space-2); }
+  .remove-btn { width: 32px; height: 32px; top: 6px; right: 6px; }
+  .viewed-at { bottom: 82px; }
+  .pager { margin-top: var(--mm-space-4); }
+}
 </style>

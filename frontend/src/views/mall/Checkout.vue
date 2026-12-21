@@ -9,10 +9,12 @@ import { useCartStore } from '../../stores/cart'
 import AddressFormDialog from '../../components/AddressFormDialog.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
+import { useBreakpoint } from '../../composables/useBreakpoint'
 
 const route = useRoute()
 const router = useRouter()
 const cartStore = useCartStore()
+const { isMobile } = useBreakpoint()
 
 const initialLoading = ref(true)
 const error = ref(false)
@@ -505,6 +507,14 @@ onMounted(() => {
     </div>
 
     <AddressFormDialog v-model="dialogVisible" :address="null" @saved="onAddressSaved" />
+
+    <div v-if="isMobile" class="mobile-checkout-bar">
+      <div class="mcb-total">
+        <span>应付总额</span>
+        <b>¥{{ Number(preview?.payableAmount || 0).toFixed(2) }}</b>
+      </div>
+      <el-button type="primary" round class="mcb-submit" :loading="submitting" :disabled="!shops.length || !selectedAddress" @click="submitOrder">提交订单</el-button>
+    </div>
   </div>
 </template>
 
@@ -786,6 +796,14 @@ onMounted(() => {
 }
 
 @media (max-width: 767px) {
+  .checkout-page { padding-bottom: calc(var(--mm-tabbar-h) + 86px + env(safe-area-inset-bottom)); }
+  .summary-card .submit-btn, .summary-card .tip { display: none; }
+  .submit-btn { display: none; }
+  .mobile-checkout-bar { position: fixed; left: 0; right: 0; bottom: calc(var(--mm-tabbar-h) + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; justify-content: space-between; gap: var(--mm-space-3); padding: 10px 14px; background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(10px); border-top: 1px solid var(--mm-border); box-shadow: 0 -4px 16px rgba(31, 31, 31, 0.08); }
+  .mcb-total { display: flex; flex-direction: column; line-height: 1.2; flex-shrink: 0; }
+  .mcb-total span { font-size: 11px; color: var(--mm-text-2); }
+  .mcb-total b { font-size: 20px; font-weight: 800; color: var(--mm-color-price); }
+  .mcb-submit { flex: 1; max-width: 190px; height: 44px; font-size: 16px; }
   .pay-options {
     grid-template-columns: 1fr;
     gap: var(--mm-space-2);

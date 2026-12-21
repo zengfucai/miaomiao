@@ -38,6 +38,7 @@ body,
 }
 
 body {
+  -webkit-tap-highlight-color: transparent;
   font-family: var(--mm-font-family);
   font-size: var(--mm-font-sm);
   color: var(--mm-text-1);
@@ -353,6 +354,7 @@ img {
 }
 
 .el-card__body {
+  -webkit-tap-highlight-color: transparent;
   padding: var(--mm-space-5);
 }
 
@@ -374,6 +376,7 @@ img {
 }
 
 .el-dialog__body {
+  -webkit-tap-highlight-color: transparent;
   padding: var(--mm-space-4) var(--mm-space-5);
 }
 
@@ -577,6 +580,40 @@ img {
  * 响应式适配
  * ============================================================ */
 @media (max-width: 767px) {
+  .mobile-header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .page-head > div:first-child,
+  .head > div:first-child {
+    min-width: 0;
+  }
+
+  .page-title {
+    line-height: 1.35;
+  }
+
+  .el-dialog {
+    border-radius: var(--mm-radius-lg);
+  }
+
+  .el-pager li,
+  .el-pagination .btn-prev,
+  .el-pagination .btn-next {
+    min-width: 32px;
+    height: 32px;
+    border-radius: var(--mm-radius-sm);
+  }
+
+  .el-table {
+    border-radius: var(--mm-radius-md);
+    overflow: hidden;
+  }
+
+  .mm-card + .mm-card {
+    margin-top: var(--mm-space-3);
+  }
+
   .mm-page {
     padding: var(--mm-space-3) var(--mm-space-3) calc(var(--mm-space-5) + var(--mm-tabbar-h));
   }
@@ -648,6 +685,7 @@ img {
   }
 
   .el-dialog__body {
+  -webkit-tap-highlight-color: transparent;
     max-height: 68vh;
     overflow-y: auto;
     padding: var(--mm-space-4);
@@ -702,6 +740,7 @@ img {
   }
 
   .el-card__body {
+  -webkit-tap-highlight-color: transparent;
     padding: var(--mm-space-4);
   }
 
@@ -791,6 +830,7 @@ img {
   }
 
   .el-drawer__body {
+  -webkit-tap-highlight-color: transparent;
     padding: var(--mm-space-4);
     overflow-x: hidden;
   }
