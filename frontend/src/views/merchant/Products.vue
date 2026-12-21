@@ -133,7 +133,17 @@ async function openEdit (row) {
   const detail = await sellerProductApi.detail(shopId.value, row.id)
   const spu = detail.spu
   editingId.value = row.id
-  const existingImages = Array.isArray(spu.images) ? [...spu.images] : []
+  let existingImages = []
+  if (Array.isArray(spu.images)) {
+    existingImages = [...spu.images]
+  } else if (typeof spu.images === 'string' && spu.images.trim()) {
+    try {
+      const parsed = JSON.parse(spu.images)
+      if (Array.isArray(parsed)) existingImages = parsed.filter((x) => typeof x === 'string' && x)
+    } catch (e) {
+      existingImages = []
+    }
+  }
   if (spu.mainImage && !existingImages.includes(spu.mainImage)) existingImages.unshift(spu.mainImage)
   Object.assign(form, {
     categoryId: spu.categoryId,
