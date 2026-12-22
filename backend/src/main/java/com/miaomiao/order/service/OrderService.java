@@ -392,7 +392,7 @@ public class OrderService {
         }
         auditService.record("ORDER_STATUS_UPDATE", "ORDER", orderId,
                 "orderNo=" + order.getOrderNo() + ", from=" + from + ", to=" + target + ", reason=" + r,
-                WebUtils.currentIp());
+                WebUtils.currentIp(), from, target);
         return detailById(orderId);
     }
 
