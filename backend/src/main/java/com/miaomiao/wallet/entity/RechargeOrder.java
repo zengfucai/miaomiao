@@ -16,6 +16,12 @@ public class RechargeOrder {
     private BigDecimal transferAmount;
     /** 用户填写的实际转账时间 */
     private LocalDateTime transferTime;
+    /** 用户填写的转账备注/流水号（全局唯一核销） */
+    private String transferRemark;
+    /** 管理员实际批准到账金额 */
+    private BigDecimal approvedAmount;
+    /** 审核备注 */
+    private String reviewRemark;
     /** 驳回原因（用户可见） */
     private String rejectReason;
     /** PENDING_TRANSFER / WAITING_REVIEW / APPROVED / REJECTED / CANCELLED */

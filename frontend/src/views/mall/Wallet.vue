@@ -33,7 +33,9 @@ const typeTabs = [
 const typeMeta = {
   RECHARGE: { text: '充值', icon: '＋', cls: 'recharge' },
   CONSUME: { text: '消费', icon: '－', cls: 'consume' },
-  REFUND: { text: '退款', icon: '↩', cls: 'refund' }
+  REFUND: { text: '退款', icon: '↩', cls: 'refund' },
+  ADJUST_ADD: { text: '人工增加', icon: '＋', cls: 'recharge' },
+  ADJUST_DEDUCT: { text: '人工扣减', icon: '－', cls: 'consume' }
 }
 
 const balance = computed(() => Number(overview.value?.balance || 0))
@@ -185,8 +187,8 @@ onMounted(loadAll)
               </div>
             </div>
             <div class="rec-amount">
-              <b :class="r.type === 'CONSUME' ? 'minus' : 'plus'">
-                {{ r.type === 'CONSUME' ? '-' : '+' }}¥{{ fmt(r.amount) }}
+              <b :class="['CONSUME','ADJUST_DEDUCT'].includes(r.type) ? 'minus' : 'plus'">
+                {{ ['CONSUME','ADJUST_DEDUCT'].includes(r.type) ? '-' : '+' }}¥{{ fmt(r.amount) }}
               </b>
               <span>余额 ¥{{ fmt(r.balanceAfter) }}</span>
             </div>

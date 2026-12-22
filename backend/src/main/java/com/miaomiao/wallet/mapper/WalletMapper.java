@@ -89,12 +89,23 @@ public interface WalletMapper {
 
     @Update("""
             UPDATE recharge_order SET status = 'WAITING_REVIEW',
-                   transfer_amount = #{transferAmount}, transfer_time = #{transferTime}
+                   transfer_amount = #{transferAmount}, transfer_time = #{transferTime},
+                   transfer_remark = #{transferRemark}
             WHERE id = #{id} AND user_id = #{userId} AND status = 'PENDING_TRANSFER'
             """)
     int confirmTransfer(@Param("id") Long id, @Param("userId") Long userId,
                         @Param("transferAmount") BigDecimal transferAmount,
-                        @Param("transferTime") LocalDateTime transferTime);
+                        @Param("transferTime") LocalDateTime transferTime,
+                        @Param("transferRemark") String transferRemark);
+
+    @Select("SELECT * FROM recharge_order WHERE transfer_remark = #{transferRemark} LIMIT 1")
+    RechargeOrder findRechargeByTransferRemark(String transferRemark);
+
+    @Select("SELECT COUNT(*) FROM recharge_order WHERE user_id = #{userId} AND status IN ('PENDING_TRANSFER','WAITING_REVIEW')")
+    long countActiveRecharges(Long userId);
+
+    @Select("SELECT COUNT(*) FROM recharge_order WHERE user_id = #{userId} AND status = 'WAITING_REVIEW'")
+    long countWaitingReviewRecharges(Long userId);
 
     /** 用户取消待转账充值单 */
     @Update("""
@@ -120,12 +131,15 @@ public interface WalletMapper {
 
     @Update("""
             UPDATE recharge_order SET status = #{status}, reviewer = #{reviewer}, reviewed_at = #{reviewedAt},
-                   reject_reason = #{rejectReason}
+                   reject_reason = #{rejectReason}, approved_amount = #{approvedAmount},
+                   review_remark = #{reviewRemark}
             WHERE id = #{id} AND status = 'WAITING_REVIEW'
             """)
     int review(@Param("id") Long id, @Param("status") String status,
                @Param("reviewer") Long reviewer, @Param("reviewedAt") LocalDateTime reviewedAt,
-               @Param("rejectReason") String rejectReason);
+               @Param("rejectReason") String rejectReason,
+               @Param("approvedAmount") BigDecimal approvedAmount,
+               @Param("reviewRemark") String reviewRemark);
 
     @Select("<script>SELECT * FROM recharge_order WHERE user_id = #{userId} ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}</script>")
     List<RechargeOrder> listMyRecharges(@Param("userId") Long userId, @Param("offset") int offset, @Param("limit") int limit);
@@ -148,4 +162,32 @@ public interface WalletMapper {
     @Select("<script>SELECT COUNT(*) FROM recharge_order r WHERE 1 = 1" +
             "<if test=\"status != null and status != ''\"> AND r.status = #{status}</if></script>")
     long adminCountRecharges(@Param("status") String status);
+
+    // ================= 管理员喵币账户/流水查询 =================
+
+    String ADMIN_WALLET_VIEW = """
+            SELECT u.id, u.username, u.nickname, u.status, u.created_at,
+                   COALESCE(w.balance, 0) AS balance, COALESCE(w.version, 0) AS version
+            FROM sys_user u LEFT JOIN user_wallet w ON w.user_id = u.id
+            """;
+
+    @Select("<script>" + ADMIN_WALLET_VIEW + " WHERE 1 = 1" +
+            "<if test=\"keyword != null and keyword != ''\"> AND (u.username LIKE CONCAT('%', #{keyword}, '%') OR u.nickname LIKE CONCAT('%', #{keyword}, '%') OR CAST(u.id AS CHAR) = #{keyword})</if>" +
+            " ORDER BY u.id DESC LIMIT #{limit} OFFSET #{offset}</script>")
+    List<java.util.Map<String, Object>> adminListWallets(@Param("keyword") String keyword,
+                                                         @Param("offset") int offset, @Param("limit") int limit);
+
+    @Select("<script>SELECT COUNT(*) FROM sys_user u WHERE 1 = 1" +
+            "<if test=\"keyword != null and keyword != ''\"> AND (u.username LIKE CONCAT('%', #{keyword}, '%') OR u.nickname LIKE CONCAT('%', #{keyword}, '%') OR CAST(u.id AS CHAR) = #{keyword})</if></script>")
+    long adminCountWallets(@Param("keyword") String keyword);
+
+    @Select("<script>SELECT * FROM wallet_record WHERE user_id = #{userId}" +
+            "<if test=\"type != null and type != ''\"> AND type = #{type}</if>" +
+            " ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}</script>")
+    List<WalletRecord> adminListUserRecords(@Param("userId") Long userId, @Param("type") String type,
+                                            @Param("offset") int offset, @Param("limit") int limit);
+
+    @Select("<script>SELECT COUNT(*) FROM wallet_record WHERE user_id = #{userId}" +
+            "<if test=\"type != null and type != ''\"> AND type = #{type}</if></script>")
+    long adminCountUserRecords(@Param("userId") Long userId, @Param("type") String type);
 }

@@ -63,7 +63,8 @@ public class WalletController {
         return ApiResponse.ok(walletService.confirmTransfer(
                 AuthContext.currentUserId(), id,
                 req == null ? null : req.transferAmount(),
-                req == null ? null : req.transferTime()));
+                req == null ? null : req.transferTime(),
+                req == null ? null : req.transferRemark()));
     }
 
     /** 用户取消待转账的充值单 */

@@ -8,6 +8,9 @@ import com.miaomiao.aftersale.entity.AfterSale;
 import com.miaomiao.aftersale.entity.RefundRecord;
 import com.miaomiao.aftersale.mapper.AftersaleMapper;
 import com.miaomiao.aftersale.service.AftersaleService;
+import com.miaomiao.audit.service.AuditService;
+import com.miaomiao.common.WebUtils;
+import com.miaomiao.user.mapper.RoleMapper;
 import com.miaomiao.fulfillment.entity.*;
 import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
 import com.miaomiao.cardkey.service.CardKeyService;
@@ -63,6 +66,8 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final com.miaomiao.operation.service.OperationService operationService;
     private final WalletService walletService;
+    private final RoleMapper roleMapper;
+    private final AuditService auditService;
 
     // ==================================================================
     // 结算预览
@@ -326,6 +331,111 @@ public class OrderService {
         operationService.releaseCouponForOrder(order.getId());
         operationService.notify(order.getUserId(), "ORDER", "订单已取消",
                 "订单 " + order.getOrderNo() + " 已取消：" + reason + "；使用的优惠券已退回账户", "ORDER", order.getId());
+    }
+
+    /** 后台修改订单状态：仅允许安全的状态修正，资金类操作（退款）走强制退款接口 */
+    @Transactional
+    public Map<String, Object> adminUpdateStatus(Long adminId, Long orderId, String targetStatus, String reason) {
+        String target = targetStatus == null ? "" : targetStatus.trim().toUpperCase();
+        String r = reason == null ? "" : reason.trim();
+        if (r.length() < 2 || r.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的状态变更原因");
+        }
+        OrderMain order = orderMainMapper.findByIdForUpdate(orderId);
+        if (order == null) throw new BusinessException(404, "订单不存在");
+        String from = order.getStatus();
+        if (target.equals(from)) throw new BusinessException("订单已经是当前状态");
+        switch (target) {
+            case "CANCELLED" -> {
+                if (!"PENDING_PAYMENT".equals(from)) {
+                    throw new BusinessException("只有待支付订单可以直接取消；已支付订单请使用强制退款");
+                }
+                doCancel(order, "ADMIN", adminId, "管理员取消：" + r);
+            }
+            case "SHIPPED" -> {
+                if (!"PAID".equals(from)) throw new BusinessException("只有已支付待发货订单可以改为已发货");
+                fulfillmentMapper.setMainStatus(orderId, "SHIPPED");
+                orderSubMapper.updateStatusByOrder(orderId, "PAID", "SHIPPED");
+                log(orderId, null, from, "SHIPPED", "ADMIN", adminId, r);
+                operationService.notify(order.getUserId(), "ORDER", "订单状态已更新",
+                        "订单 " + order.getOrderNo() + " 已由平台更新为已发货：" + r, "ORDER", orderId);
+            }
+            case "COMPLETED" -> {
+                if (!"PAID".equals(from) && !"SHIPPED".equals(from)) {
+                    throw new BusinessException("只有已支付/已发货订单可以改为已完成");
+                }
+                fulfillmentMapper.setMainStatus(orderId, "COMPLETED");
+                jdbcTemplate.update("UPDATE order_sub SET status = 'COMPLETED' WHERE order_id = ? AND status IN ('PAID','SHIPPED')", orderId);
+                log(orderId, null, from, "COMPLETED", "ADMIN", adminId, r);
+                operationService.notify(order.getUserId(), "ORDER", "订单状态已更新",
+                        "订单 " + order.getOrderNo() + " 已由平台更新为已完成：" + r, "ORDER", orderId);
+            }
+            default -> throw new BusinessException("不支持修改为该状态；可改为 CANCELLED / SHIPPED / COMPLETED，退款请使用强制退款");
+        }
+        auditService.record("ORDER_STATUS_UPDATE", "ORDER", orderId,
+                "orderNo=" + order.getOrderNo() + ", from=" + from + ", to=" + target + ", reason=" + r,
+                WebUtils.currentIp());
+        return detailById(orderId);
+    }
+
+    /** 后台强制退款：仅超级管理员可调用，退回剩余实付金额（含运费），写钱包流水/订单日志/审计日志 */
+    @Transactional
+    public Map<String, Object> adminForceRefund(Long adminId, Long orderId, String reason) {
+        if (roleMapper.countUserRole(adminId, "SUPER_ADMIN") == 0) {
+            throw new BusinessException(403, "只有超级管理员可以执行强制退款");
+        }
+        String r = reason == null ? "" : reason.trim();
+        if (r.length() < 2 || r.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的强制退款原因");
+        }
+        OrderMain order = orderMainMapper.findByIdForUpdate(orderId);
+        if (order == null) throw new BusinessException(404, "订单不存在");
+        String from = order.getStatus();
+        if ("PENDING_PAYMENT".equals(from) || "CANCELLED".equals(from) || "CLOSED".equals(from)) {
+            throw new BusinessException("该订单未支付或已取消，无需退款");
+        }
+        BigDecimal paid = order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount();
+        BigDecimal refunded = order.getRefundedAmount() == null ? BigDecimal.ZERO : order.getRefundedAmount();
+        BigDecimal remaining = paid.subtract(refunded);
+        if (paid.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("该订单没有已支付金额");
+        }
+        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("该订单已全额退款，无需重复退款");
+        }
+        if (!"WALLET".equals(order.getPaymentMethod())) {
+            throw new BusinessException("后台强制退款目前仅支持喵币支付订单，其他支付方式请走原支付渠道");
+        }
+        if (fulfillmentMapper.addMainRefundedAmount(orderId, remaining) != 1) {
+            throw new BusinessException(409, "退款金额超出订单实付，请刷新后重试");
+        }
+        jdbcTemplate.update("UPDATE order_item SET refunded_quantity = quantity, refunded_amount = total_amount WHERE order_id = ?", orderId);
+        jdbcTemplate.update("UPDATE order_sub SET refunded_amount = payable_amount, status = 'REFUNDED' WHERE order_id = ?", orderId);
+        fulfillmentMapper.setMainStatus(orderId, "REFUNDED");
+        // 未发货的实物商品回补已售库存
+        for (OrderItem item : orderItemMapper.listByOrderId(orderId)) {
+            if ("VIRTUAL".equals(item.getProductType()) || item.getSkuId() == null) continue;
+            int shipped = item.getShippedQuantity() == null ? 0 : item.getShippedQuantity();
+            int alreadyRefunded = item.getRefundedQuantity() == null ? 0 : item.getRefundedQuantity();
+            int qty = (item.getQuantity() == null ? 0 : item.getQuantity()) - alreadyRefunded;
+            if (shipped == 0 && qty > 0) {
+                inventoryService.restoreSold(item.getSkuId(), qty, "ORDER_ITEM", item.getId(), "管理员强制退款回补库存");
+            }
+        }
+        walletService.refundForOrder(orderId, order.getUserId(), remaining,
+                "ADMINREF-" + order.getOrderNo(), "管理员强制退款入账：" + order.getOrderNo() + "；" + r);
+        log(orderId, null, from, "REFUNDED", "ADMIN", adminId, "强制退款：" + r);
+        operationService.notify(order.getUserId(), "ORDER", "订单已强制退款",
+                "订单 " + order.getOrderNo() + " 已由平台强制退款 ¥" + remaining.setScale(2, RoundingMode.HALF_UP)
+                        + "，原因：" + r, "ORDER", orderId);
+        auditService.record("ORDER_FORCE_REFUND", "ORDER", orderId,
+                "orderNo=" + order.getOrderNo() + ", amount=" + remaining + ", reason=" + r,
+                WebUtils.currentIp());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("orderId", orderId);
+        out.put("refundAmount", remaining.setScale(2, RoundingMode.HALF_UP));
+        out.put("detail", detailById(orderId));
+        return out;
     }
 
     /** 供定时任务查询已超时的待支付订单 */

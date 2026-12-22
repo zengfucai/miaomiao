@@ -77,6 +77,12 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (required != null && !loginUser.hasPermission(required.value())) {
             throw new ForbiddenException("无权访问该功能");
         }
+        // 删除类后台操作（DELETE /api/admin/**）仅超级管理员可执行
+        if ("DELETE".equalsIgnoreCase(request.getMethod())
+                && request.getRequestURI().startsWith("/api/admin")
+                && !loginUser.hasRole("SUPER_ADMIN")) {
+            throw new ForbiddenException("删除数据仅超级管理员可执行");
+        }
         return true;
     }
 

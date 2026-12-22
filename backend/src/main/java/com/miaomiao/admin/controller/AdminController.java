@@ -19,6 +19,7 @@ import com.miaomiao.user.mapper.UserMapper;
 import com.miaomiao.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
@@ -40,6 +41,7 @@ public class AdminController {
     private final ShopService shopService;
     private final ShopMapper shopMapper;
     private final AuditService auditService;
+    private final JdbcTemplate jdbcTemplate;
 
     @GetMapping("/overview")
     @RequirePermission("admin:overview:view")
@@ -54,6 +56,25 @@ public class AdminController {
         data.put("totalShops", shopMapper.countAll());
         data.put("openShops", shopMapper.countByStatus("OPEN"));
         return ApiResponse.ok(data);
+    }
+
+    /** 后台侧栏待办角标与首页提醒统一数据源 */
+    @GetMapping("/pending-counts")
+    @RequirePermission("admin:overview:view")
+    public ApiResponse<Map<String, Object>> pendingCounts() {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("merchantApplications", count("SELECT COUNT(*) FROM merchant_application WHERE status = 'PENDING'"));
+        data.put("shops", count("SELECT COUNT(*) FROM shop WHERE status = 'PENDING'"));
+        data.put("products", count("SELECT COUNT(*) FROM product_spu WHERE status = 'PENDING_REVIEW'"));
+        data.put("recharges", count("SELECT COUNT(*) FROM recharge_order WHERE status = 'WAITING_REVIEW'"));
+        data.put("aftersales", count("SELECT COUNT(*) FROM aftersale WHERE status IN ('PENDING','PLATFORM')"));
+        data.put("refunds", count("SELECT COUNT(*) FROM order_sub WHERE status IN ('REFUND_REQUESTED','REFUNDING')"));
+        return ApiResponse.ok(data);
+    }
+
+    private long count(String sql) {
+        Long v = jdbcTemplate.queryForObject(sql, Long.class);
+        return v == null ? 0 : v;
     }
 
     // ---------------- 用户管理 ----------------
@@ -78,6 +99,13 @@ public class AdminController {
     @RequirePermission("admin:role:manage")
     public ApiResponse<Void> assignRoles(@PathVariable Long id, @Valid @RequestBody AssignRolesRequest req) {
         userService.assignPlatformRoles(AuthContext.currentUserId(), id, req.getRoleCodes());
+        return ApiResponse.ok();
+    }
+
+    @PutMapping("/users/{id}/reset-password")
+    @RequirePermission("admin:user:manage")
+    public ApiResponse<Void> resetPassword(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        userService.resetPassword(AuthContext.currentUserId(), id, body == null ? null : body.get("newPassword"));
         return ApiResponse.ok();
     }
 
@@ -111,7 +139,7 @@ public class AdminController {
         List<Long> ids = raw instanceof List<?> list
                 ? list.stream().map(o -> Long.valueOf(o.toString())).toList()
                 : List.of();
-        userService.updateRolePermissions(id, ids);
+        userService.updateRolePermissions(AuthContext.currentUserId(), id, ids);
         return ApiResponse.ok();
     }
 

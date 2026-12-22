@@ -1,349 +1,475 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
 import { adminWalletApi } from '../../api'
-import MmSkeleton from '../../components/ui/MmSkeleton.vue'
-import MmEmpty from '../../components/ui/MmEmpty.vue'
-import MmError from '../../components/ui/MmError.vue'
+import { useUserStore } from '../../stores/user'
 
-const loading = ref(true)
-const error = ref(false)
-const rows = ref([])
+const userStore = useUserStore()
+const isSuperAdmin = computed(() => (userStore.roles || []).includes('SUPER_ADMIN'))
+
+const loading = ref(false)
+const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(10)
 const status = ref('WAITING_REVIEW')
-const actingId = ref(null)
+const selectedRows = ref([])
+const refreshing = ref(false)
 
-const tabs = [
-  { label: '待审核', value: 'WAITING_REVIEW' },
-  { label: '待转账', value: 'PENDING_TRANSFER' },
-  { label: '已通过', value: 'APPROVED' },
-  { label: '已驳回', value: 'REJECTED' },
-  { label: '已取消', value: 'CANCELLED' },
-  { label: '全部', value: '' }
+const statusTabs = [
+  { value: 'WAITING_REVIEW', label: '待审核' },
+  { value: 'PENDING_TRANSFER', label: '待转账' },
+  { value: 'APPROVED', label: '已到账' },
+  { value: 'REJECTED', label: '已驳回' },
+  { value: 'CANCELLED', label: '已取消/超时' },
+  { value: '', label: '全部' }
 ]
-
-const statusMeta = {
-  PENDING_TRANSFER: { text: '待转账', type: 'warning' },
-  WAITING_REVIEW: { text: '待审核', type: 'primary' },
-  APPROVED: { text: '已通过', type: 'success' },
-  REJECTED: { text: '已驳回', type: 'danger' },
-  CANCELLED: { text: '已取消', type: 'info' }
+const statusText = {
+  PENDING_TRANSFER: '待转账',
+  WAITING_REVIEW: '待审核',
+  APPROVED: '已到账',
+  REJECTED: '已驳回',
+  CANCELLED: '已取消/超时'
+}
+const statusType = {
+  PENDING_TRANSFER: 'info',
+  WAITING_REVIEW: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'info'
 }
 
+function fmt (v) {
+  const n = Number(v || 0)
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
 function fmtTime (v) {
-  return v ? String(v).replace('T', ' ').slice(0, 19) : '-'
+  if (!v) return '-'
+  return String(v).replace('T', ' ').slice(0, 19)
+}
+function isLarge (row) {
+  return Number(row.amount || 0) >= 500 || Number(row.transferAmount || 0) >= 500
+}
+function canSelect (row) {
+  return row.status === 'WAITING_REVIEW'
 }
 
 async function load () {
   loading.value = true
-  error.value = false
   try {
-    const res = await adminWalletApi.rechargeOrders({
-      status: status.value || undefined,
-      page: page.value,
-      size: size.value
-    })
-    rows.value = res.list || []
-    total.value = res.total || 0
+    const data = await adminWalletApi.rechargeOrders({ status: status.value || undefined, page: page.value, size: size.value })
+    list.value = data.list || []
+    total.value = data.total || 0
+    selectedRows.value = []
   } catch (e) {
-    error.value = true
+    ElMessage.error(e?.message || '加载充值审核列表失败')
   } finally {
     loading.value = false
   }
 }
-
-function changeTab (val) {
-  if (status.value === val) return
-  status.value = val
+function handleTab (v) {
+  status.value = v
   page.value = 1
   load()
 }
-
-function approve (row) {
-  ElMessageBox.confirm(
-    `确认已收到用户「${row.nickname || row.username}」的转账 ¥${Number(row.amount).toFixed(2)}（充值单 ${row.rechargeNo}，用户填写实际转账 ¥${row.transferAmount != null ? Number(row.transferAmount).toFixed(2) : '未填写'}）吗？确认后喵币将立即到账。`,
-    '通过充值审核',
-    { type: 'warning', confirmButtonText: '确认到账', cancelButtonText: '取消' }
-  )
-    .then(async () => {
-      if (actingId.value) return
-      actingId.value = row.id
-      try {
-        const res = await adminWalletApi.approve(row.id)
-        if (res && res.status === 'REJECTED') {
-          ElMessage.warning(`实际转账金额与充值金额不一致或未填写，已自动驳回：${res.rejectReason || ''}`)
-        } else {
-          ElMessage.success('审核通过，喵币已到账')
-        }
-        await load()
-      } catch (e) {
-        ElMessage.error(e?.message || '审核失败，请刷新后重试')
-        await load()
-      } finally {
-        actingId.value = null
-      }
-    })
-    .catch(() => {})
+function handleSelection (rows) {
+  selectedRows.value = rows
+}
+function handlePage (p) {
+  page.value = p
+  load()
+}
+async function refreshAfterAction () {
+  refreshing.value = true
+  try {
+    await load()
+  } finally {
+    refreshing.value = false
+  }
 }
 
-function reject (row) {
-  ElMessageBox.prompt('请填写驳回原因（买家会在消息通知中看到），驳回后该充值单不可恢复。', '驳回充值审核', {
-    confirmButtonText: '确认驳回',
-    cancelButtonText: '取消',
-    inputType: 'textarea',
-    inputPlaceholder: '如：未查询到对应金额到账 / 转账备注未填写充值单号',
-    inputValidator: (v) => {
-      if (!v || v.trim().length < 2) return '驳回原因至少 2 个字符'
-      if (v.trim().length > 200) return '驳回原因不能超过 200 个字符'
-      return true
+// ---------------- 单笔审核通过 ----------------
+const approveDialog = ref(false)
+const approving = ref(false)
+const approveRow = ref(null)
+const approveForm = reactive({ approvedAmount: '', remark: '' })
+
+function openApprove (row) {
+  approveRow.value = row
+  approveForm.approvedAmount = String(row.transferAmount ?? row.amount ?? '')
+  approveForm.remark = ''
+  approveDialog.value = true
+}
+async function submitApprove () {
+  if (!approveRow.value || approving.value) return
+  const raw = String(approveForm.approvedAmount ?? '').trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0)) {
+    ElMessage.warning('请填写正确的实际批准金额（大于 0，最多两位小数）')
+    return
+  }
+  if (isLarge(approveRow.value) && !isSuperAdmin.value) {
+    ElMessage.error('大额充值（申请/转账/批准任一金额 ≥ ¥500）需超级管理员审核')
+    return
+  }
+  let confirmLarge = false
+  if (isLarge(approveRow.value)) {
+    try {
+      await ElMessageBox.confirm(
+        `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），本次将批准入账 ¥${fmt(raw)}。请确认已核对真实到账记录。`,
+        '大额充值二次确认',
+        { type: 'warning', confirmButtonText: '确认批准入账', cancelButtonText: '取消' }
+      )
+      confirmLarge = true
+    } catch {
+      return
     }
-  })
-    .then(async ({ value }) => {
-      if (actingId.value) return
-      actingId.value = row.id
-      try {
-        await adminWalletApi.reject(row.id, value.trim())
-        ElMessage.success('已驳回该充值单')
-        await load()
-      } catch (e) {
-        ElMessage.error(e?.message || '驳回失败，请刷新后重试')
-        await load()
-      } finally {
-        actingId.value = null
-      }
+  }
+  approving.value = true
+  try {
+    await adminWalletApi.approve(approveRow.value.id, {
+      approvedAmount: Number(raw),
+      confirmLarge,
+      remark: approveForm.remark
     })
-    .catch(() => {})
+    ElMessage.success(`审核通过，已按 ¥${fmt(raw)} 入账`)
+    approveDialog.value = false
+    await refreshAfterAction()
+  } catch (e) {
+    ElMessage.error(e?.message || '审核失败')
+  } finally {
+    approving.value = false
+  }
 }
 
-watch(page, load)
+// ---------------- 批量审核通过 ----------------
+const batchDialog = ref(false)
+const batchSubmitting = ref(false)
+const batchRows = ref([])
+const batchRemark = ref('')
+const batchErrors = ref([])
+
+function openBatch () {
+  const rows = (selectedRows.value || []).filter(r => r.status === 'WAITING_REVIEW')
+  if (!rows.length) {
+    ElMessage.warning('请先勾选待审核的充值单')
+    return
+  }
+  batchRows.value = rows.map(r => ({
+    id: r.id,
+    rechargeNo: r.rechargeNo,
+    username: r.username,
+    amount: r.amount,
+    transferAmount: r.transferAmount,
+    transferRemark: r.transferRemark,
+    approvedAmount: String(r.transferAmount ?? r.amount ?? '')
+  }))
+  batchRemark.value = ''
+  batchErrors.value = []
+  batchDialog.value = true
+}
+async function submitBatch () {
+  if (batchSubmitting.value) return
+  for (const row of batchRows.value) {
+    const raw = String(row.approvedAmount ?? '').trim()
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || !(Number(raw) > 0)) {
+      ElMessage.warning(`充值单 ${row.rechargeNo} 的实际批准金额不正确`)
+      return
+    }
+  }
+  const largeRows = batchRows.value.filter(r => Number(r.amount || 0) >= 500 || Number(r.transferAmount || 0) >= 500 || Number(r.approvedAmount || 0) >= 500)
+  if (largeRows.length && !isSuperAdmin.value) {
+    ElMessage.error('所选批次包含大额充值（≥ ¥500），需超级管理员审核')
+    return
+  }
+  let confirmLarge = false
+  if (largeRows.length) {
+    try {
+      await ElMessageBox.confirm(
+        `所选批次中有 ${largeRows.length} 笔大额充值（≥ ¥500），批量通过需超级管理员二次确认。`,
+        '大额充值二次确认',
+        { type: 'warning', confirmButtonText: '确认批量通过', cancelButtonText: '取消' }
+      )
+      confirmLarge = true
+    } catch {
+      return
+    }
+  }
+  batchSubmitting.value = true
+  batchErrors.value = []
+  try {
+    const res = await adminWalletApi.batchApprove({
+      items: batchRows.value.map(r => ({ id: r.id, approvedAmount: Number(String(r.approvedAmount).trim()) })),
+      confirmLarge,
+      remark: batchRemark.value
+    })
+    const failed = res.results?.filter(r => !r.success) || []
+    if (failed.length) {
+      batchErrors.value = failed.map(r => {
+        const row = batchRows.value.find(x => x.id === r.id)
+        return `${row?.rechargeNo || 'ID ' + r.id}：${r.message || '审核失败'}`
+      })
+      ElMessage.warning(`批量审核完成：成功 ${res.success} 笔，失败 ${res.failed} 笔`)
+    } else {
+      ElMessage.success(`批量审核完成：成功 ${res.success} 笔`)
+      batchDialog.value = false
+    }
+    await refreshAfterAction()
+  } catch (e) {
+    ElMessage.error(e?.message || '批量审核失败')
+  } finally {
+    batchSubmitting.value = false
+  }
+}
+
+// ---------------- 驳回 ----------------
+const rejectDialog = ref(false)
+const rejecting = ref(false)
+const rejectRow = ref(null)
+const rejectPresets = ['未到账', '金额不符', '备注没写单号', '重复申请']
+const rejectReasons = ref([])
+const rejectExtra = ref('')
+
+function openReject (row) {
+  rejectRow.value = row
+  rejectReasons.value = []
+  rejectExtra.value = ''
+  rejectDialog.value = true
+}
+async function submitReject () {
+  if (!rejectRow.value || rejecting.value) return
+  const extra = rejectExtra.value.trim()
+  if (!rejectReasons.value.length && !extra) {
+    ElMessage.warning('请选择或填写驳回原因')
+    return
+  }
+  const reason = [...rejectReasons.value, extra].filter(Boolean).join('；')
+  if (reason.length < 2) {
+    ElMessage.warning('驳回原因至少 2 个字')
+    return
+  }
+  rejecting.value = true
+  try {
+    await adminWalletApi.reject(rejectRow.value.id, reason)
+    ElMessage.success('已驳回该充值单并通知用户')
+    rejectDialog.value = false
+    await refreshAfterAction()
+  } catch (e) {
+    ElMessage.error(e?.message || '驳回失败')
+  } finally {
+    rejecting.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <div class="wallet-admin">
+  <div class="page-wrap">
     <div class="page-head">
       <div>
-        <h2 class="mm-title">喵币充值审核</h2>
-        <div class="mm-muted">核对用户转账后审核：通过则喵币立即到账，驳回则充值单关闭；已处理的单不能重复审核</div>
+        <h2>喵币充值审核</h2>
+        <p class="sub">只认真实到账记录：按实际到账金额批准入账；转账备注/流水号全局唯一核销；大额充值（≥ ¥500）需超级管理员二次确认。</p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-    </div>
-
-    <div class="mm-card filter-card">
-      <div class="status-tabs">
-        <button
-          v-for="t in tabs"
-          :key="t.value"
-          type="button"
-          class="status-tab"
-          :class="{ active: status === t.value }"
-          @click="changeTab(t.value)"
-        >{{ t.label }}</button>
+      <div class="head-actions">
+        <el-button :loading="refreshing" @click="refreshAfterAction">刷新</el-button>
+        <el-button type="primary" :disabled="!selectedRows.length" @click="openBatch">批量通过（{{ selectedRows.length }}）</el-button>
       </div>
     </div>
 
-    <div class="mm-card table-card">
-      <MmSkeleton v-if="loading && !rows.length" type="list" :count="4" />
-
-      <div v-else-if="error" class="state-box">
-        <MmError title="充值单加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="load" />
+    <div class="mm-card">
+      <div class="tabs-row">
+        <el-radio-group :model-value="status" @change="handleTab">
+          <el-radio-button v-for="t in statusTabs" :key="t.value" :label="t.value">{{ t.label }}</el-radio-button>
+        </el-radio-group>
       </div>
 
-      <div v-else-if="!rows.length" class="state-box">
-        <MmEmpty icon="🧾" title="暂无充值单" description="切换上方状态看看其他记录" />
-      </div>
-
-      <el-table v-else :data="rows" v-loading="loading" style="width: 100%">
-        <el-table-column label="充值单号" min-width="190">
+      <el-table
+        v-loading="loading"
+        :data="list"
+        row-key="id"
+        border
+        stripe
+        @selection-change="handleSelection"
+      >
+        <el-table-column type="selection" width="46" :selectable="canSelect" />
+        <el-table-column label="充值单号" min-width="185">
           <template #default="{ row }">
-            <span class="mono strong">{{ row.rechargeNo }}</span>
+            <div class="mono">{{ row.rechargeNo }}</div>
+            <div class="small muted">{{ fmtTime(row.createdAt) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="用户" min-width="160">
+        <el-table-column label="用户" min-width="130">
           <template #default="{ row }">
-            <div class="strong">{{ row.nickname || row.username }}</div>
-            <div class="muted">@{{ row.username }} · ID {{ row.userId }}</div>
+            <div>{{ row.username }}</div>
+            <div class="small muted">{{ row.nickname || '-' }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="金额" width="120" align="right">
-          <template #default="{ row }">
-            <span class="amount">¥{{ Number(row.amount).toFixed(2) }}</span>
-          </template>
+        <el-table-column label="申请金额" width="112" align="right">
+          <template #default="{ row }"><b>¥{{ fmt(row.amount) }}</b></template>
         </el-table-column>
-        <el-table-column label="实际转账金额" width="130" align="right">
+        <el-table-column label="实际转账金额" width="126" align="right">
           <template #default="{ row }">
-            <span v-if="row.transferAmount != null" class="amount">¥{{ Number(row.transferAmount).toFixed(2) }}</span>
-            <span v-else class="muted">未填写</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="实际转账时间" min-width="170">
-          <template #default="{ row }">{{ fmtTime(row.transferTime) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100" align="center">
-          <template #default="{ row }">
-            <el-tag :type="statusMeta[row.status]?.type || 'info'" effect="light" round>
-              {{ statusMeta[row.status]?.text || row.status }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="驳回原因" min-width="200">
-          <template #default="{ row }">
-            <span v-if="row.rejectReason" class="reject-text">{{ row.rejectReason }}</span>
+            <span v-if="row.transferAmount != null" :class="{ danger: Number(row.transferAmount) !== Number(row.amount) }">
+              ¥{{ fmt(row.transferAmount) }}
+            </span>
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="创建时间" min-width="170">
-          <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
+        <el-table-column label="转账备注/流水号" min-width="160">
+          <template #default="{ row }">
+            <span v-if="row.transferRemark" class="mono">{{ row.transferRemark }}</span>
+            <span v-else class="muted">未填写</span>
+            <div v-if="row.transferTime" class="small muted">{{ fmtTime(row.transferTime) }}</div>
+          </template>
         </el-table-column>
-        <el-table-column label="审核时间" min-width="170">
-          <template #default="{ row }">{{ fmtTime(row.reviewedAt) }}</template>
+        <el-table-column label="状态" width="108">
+          <template #default="{ row }">
+            <el-tag :type="statusType[row.status] || 'info'">{{ statusText[row.status] || row.status }}</el-tag>
+          </template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="批准/驳回结果" min-width="190">
+          <template #default="{ row }">
+            <template v-if="row.status === 'APPROVED'">
+              <div>批准入账：<b class="success">¥{{ fmt(row.approvedAmount ?? row.amount) }}</b></div>
+              <div v-if="row.reviewRemark" class="small muted">备注：{{ row.reviewRemark }}</div>
+              <div class="small muted">{{ fmtTime(row.reviewedAt) }}</div>
+            </template>
+            <template v-else-if="row.status === 'REJECTED'">
+              <div class="small">原因：{{ row.rejectReason || '-' }}</div>
+              <div class="small muted">{{ fmtTime(row.reviewedAt) }}</div>
+            </template>
+            <span v-else class="muted">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <template v-if="row.status === 'WAITING_REVIEW'">
-              <el-button
-                type="primary"
-                size="small"
-                round
-                :loading="actingId === row.id"
-                :disabled="!!actingId && actingId !== row.id"
-                @click="approve(row)"
-              >通过</el-button>
-              <el-button
-                type="danger"
-                plain
-                size="small"
-                round
-                :loading="actingId === row.id"
-                :disabled="!!actingId && actingId !== row.id"
-                @click="reject(row)"
-              >驳回</el-button>
+              <el-button link type="primary" @click="openApprove(row)">审核通过</el-button>
+              <el-button link type="danger" @click="openReject(row)">驳回</el-button>
             </template>
             <span v-else class="muted">已处理</span>
           </template>
         </el-table-column>
+        <template #empty>
+          <div class="empty-box">{{ loading ? '加载中…' : '暂无充值单' }}</div>
+        </template>
       </el-table>
 
-      <div class="pager" v-if="total > size && !error">
+      <div class="pager-row">
         <el-pagination
-          v-model:current-page="page"
-          :page-size="size"
-          :total="total"
-          layout="prev, pager, next, total"
           background
+          layout="total, prev, pager, next"
+          :total="total"
+          :page-size="size"
+          :current-page="page"
+          @current-change="handlePage"
         />
       </div>
     </div>
+
+    <!-- 单笔通过 -->
+    <el-dialog v-model="approveDialog" title="审核通过充值单" width="520px" :close-on-click-modal="false">
+      <div v-if="approveRow" class="dialog-info">
+        <div>充值单：<b>{{ approveRow.rechargeNo }}</b> · 用户：{{ approveRow.username }}</div>
+        <div class="compare-grid">
+          <div><span class="muted">申请金额</span><b>¥{{ fmt(approveRow.amount) }}</b></div>
+          <div><span class="muted">用户填写实际转账</span><b>¥{{ fmt(approveRow.transferAmount) }}</b></div>
+          <div><span class="muted">转账备注/流水号</span><b class="mono">{{ approveRow.transferRemark || '未填写' }}</b></div>
+        </div>
+        <div v-if="isLarge(approveRow)" class="large-tip">
+          大额充值（≥ ¥500）：需超级管理员二次确认{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权审核' }}
+        </div>
+      </div>
+      <el-form label-position="top">
+        <el-form-item label="实际批准到账金额（元）" required>
+          <el-input v-model="approveForm.approvedAmount" inputmode="decimal" placeholder="按真实到账记录填写，可与申请金额不同">
+            <template #prefix>¥</template>
+          </el-input>
+          <div class="hint">例：用户申请 100，实际到账 1，则填 1 并按 1 入账；剩余不补。</div>
+        </el-form-item>
+        <el-form-item label="审核备注（可选）">
+          <el-input v-model="approveForm.remark" maxlength="200" show-word-limit placeholder="如：银行流水已核对" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="approving" @click="approveDialog = false">取消</el-button>
+        <el-button type="primary" :loading="approving" @click="submitApprove">确认批准入账</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量通过 -->
+    <el-dialog v-model="batchDialog" title="批量审核通过" width="760px" :close-on-click-modal="false">
+      <el-alert type="info" :closable="false" show-icon title="逐笔核对实际到账金额后再批准；每笔转账备注只能核销一次。" />
+      <el-table :data="batchRows" border size="small" style="margin-top: 12px">
+        <el-table-column prop="rechargeNo" label="充值单号" min-width="170" />
+        <el-table-column prop="username" label="用户" width="100" />
+        <el-table-column label="申请金额" width="100" align="right">
+          <template #default="{ row }">¥{{ fmt(row.amount) }}</template>
+        </el-table-column>
+        <el-table-column label="实际转账" width="100" align="right">
+          <template #default="{ row }">¥{{ fmt(row.transferAmount) }}</template>
+        </el-table-column>
+        <el-table-column prop="transferRemark" label="转账备注/流水号" min-width="130" />
+        <el-table-column label="实际批准金额（元）" width="170">
+          <template #default="{ row }">
+            <el-input v-model="row.approvedAmount" size="small" inputmode="decimal" />
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-alert v-if="batchErrors.length" type="error" :closable="false" show-icon title="部分充值单审核失败" style="margin-top: 12px">
+        <div v-for="(err, i) in batchErrors" :key="i">{{ err }}</div>
+      </el-alert>
+      <el-form label-position="top" style="margin-top: 12px">
+        <el-form-item label="批次备注（可选）">
+          <el-input v-model="batchRemark" maxlength="200" placeholder="如：已核对当日银行流水" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="batchSubmitting" @click="batchDialog = false">取消</el-button>
+        <el-button type="primary" :loading="batchSubmitting" @click="submitBatch">确认批量通过</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 驳回 -->
+    <el-dialog v-model="rejectDialog" title="驳回充值单" width="520px" :close-on-click-modal="false">
+      <div v-if="rejectRow" class="dialog-info">
+        充值单 <b>{{ rejectRow.rechargeNo }}</b> · 用户 {{ rejectRow.username }} · 申请 ¥{{ fmt(rejectRow.amount) }}
+      </div>
+      <el-form label-position="top">
+        <el-form-item label="常用驳回原因（可多选）">
+          <el-checkbox-group v-model="rejectReasons">
+            <el-checkbox v-for="r in rejectPresets" :key="r" :label="r">{{ r }}</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item label="补充说明（可选）">
+          <el-input v-model="rejectExtra" type="textarea" :rows="2" maxlength="160" show-word-limit placeholder="可补充具体情况，用户会看到完整驳回原因" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="rejecting" @click="rejectDialog = false">取消</el-button>
+        <el-button type="danger" :loading="rejecting" @click="submitReject">确认驳回</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
-.page-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--mm-space-3);
-  flex-wrap: wrap;
-  margin-bottom: var(--mm-space-4);
-}
-
-.filter-card {
-  padding: var(--mm-space-3) var(--mm-space-4);
-  margin-bottom: var(--mm-space-4);
-}
-
-.status-tabs {
-  display: flex;
-  gap: var(--mm-space-2);
-  flex-wrap: wrap;
-}
-
-.status-tab {
-  border: none;
-  background: transparent;
-  padding: var(--mm-space-2) var(--mm-space-3);
-  min-height: var(--mm-control-h-pc);
-  border-radius: var(--mm-radius-pill);
-  cursor: pointer;
-  font-size: var(--mm-font-sm);
-  color: var(--mm-text-2);
-  transition: all var(--mm-transition);
-}
-
-.status-tab:hover {
-  color: var(--mm-color-primary);
-  background: var(--mm-color-primary-soft);
-}
-
-.status-tab.active {
-  background: var(--mm-gradient-primary);
-  color: var(--mm-text-inverse);
-  font-weight: 600;
-  box-shadow: 0 3px 8px rgba(var(--mm-color-primary-rgb), 0.22);
-}
-
-.table-card {
-  padding: var(--mm-space-4);
-}
-
-.state-box {
-  min-height: 240px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-.strong {
-  font-weight: 600;
-  color: var(--mm-text-1);
-}
-
-.muted {
-  color: var(--mm-text-3);
-  font-size: var(--mm-font-xs);
-}
-
-.amount {
-  color: var(--mm-color-price);
-  font-weight: 700;
-  font-size: var(--mm-font-md);
-}
-
-.reject-text {
-  color: var(--mm-color-error);
-  font-size: var(--mm-font-xs);
-  word-break: break-all;
-}
-
-.pager {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--mm-space-4);
-}
-
-@media (max-width: 767px) {
-  .page-head :deep(.el-button) {
-    width: 100%;
-  }
-
-  .table-card {
-    padding: var(--mm-space-3);
-    overflow-x: auto;
-  }
-
-  .status-tab {
-    min-height: var(--mm-control-h);
-  }
-
-  .pager {
-    justify-content: center;
-  }
-}
+.page-wrap { padding-bottom: 24px; }
+.page-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 14px; }
+.page-head h2 { margin: 0 0 6px; font-size: 20px; }
+.sub { margin: 0; color: #6b7280; font-size: 13px; line-height: 1.6; }
+.head-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.tabs-row { margin-bottom: 12px; overflow-x: auto; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.small { font-size: 12px; line-height: 1.5; }
+.muted { color: #9ca3af; }
+.danger { color: #dc2626; font-weight: 600; }
+.success { color: #16a34a; }
+.pager-row { display: flex; justify-content: flex-end; margin-top: 14px; }
+.empty-box { padding: 30px 0; color: #9ca3af; }
+.dialog-info { margin-bottom: 14px; line-height: 1.7; }
+.compare-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; padding: 10px; background: #f8fafc; border-radius: 8px; }
+.compare-grid > div { display: flex; flex-direction: column; gap: 4px; }
+.large-tip { margin-top: 10px; padding: 8px 10px; background: #fff7ed; color: #b45309; border-radius: 6px; font-size: 13px; }
+.hint { margin-top: 4px; color: #9ca3af; font-size: 12px; line-height: 1.5; }
 </style>

@@ -19,6 +19,44 @@ const savingRoles = ref(false)
 
 const canManageRoles = () => store.hasPermission('admin:role:manage')
 
+const resetDialog = ref(false)
+const resetTarget = ref(null)
+const resetForm = reactive({ newPassword: '', confirmPassword: '' })
+const resetting = ref(false)
+
+function openReset (row) {
+  resetTarget.value = row
+  resetForm.newPassword = ''
+  resetForm.confirmPassword = ''
+  resetDialog.value = true
+}
+async function submitReset () {
+  if (resetting.value) return
+  if (resetForm.newPassword.length < 6 || resetForm.newPassword.length > 32) {
+    ElMessage.warning('新密码长度需为 6~32 位')
+    return
+  }
+  if (resetForm.newPassword !== resetForm.confirmPassword) {
+    ElMessage.warning('两次输入的密码不一致')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(`确定将用户 ${resetTarget.value.username} 的密码重置为新密码吗？用户需使用新密码重新登录。`, '重置密码', { type: 'warning' })
+  } catch {
+    return
+  }
+  resetting.value = true
+  try {
+    await adminApi.resetUserPassword(resetTarget.value.id, resetForm.newPassword)
+    ElMessage.success('密码已重置')
+    resetDialog.value = false
+  } catch (e) {
+    ElMessage.error(e?.message || '重置失败')
+  } finally {
+    resetting.value = false
+  }
+}
+
 async function load () {
   loading.value = true
   try {
@@ -113,11 +151,12 @@ onMounted(load)
         </template>
       </el-table-column>
       <el-table-column label="注册时间" width="170"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
-      <el-table-column label="操作" width="170" fixed="right">
+      <el-table-column label="操作" width="230" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="toggleStatus(row)">
             {{ row.status === 'NORMAL' ? '禁用' : '恢复' }}
           </el-button>
+          <el-button link type="warning" @click="openReset(row)">重置密码</el-button>
           <el-button v-if="canManageRoles()" link type="primary" @click="openRoles(row)">平台角色</el-button>
         </template>
       </el-table-column>
@@ -150,6 +189,23 @@ onMounted(load)
       <template #footer>
         <el-button @click="roleDialog = false">取消</el-button>
         <el-button type="primary" :loading="savingRoles" @click="saveRoles">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="resetDialog" title="重置用户密码" width="460px" :close-on-click-modal="false">
+      <div class="mm-muted mb12">目标用户：{{ resetTarget?.nickname || '-' }}（@{{ resetTarget?.username }}）</div>
+      <el-form label-position="top">
+        <el-form-item label="新密码（6~32 位）" required>
+          <el-input v-model="resetForm.newPassword" type="password" show-password maxlength="32" placeholder="请输入新密码" />
+        </el-form-item>
+        <el-form-item label="确认新密码" required>
+          <el-input v-model="resetForm.confirmPassword" type="password" show-password maxlength="32" placeholder="请再次输入新密码" @keyup.enter="submitReset" />
+        </el-form-item>
+      </el-form>
+      <el-alert type="warning" :closable="false" title="重置后原密码立即失效；操作会记入操作日志（不记录明文密码），请通过安全渠道告知用户。" />
+      <template #footer>
+        <el-button :disabled="resetting" @click="resetDialog = false">取消</el-button>
+        <el-button type="primary" :loading="resetting" @click="submitReset">确认重置</el-button>
       </template>
     </el-dialog>
   </div>

@@ -239,6 +239,7 @@ public class UserService {
     }
 
     public void assignPlatformRoles(Long operatorId, Long targetUserId, List<String> roleCodes) {
+        requireSuperAdmin(operatorId, "只有超级管理员可以修改用户角色");
         SysUser target = userMapper.findById(targetUserId);
         if (target == null) {
             throw new BusinessException("用户不存在");
@@ -270,7 +271,35 @@ public class UserService {
                 "platformRoles=" + wanted, WebUtils.currentIp());
     }
 
-    public void updateRolePermissions(Long roleId, List<Long> permissionIds) {
+    /** 超级管理员重置用户密码（不需要旧密码），记录操作日志但不记录明文密码 */
+    public void resetPassword(Long operatorId, Long targetUserId, String newPassword) {
+        if (newPassword == null || newPassword.length() < 6 || newPassword.length() > 32) {
+            throw new BusinessException("新密码长度需为 6~32 位");
+        }
+        SysUser target = userMapper.findById(targetUserId);
+        if (target == null) {
+            throw new BusinessException("用户不存在");
+        }
+        if (roleMapper.countUserRole(targetUserId, ROLE_SUPER_ADMIN) > 0 && !isSuperAdmin(operatorId)) {
+            throw new BusinessException(403, "只有超级管理员可以重置超级管理员账号密码");
+        }
+        userMapper.updatePassword(targetUserId, passwordEncoder.encode(newPassword));
+        auditService.record("USER_PASSWORD_RESET", "USER", targetUserId,
+                "管理员重置了用户密码", WebUtils.currentIp());
+    }
+
+    private boolean isSuperAdmin(Long userId) {
+        return userId != null && roleMapper.countUserRole(userId, ROLE_SUPER_ADMIN) > 0;
+    }
+
+    private void requireSuperAdmin(Long operatorId, String message) {
+        if (!isSuperAdmin(operatorId)) {
+            throw new BusinessException(403, message);
+        }
+    }
+
+    public void updateRolePermissions(Long operatorId, Long roleId, List<Long> permissionIds) {
+        requireSuperAdmin(operatorId, "只有超级管理员可以维护角色权限");
         SysRole role = roleMapper.findById(roleId);
         if (role == null) {
             throw new BusinessException("角色不存在");

@@ -8,6 +8,15 @@ const store = useUserStore()
 const loading = ref(true)
 const data = ref({})
 const dash = ref(null)
+const pending = ref({})
+const pendingItems = computed(() => [
+  { key: 'merchantApplications', label: '商家入驻待审核', to: '/admin/merchants', perm: 'admin:merchant:review' },
+  { key: 'shops', label: '店铺待审核', to: '/admin/shops', perm: 'admin:shop:manage' },
+  { key: 'products', label: '商品待审核', to: '/admin/products', perm: 'admin:product:review' },
+  { key: 'recharges', label: '充值单待审核', to: '/admin/wallet-recharges', perm: 'admin:finance:manage' },
+  { key: 'aftersales', label: '售后待处理', to: '/admin/aftersales', perm: 'admin:aftersale:manage' }
+].filter(i => Number(pending.value[i.key] || 0) > 0 && store.hasPermission(i.perm)))
+const pendingTotal = computed(() => pendingItems.value.reduce((s, i) => s + Number(pending.value[i.key] || 0), 0))
 const exporting = ref(false)
 
 const cards = computed(() => [
@@ -55,9 +64,10 @@ async function exportFinance () {
 
 onMounted(async () => {
   try {
-    const [overview, dashboard] = await Promise.allSettled([adminApi.overview(), adminApi.dashboard()])
+    const [overview, dashboard, pendingCounts] = await Promise.allSettled([adminApi.overview(), adminApi.dashboard(), adminApi.pendingCounts()])
     if (overview.status === 'fulfilled') data.value = overview.value || {}
     if (dashboard.status === 'fulfilled') dash.value = dashboard.value
+    if (pendingCounts.status === 'fulfilled') pending.value = pendingCounts.value || {}
   } finally {
     loading.value = false
   }
@@ -72,6 +82,15 @@ onMounted(async () => {
         <div class="mm-muted">交易、用户与店铺经营概况</div>
       </div>
       <el-button v-if="dash" :loading="exporting" type="primary" plain round @click="exportFinance">导出本月对账 CSV</el-button>
+    </div>
+
+    <div v-if="pendingTotal > 0" class="mm-card pending-panel">
+      <div class="pending-title">待审核 / 待处理提醒（共 {{ pendingTotal }} 项）</div>
+      <div class="pending-tags">
+        <el-button v-for="i in pendingItems" :key="i.key" type="warning" plain round @click="$router.push(i.to)">
+          {{ i.label }} <b class="pending-num">{{ pending[i.key] }}</b>
+        </el-button>
+      </div>
     </div>
 
     <!-- 核心交易指标 -->
@@ -177,6 +196,10 @@ onMounted(async () => {
 
 <style scoped>
 .overview-page { padding-bottom: 28px; }
+.pending-panel { padding: 14px 16px; margin-bottom: 16px; border-left: 4px solid #f59e0b; }
+.pending-title { font-weight: 700; margin-bottom: 10px; }
+.pending-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.pending-num { margin-left: 4px; color: #dc2626; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 16px 0; }
 .kpi-card { background: #fff; border-radius: 16px; padding: 18px 20px; box-shadow: var(--mm-shadow-1); border: 1px solid #f1eee9; transition: all .2s; }

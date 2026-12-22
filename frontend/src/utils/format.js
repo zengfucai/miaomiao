@@ -4,6 +4,8 @@ export const roleLabels = {
   SHOP_OWNER: '店铺负责人',
   SHOP_STAFF: '店铺员工',
   SUPER_ADMIN: '超级管理员',
+  PLATFORM_OPERATOR: '平台运营',
+  PLATFORM_FINANCE: '平台财务',
   PLATFORM_ADMIN: '平台管理员',
   OPERATOR: '运营人员',
   FINANCE: '财务人员',
@@ -41,7 +43,13 @@ export const actionLabels = {
   FREIGHT_TEMPLATE_DISABLE: '停用运费模板',
   WALLET_RECHARGE_APPROVE: '通过充值审核',
   WALLET_RECHARGE_REJECT: '驳回充值审核',
-  AFTERSALE_PLATFORM_RESOLVE: '平台介入处理售后'
+  AFTERSALE_PLATFORM_RESOLVE: '平台介入处理售后',
+  RECHARGE_APPROVE: '通过充值审核',
+  RECHARGE_REJECT: '驳回充值审核',
+  WALLET_ADJUST: '人工调整喵币',
+  USER_PASSWORD_RESET: '重置用户密码',
+  ORDER_STATUS_UPDATE: '修改订单状态',
+  ORDER_FORCE_REFUND: '订单强制退款'
 }
 
 export const resourceLabels = {
@@ -53,6 +61,7 @@ export const resourceLabels = {
   FREIGHT_TEMPLATE: '运费模板',
   RECHARGE_ORDER: '充值单',
   AFTERSALE: '售后单',
+  RECHARGE: '充值单',
   ORDER: '订单'
 }
 

@@ -32,7 +32,7 @@ const myOrders = ref([])
 // 「我已转账」弹窗：填写实际转账金额与时间
 const confirmDialog = ref(false)
 const canceling = ref(false)
-const transferForm = ref({ transferAmount: '', transferTime: '' })
+const transferForm = ref({ transferAmount: '', transferTime: '', transferRemark: '' })
 
 const channels = [
   { key: 'WECHAT', label: '微信支付', icon: '💚', tip: '打开微信扫一扫，转账到下方收款码' },
@@ -148,7 +148,8 @@ function openConfirmDialog () {
   if (!currentOrder.value || confirming.value) return
   transferForm.value = {
     transferAmount: fmt(currentOrder.value.amount),
-    transferTime: nowText()
+    transferTime: nowText(),
+    transferRemark: currentOrder.value.rechargeNo || ''
   }
   confirmDialog.value = true
 }
@@ -164,11 +165,17 @@ async function submitConfirmTransfer () {
     ElMessage.warning('请选择实际转账时间')
     return
   }
+  const transferRemark = String(transferForm.value.transferRemark ?? '').trim()
+  if (transferRemark.length < 4 || transferRemark.length > 100) {
+    ElMessage.warning('请填写 4~100 个字符的转账备注/流水号，每笔转账只能核销一次')
+    return
+  }
   confirming.value = true
   try {
     const order = await walletApi.confirmTransfer(currentOrder.value.id, {
       transferAmount: Number(rawAmt),
-      transferTime: transferForm.value.transferTime
+      transferTime: transferForm.value.transferTime,
+      transferRemark
     })
     currentOrder.value = order
     confirmDialog.value = false
@@ -455,6 +462,10 @@ onMounted(() => {
             </div>
             <div v-if="o.transferAmount != null" class="my-extra">
               实际转账：¥{{ fmt(o.transferAmount) }}<template v-if="o.transferTime"> · {{ fmtTime(o.transferTime) }}</template>
+              <template v-if="o.transferRemark"> · 备注/流水号：{{ o.transferRemark }}</template>
+            </div>
+            <div v-if="o.status === 'APPROVED' && o.approvedAmount != null" class="my-extra">
+              实际批准到账：¥{{ fmt(o.approvedAmount) }}
             </div>
             <div v-if="o.status === 'REJECTED'" class="my-reject">
               驳回原因：{{ o.rejectReason || '未填写驳回原因' }}
@@ -489,7 +500,7 @@ onMounted(() => {
           >
             <template #prefix>¥</template>
           </el-input>
-          <div class="form-hint">须与上方充值金额一致，否则审核会被驳回</div>
+          <div class="form-hint">请按真实转账金额填写；若少转，管理员会按实际到账金额批准，不会自动补足差额</div>
         </el-form-item>
         <el-form-item label="实际转账时间（北京时间）" required>
           <el-date-picker
@@ -503,6 +514,15 @@ onMounted(() => {
             :clearable="false"
           />
           <div class="form-hint">请以转账凭证上的北京时间为准（UTC+8）</div>
+        </el-form-item>
+        <el-form-item label="转账备注 / 流水号（必填，每笔转账只能核销一次）" required>
+          <el-input
+            v-model="transferForm.transferRemark"
+            size="large"
+            maxlength="100"
+            placeholder="请填写银行转账备注中的单号或流水号（建议备注充值单号）"
+          />
+          <div class="form-hint">同一笔转账备注/流水号不能用于两张充值单；请勿重复填写。</div>
         </el-form-item>
       </el-form>
       <template #footer>

@@ -1,12 +1,34 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '../stores/user'
+import { adminApi } from '../api'
 
 const store = useUserStore()
 const router = useRouter()
 const route = useRoute()
+const pending = ref({})
+
+async function loadPending () {
+  try {
+    pending.value = await adminApi.pendingCounts() || {}
+  } catch (e) {
+    pending.value = {}
+  }
+}
+
+const badgeMap = {
+  '/admin/merchants': 'merchantApplications',
+  '/admin/shops': 'shops',
+  '/admin/products': 'products',
+  '/admin/wallet-recharges': 'recharges',
+  '/admin/aftersales': 'aftersales',
+  '/admin/orders': 'refunds'
+}
+
+onMounted(loadPending)
+watch(() => route.path, loadPending)
 
 const menus = computed(() => {
   const items = [
@@ -17,6 +39,7 @@ const menus = computed(() => {
     { label: '店铺管理', path: '/admin/shops', permission: 'admin:shop:manage' },
     { label: '商品审核', path: '/admin/products', permission: 'admin:product:review' },
     { label: '喵币充值审核', path: '/admin/wallet-recharges', permission: 'admin:finance:manage' },
+    { label: '喵币账户管理', path: '/admin/wallet-users', permission: 'admin:wallet:adjust' },
     { label: '财务结算对账', path: '/admin/finance', permission: 'admin:finance:manage' },
     { label: '订单管理', path: '/admin/orders', permission: 'admin:overview:view' },
     { label: '售后介入处理', path: '/admin/aftersales', permission: 'admin:aftersale:manage' },
@@ -60,7 +83,8 @@ async function handleLogout () {
           class="side-item"
           :class="{ active: route.path === m.path }"
         >
-          {{ m.label }}
+          <span>{{ m.label }}</span>
+          <span v-if="badgeMap[m.path] && pending[badgeMap[m.path]] > 0" class="pending-badge">{{ pending[badgeMap[m.path]] }}</span>
         </router-link>
       </aside>
       <main class="content">
@@ -192,6 +216,28 @@ async function handleLogout () {
   font-weight: 700;
 }
 
+.pending-badge {
+  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .side-item.active::before {
   content: '';
   position: absolute;
@@ -274,7 +320,29 @@ async function handleLogout () {
     color: var(--mm-text-inverse);
   }
 
-  .side-item.active::before {
+  .pending-badge {
+  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.side-item.active::before {
     display: none;
   }
 

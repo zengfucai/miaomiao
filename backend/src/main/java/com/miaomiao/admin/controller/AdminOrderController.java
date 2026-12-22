@@ -2,6 +2,8 @@ package com.miaomiao.admin.controller;
 
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.order.service.OrderService;
+import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.RequirePermission;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,6 +21,7 @@ import java.util.Map;
 public class AdminOrderController {
 
     private final JdbcTemplate jdbc;
+    private final OrderService orderService;
 
     @GetMapping
     public ApiResponse<PageResult<Map<String, Object>>> list(@RequestParam(required = false) String keyword,
@@ -43,7 +46,7 @@ public class AdminOrderController {
         pageArgs.add(s);
         pageArgs.add((p - 1) * s);
         String sql = """
-                SELECT m.id, m.order_no, m.user_id, m.status, m.payable_amount, m.paid_amount, m.refunded_amount,
+                SELECT m.id, m.order_no, m.user_id, m.status, m.payable_amount, m.paid_amount, m.refunded_amount, m.payment_method,
                        m.created_at, m.paid_at, u.username, u.nickname,
                        (SELECT COUNT(*) FROM order_sub sub WHERE sub.order_id = m.id) AS shop_count,
                        (SELECT COUNT(*) FROM order_item it JOIN order_sub sub ON sub.id = it.sub_order_id WHERE sub.order_id = m.id) AS item_count
@@ -60,6 +63,7 @@ public class AdminOrderController {
             m.put("payableAmount", rs.getBigDecimal("payable_amount"));
             m.put("paidAmount", rs.getBigDecimal("paid_amount"));
             m.put("refundedAmount", rs.getBigDecimal("refunded_amount"));
+            m.put("paymentMethod", rs.getString("payment_method"));
             m.put("createdAt", rs.getTimestamp("created_at"));
             m.put("paidAt", rs.getTimestamp("paid_at"));
             m.put("shopCount", rs.getInt("shop_count"));
@@ -90,6 +94,25 @@ public class AdminOrderController {
             sub.put("deliveries", jdbc.queryForList("SELECT * FROM order_delivery WHERE sub_order_id = ? ORDER BY id", subId));
         }
         result.put("subs", subs);
+        result.put("logs", jdbc.queryForList(
+                "SELECT * FROM order_status_log WHERE order_id = ? ORDER BY id DESC", id));
         return ApiResponse.ok(result);
+    }
+
+    /** 后台改状态：待支付可取消，已支付可纠正为已发货/已完成 */
+    @PostMapping("/{id}/status")
+    @RequirePermission("admin:order:manage")
+    public ApiResponse<Map<String, Object>> updateStatus(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        String status = body == null || body.get("status") == null ? null : body.get("status").toString();
+        String reason = body == null || body.get("reason") == null ? null : body.get("reason").toString();
+        return ApiResponse.ok(orderService.adminUpdateStatus(AuthContext.currentUserId(), id, status, reason));
+    }
+
+    /** 后台强制退款：仅超级管理员，退剩余实付（含运费）到喵币钱包 */
+    @PostMapping("/{id}/force-refund")
+    @RequirePermission("admin:order:refund")
+    public ApiResponse<Map<String, Object>> forceRefund(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        String reason = body == null || body.get("reason") == null ? null : body.get("reason").toString();
+        return ApiResponse.ok(orderService.adminForceRefund(AuthContext.currentUserId(), id, reason));
     }
 }

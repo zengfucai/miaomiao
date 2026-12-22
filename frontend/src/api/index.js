@@ -84,6 +84,15 @@ export const adminApi = {
   orderDetail (id) {
     return http.get('/admin/orders/' + id)
   },
+  updateOrderStatus (id, status, reason) {
+    return http.post(`/admin/orders/${id}/status`, { status, reason })
+  },
+  forceRefundOrder (id, reason) {
+    return http.post(`/admin/orders/${id}/force-refund`, { reason })
+  },
+  pendingCounts () {
+    return http.get('/admin/pending-counts')
+  },
   riskOverview () {
     return http.get('/admin/risk/overview')
   },
@@ -107,6 +116,9 @@ export const adminApi = {
   },
   updateUserStatus (id, status) {
     return http.put(`/admin/users/${id}/status`, { status })
+  },
+  resetUserPassword (id, newPassword) {
+    return http.put(`/admin/users/${id}/reset-password`, { newPassword })
   },
   assignRoles (id, roleCodes) {
     return http.put(`/admin/users/${id}/platform-roles`, { roleCodes })
@@ -482,11 +494,23 @@ export const adminWalletApi = {
   rechargeOrders (params) {
     return http.get('/admin/wallet/recharge-orders', { params })
   },
-  approve (id) {
-    return http.post(`/admin/wallet/recharge-orders/${id}/approve`)
+  approve (id, data) {
+    return http.post(`/admin/wallet/recharge-orders/${id}/approve`, data || {})
+  },
+  batchApprove (data) {
+    return http.post('/admin/wallet/recharge-orders/batch-approve', data)
   },
   reject (id, reason) {
     return http.post(`/admin/wallet/recharge-orders/${id}/reject`, { reason })
+  },
+  users (params) {
+    return http.get('/admin/wallet/users', { params })
+  },
+  userRecords (userId, params) {
+    return http.get(`/admin/wallet/users/${userId}/records`, { params })
+  },
+  adjust (userId, data) {
+    return http.post(`/admin/wallet/users/${userId}/adjust`, data)
   }
 }
 
