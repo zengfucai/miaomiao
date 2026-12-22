@@ -125,7 +125,8 @@ jobs:
           # （避免 DataInitializer 等启动后置步骤失败时，探针在进程退出前瞬时通过造成误判）
           HEALTH_URL="http://127.0.0.1:${SERVER_PORT:-8080}/actuator/health/liveness"
           HEALTH_OK=0
-          for i in $(seq 1 30); do
+          # 生产实例冷启动（DataInitializer/迁移后首次加载）可能超过 60 秒，给足 180 秒
+          for i in $(seq 1 90); do
             if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 3 "$HEALTH_URL" 2>/dev/null | grep -q '"status":"UP"'; then
               HEALTH_OK=1
               break
