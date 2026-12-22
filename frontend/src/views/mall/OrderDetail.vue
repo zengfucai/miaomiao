@@ -1,10 +1,10 @@
-﻿<script setup>
+<script setup>
 import { resolveFileUrl } from '../../config'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
-import { orderApi, walletApi } from '../../api'
+import { operationApi, orderApi, walletApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -145,6 +145,68 @@ const asRefundPreview = computed(() => {
   return Number(asItem.value.unitPrice || 0) * Number(asForm.quantity || 1)
 })
 
+const reviewDialog = ref(false)
+const reviewItem = ref(null)
+const reviewSub = ref(null)
+const reviewSubmitting = ref(false)
+const reviewForm = reactive({ rating: 5, content: '', anonymous: false })
+const reviewedItemIds = ref(new Set())
+const reviewLoaded = ref(false)
+const reviewRateTexts = ['非常差', '较差', '一般', '满意', '非常满意']
+
+function openReview (item, sub) {
+  if (reviewedItemIds.value.has(Number(item.id))) return
+  reviewItem.value = item
+  reviewSub.value = sub
+  reviewForm.rating = 5
+  reviewForm.content = ''
+  reviewForm.anonymous = false
+  reviewDialog.value = true
+}
+
+async function loadReviewedItems (orderId) {
+  reviewLoaded.value = false
+  try {
+    const res = await operationApi.myReviews({ page: 1, size: 50 })
+    const list = res?.list || []
+    reviewedItemIds.value = new Set(
+      list
+        .filter(r => Number(r.orderId) === Number(orderId) && r.orderItemId != null)
+        .map(r => Number(r.orderItemId))
+    )
+  } catch (e) {
+    reviewedItemIds.value = new Set()
+  } finally {
+    reviewLoaded.value = true
+  }
+}
+
+async function submitReview () {
+  if (!order.value || !reviewItem.value || reviewSubmitting.value) return
+  if (!reviewForm.rating) {
+    ElMessage.warning('请选择商品评分')
+    return
+  }
+  reviewSubmitting.value = true
+  try {
+    await operationApi.createReviews(order.value.id, [{
+      orderItemId: reviewItem.value.id,
+      rating: reviewForm.rating,
+      content: reviewForm.content.trim(),
+      anonymous: reviewForm.anonymous
+    }])
+    ElMessage.success('评价提交成功')
+    const next = new Set(reviewedItemIds.value)
+    next.add(Number(reviewItem.value.id))
+    reviewedItemIds.value = next
+    reviewDialog.value = false
+  } catch (e) {
+    ElMessage.error(e?.message || '评价提交失败')
+  } finally {
+    reviewSubmitting.value = false
+  }
+}
+
 const meta = computed(() => statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '📦', desc: '' })
 const remaining = computed(() => {
   if (!order.value || order.value.status !== 'PENDING_PAYMENT' || !deadline.value) return 0
@@ -181,6 +243,7 @@ async function load () {
   try {
     const data = await orderApi.detail(route.params.id)
     applyOrder(data)
+    loadReviewedItems(data.id)
     syncLogistics(data)
   } catch (e) {
     error.value = true
@@ -513,6 +576,15 @@ onBeforeUnmount(() => {
                       type="warning"
                       @click="openAftersale(item, sub)"
                     >申请售后</el-button>
+                    <el-button
+                      v-if="reviewLoaded && sub.status === 'COMPLETED' && !reviewedItemIds.has(Number(item.id))"
+                      size="small"
+                      round
+                      plain
+                      type="primary"
+                      @click="openReview(item, sub)"
+                    >评价商品</el-button>
+                    <el-tag v-else-if="reviewLoaded && sub.status === 'COMPLETED' && reviewedItemIds.has(Number(item.id))" size="small" type="success" effect="plain">已评价</el-tag>
                   </div>
                 </div>
               </div>
@@ -671,6 +743,33 @@ onBeforeUnmount(() => {
         <el-button type="primary" :loading="asSubmitting" @click="submitAftersale">提交申请</el-button>
       </template>
     </el-dialog>
+
+    <!-- 商品评价弹窗 -->
+    <el-dialog v-model="reviewDialog" title="评价商品" width="480px" append-to-body>
+      <div v-if="reviewItem" class="rv-product">🏷️ {{ reviewItem.spuName }}</div>
+      <el-form label-position="top">
+        <el-form-item label="商品评分" required>
+          <el-rate v-model="reviewForm.rating" show-text :texts="reviewRateTexts" />
+        </el-form-item>
+        <el-form-item label="评价内容（选填）">
+          <el-input
+            v-model="reviewForm.content"
+            type="textarea"
+            :rows="4"
+            maxlength="500"
+            show-word-limit
+            placeholder="说说商品质量、物流或使用体验，帮助其他买家参考"
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="reviewForm.anonymous">匿名评价</el-checkbox>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewDialog = false">取消</el-button>
+        <el-button type="primary" :loading="reviewSubmitting" @click="submitReview">提交评价</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -726,6 +825,14 @@ onBeforeUnmount(() => {
   color: var(--mm-text-1);
   word-break: break-all;
   line-height: 1.6;
+}
+.rv-product {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--mm-bg-subtle);
+  color: var(--mm-text-1);
+  font-weight: 600;
 }
 .item-extra {
   margin-top: 8px;

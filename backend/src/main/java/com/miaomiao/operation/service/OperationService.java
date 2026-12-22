@@ -420,7 +420,7 @@ public class OperationService {
         int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 50);
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review WHERE user_id = ?", Long.class, userId);
         List<Map<String, Object>> list = jdbcTemplate.queryForList("""
-                SELECT pr.id, pr.order_id AS orderId, pr.spu_id AS spuId, pr.rating, pr.content,
+                SELECT pr.id, pr.order_id AS orderId, pr.order_item_id AS orderItemId, pr.spu_id AS spuId, pr.rating, pr.content,
                        pr.images_json AS imagesJson, pr.reply, pr.replied_at AS repliedAt,
                        pr.created_at AS createdAt, oi.spu_name AS spuName, oi.sku_code AS skuCode
                 FROM product_review pr JOIN order_item oi ON oi.id = pr.order_item_id
