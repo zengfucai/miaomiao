@@ -88,7 +88,7 @@ onMounted(load)
       <el-button type="primary" @click="search">查询</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="list">
+    <el-table v-loading="loading" :data="loading ? [] : list" :empty-text="loading ? '加载中…' : '暂无数据'">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column label="用户" min-width="150">
         <template #default="{ row }">

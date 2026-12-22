@@ -11,6 +11,7 @@ import com.miaomiao.merchant.mapper.MerchantApplicationMapper;
 import com.miaomiao.merchant.mapper.MerchantMapper;
 import com.miaomiao.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ public class MerchantService {
     private final MerchantApplicationMapper applicationMapper;
     private final UserService userService;
     private final AuditService auditService;
+    private final JdbcTemplate jdbcTemplate;
 
     @Transactional
     public MerchantApplication apply(Long userId, MerchantApplyRequest req) {
@@ -114,6 +116,10 @@ public class MerchantService {
         merchantMapper.insert(merchant);
 
         userService.grantRole(app.getUserId(), UserService.ROLE_MERCHANT, "MEMBER");
+        jdbcTemplate.update("""
+                INSERT INTO notification(user_id, type, title, content, biz_type, biz_id)
+                VALUES(?, 'SYSTEM', '商家入驻审核已通过', '恭喜！您的商家入驻申请已通过审核，请前往商家工作台创建店铺并完成店铺审核。', 'MERCHANT', ?)
+                """, app.getUserId(), merchant.getId());
         auditService.record("MERCHANT_APPROVE", "MERCHANT_APPLICATION", applicationId,
                 "merchantId=" + merchant.getId() + ", userId=" + app.getUserId(), WebUtils.currentIp());
         return merchant;

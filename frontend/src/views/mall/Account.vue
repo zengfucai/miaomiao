@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { userApi, walletApi } from '../../api'
+import { userApi, walletApi, operationApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { roleLabel, formatTime } from '../../utils/format'
@@ -16,6 +16,7 @@ const pwdRef = ref()
 const savingProfile = ref(false)
 const savingPwd = ref(false)
 
+const couponEnabled = ref(false)
 const walletLoading = ref(true)
 const walletError = ref(false)
 const walletBalance = ref(0)
@@ -39,7 +40,7 @@ const quickLinks = computed(() => [
   { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
   { label: '收藏与足迹', desc: '收藏夹与最近浏览', icon: '♥', to: '/favorites' },
   { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
-  { label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' },
+  ...(couponEnabled.value ? [{ label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' }] : []),
   { label: '收货地址', desc: '管理常用地址', icon: '📍', to: '/addresses' },
   { label: '售后记录', desc: '退款退货进度', icon: '🛠️', to: '/aftersales' }
 ])
@@ -108,6 +109,7 @@ async function handleLogout () {
 
 onMounted(async () => {
   loadWallet()
+  operationApi.availableCoupons().then((c) => { couponEnabled.value = Array.isArray(c) && c.length > 0 }).catch(() => {})
   await store.fetchMe(true)
   if (store.user) {
     profile.nickname = store.user.nickname || ''

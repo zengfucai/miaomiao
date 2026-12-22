@@ -10,6 +10,7 @@ import { onSocketMessage, socketState } from '../utils/chatSocket'
 import MmSearchBar from '../components/ui/MmSearchBar.vue'
 import { useBreakpoint } from '../composables/useBreakpoint'
 
+
 const store = useUserStore()
 const cartStore = useCartStore()
 const router = useRouter()
@@ -22,6 +23,8 @@ const chatUnread = ref(0)
 const hotSearch = ref([])
 let offSocket = null
 let unreadTimer = null
+let badgesHandler = null
+const couponEnabled = ref(true)
 
 const navItems = computed(() => {
   const items = [
@@ -32,7 +35,7 @@ const navItems = computed(() => {
     items.push({ label: '我的订单', path: '/orders' })
     items.push({ label: `消息${notifyUnread.value ? ' (' + notifyUnread.value + ')' : ''}`, path: '/notifications' })
     items.push({ label: `聊天${chatUnread.value ? ' (' + chatUnread.value + ')' : ''}`, path: '/chat' })
-    items.push({ label: '优惠券', path: '/coupons' })
+    if (couponEnabled.value) items.push({ label: '优惠券', path: '/coupons' })
   }
   return items
 })
@@ -93,6 +96,10 @@ watch(
   () => route.path,
   () => {
     if (route.path !== '/products') keyword.value = ''
+    if (store.isLogin) {
+      cartStore.refreshCount()
+      refreshUnread()
+    }
   }
 )
 
@@ -138,6 +145,12 @@ function handleSocketMessage (payload) {
 
 onMounted(async () => {
   mallApi.home().then((h) => { hotSearch.value = h?.hotKeywords || [] }).catch(() => {})
+  try {
+    const coupons = await operationApi.availableCoupons()
+    couponEnabled.value = Array.isArray(coupons) && coupons.length > 0
+  } catch (e) { couponEnabled.value = false }
+  badgesHandler = () => { if (store.isLogin) { cartStore.refreshCount(); refreshUnread() } }
+  window.addEventListener('mm:badges-refresh', badgesHandler)
   await store.fetchMe()
   if (store.isLogin) {
     cartStore.refreshCount()
@@ -150,6 +163,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (badgesHandler) window.removeEventListener('mm:badges-refresh', badgesHandler)
   if (offSocket) offSocket()
   if (unreadTimer) { clearInterval(unreadTimer); unreadTimer = null }
 })

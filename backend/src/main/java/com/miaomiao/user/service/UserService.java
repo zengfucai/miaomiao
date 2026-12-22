@@ -17,6 +17,7 @@ import com.miaomiao.user.mapper.RoleMapper;
 import com.miaomiao.user.mapper.UserMapper;
 import com.miaomiao.wallet.mapper.WalletMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,7 @@ public class UserService {
     private final AuditService auditService;
     private final com.miaomiao.security.LoginRateLimiter loginRateLimiter;
     private final WalletMapper walletMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     // ------------------------------------------------------------------
     // 注册 / 登录
@@ -71,6 +73,11 @@ public class UserService {
         if (ROLE_MERCHANT.equals(roleType)) {
             grantRole(user.getId(), ROLE_MERCHANT, "MEMBER");
         }
+        // 新账号欢迎通知，便于用户第一时间找到消息中心
+        jdbcTemplate.update("""
+                INSERT INTO notification(user_id, type, title, content, biz_type, biz_id)
+                VALUES(?, 'SYSTEM', '欢迎加入喵喵购物', '欢迎来到喵喵购物！完善收货地址后即可下单，遇到问题可随时联系客服。', 'SYSTEM', NULL)
+                """, user.getId());
 
         Map<String, Object> data = new HashMap<>();
         data.put("userId", user.getId());

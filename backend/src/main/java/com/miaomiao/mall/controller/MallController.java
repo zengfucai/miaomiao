@@ -2,6 +2,8 @@ package com.miaomiao.mall.controller;
 
 import com.miaomiao.catalog.entity.ProductCategory;
 import com.miaomiao.catalog.service.CatalogService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
@@ -12,9 +14,11 @@ import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.mall.service.MallPersonalService;
 import com.miaomiao.shop.mapper.ShopMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.util.*;
 
 @RestController
@@ -27,10 +31,20 @@ public class MallController {
     private final ProductService productService;
     private final ShopMapper shopMapper;
     private final MallPersonalService personalService;
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
+    private static final String HOME_CACHE_KEY = "mall:home:v1";
 
     @PublicApi
     @GetMapping("/home")
     public ApiResponse<Map<String, Object>> home() {
+        // 首页聚合接口读取量大，Redis 缓存 30 秒，异常时自动回源数据库
+        try {
+            String cached = redisTemplate.opsForValue().get(HOME_CACHE_KEY);
+            if (cached != null && !cached.isBlank()) {
+                return ApiResponse.ok(objectMapper.readValue(cached, new TypeReference<Map<String, Object>>() {}));
+            }
+        } catch (Exception ignored) { /* 缓存不可用时降级直查 */ }
         Map<String, String> cfg = loadConfig();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("siteName", cfg.getOrDefault("site.name", "喵喵购物"));
@@ -55,6 +69,9 @@ public class MallController {
         result.put("newProducts", newProducts);
         result.put("shops", listOpenShops(8));
         result.put("totalOnSale", productService.publicList(null, null, null, null, null, "new", 1, 1).getTotal());
+        try {
+            redisTemplate.opsForValue().set(HOME_CACHE_KEY, objectMapper.writeValueAsString(result), Duration.ofSeconds(30));
+        } catch (Exception ignored) { /* 缓存失败不影响首页返回 */ }
         return ApiResponse.ok(result);
     }
 

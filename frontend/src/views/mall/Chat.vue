@@ -11,7 +11,7 @@
           <span class="dot" />
           {{ socketState === 'connected' ? '实时连接中' : socketState === 'connecting' ? '连接中…' : '离线（自动重连）' }}
         </div>
-        <el-empty v-if="!conversations.length" :image-size="70" description="暂无会话，点击右上角发起对话" />
+        <el-empty v-if="!conversations.length && !activePeer" :image-size="70" description="暂无会话，点击右上角发起对话" />
         <div v-else class="conv-list">
           <div
             v-for="c in conversations"
@@ -251,7 +251,7 @@ async function onSocketEvent (payload) {
     const fromId = Number(m.senderId)
     if (fromId === Number(activePeer.value)) {
       appendMessage({ ...m, isMine: false })
-      chatApi.markRead(fromId).catch(() => {})
+      chatApi.markRead(fromId).then(() => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('mm:badges-refresh')) }).catch(() => {})
       sendSocketPayload({ type: 'READ', peerId: fromId })
     }
     loadConversations()

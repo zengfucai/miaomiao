@@ -862,3 +862,18 @@ img {
     max-width: 100%;
   }
 }
+/* 后台宽表格：保证列不被固定操作列遮挡，并明确提供横向滚动 */
+@media (min-width: 769px) {
+  .content .mm-card {
+    overflow-x: auto;
+  }
+  .content .mm-card > .el-table,
+  .content .el-table {
+    min-width: 1080px;
+  }
+  .content .el-table th.el-table-fixed-column--right,
+  .content .el-table td.el-table-fixed-column--right {
+    background: var(--mm-bg-card, #fff);
+    box-shadow: -6px 0 10px -8px rgba(0, 0, 0, .25);
+  }
+}

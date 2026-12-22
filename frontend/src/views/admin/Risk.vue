@@ -57,6 +57,8 @@ onMounted(load)
 
 <template>
   <div v-loading="loading" class="risk-page">
+    <div v-if="loading" class="mm-card" style="min-height: 420px"></div>
+    <div v-else>
     <div class="page-head">
       <div>
         <h2 class="mm-title">风控与系统运维</h2>
@@ -149,6 +151,7 @@ onMounted(load)
         </el-table-column>
       </el-table>
       <div v-else class="empty-tip">近 7 天暂无订单</div>
+    </div>
     </div>
   </div>
 </template>

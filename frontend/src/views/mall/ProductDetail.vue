@@ -216,6 +216,7 @@ async function toggleFavorite () {
       : await personalApi.favorite(route.params.id)
     favorited.value = !!r?.favorited
     ElMessage.success(favorited.value ? '已加入收藏' : '已取消收藏')
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('mm:badges-refresh'))
   } catch (e) {
     ElMessage.error(e.message || '操作失败，请稍后再试')
   } finally {
@@ -452,7 +453,7 @@ onMounted(load)
               立即购买
             </MmButton>
             <div class="action-sub">
-              <MmButton type="text" size="sm" class="btn-fav" :loading="favLoading" @click="toggleFavorite">
+              <MmButton type="text" size="sm" :class="{ active: favorited }" class="btn-fav" :loading="favLoading" @click="toggleFavorite">
                 {{ favorited ? '♥ 已收藏' : '♡ 收藏' }}
               </MmButton>
               <MmButton type="text" size="sm" class="btn-service" :disabled="!shop.id" @click="contactShop">
@@ -874,8 +875,16 @@ onMounted(load)
 }
 
 .actions .btn-fav {
-  color: var(--mm-color-primary);
+  color: var(--mm-text-2);
   padding-left: 0;
+}
+
+.actions .btn-fav.active {
+  color: #e5484d;
+}
+
+.ma-fav:not(.active) {
+  color: var(--mm-text-2);
 }
 
 .actions .btn-service {

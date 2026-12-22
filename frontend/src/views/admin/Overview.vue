@@ -79,7 +79,7 @@ onMounted(async () => {
       <div class="kpi-card main">
         <div class="kpi-label">累计净成交额</div>
         <div class="kpi-value">{{ money(ov.netSales) }}</div>
-        <div class="kpi-sub">今日成交 {{ money(ov.todaySales) }}</div>
+        <div class="kpi-sub">今日成交 {{ money(ov.todaySales) }} · 含运费、已扣退款</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">有效订单数</div>

@@ -8,6 +8,7 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
+import { refreshHeaderBadges } from '../../utils/badges'
 
 const router = useRouter()
 const { isMobile } = useBreakpoint()
@@ -71,6 +72,7 @@ async function readAll () {
     unread.value = 0
     categoryCounts.value = { all: 0, order: 0, aftersale: 0, wallet: 0, coupon: 0, system: 0 }
     ElMessage.success('全部标为已读')
+    refreshHeaderBadges()
   } catch (e) {
     ElMessage.error('操作失败，请稍后再试')
   } finally {

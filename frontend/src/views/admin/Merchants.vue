@@ -61,7 +61,7 @@ onMounted(load)
       </el-radio-group>
     </div>
 
-    <el-table v-loading="loading" :data="list">
+    <el-table v-loading="loading" :data="loading ? [] : list" :empty-text="loading ? '加载中…' : '暂无数据'">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="merchantName" label="商家名称" min-width="140" />
       <el-table-column prop="applicantUsername" label="申请人" width="120" />

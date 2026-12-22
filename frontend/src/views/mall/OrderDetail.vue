@@ -98,6 +98,14 @@ const statusMeta = {
   CANCELLED: { text: '已取消', type: 'info', icon: '🚫', desc: '订单已取消，占用的库存已释放' }
 }
 
+const orderProgress = computed(() => {
+  const st = order.value?.status
+  if (st === 'PENDING_PAYMENT') return 0
+  if (st === 'PAID' || st === 'SHIPPED') return 1
+  if (st === 'COMPLETED') return 2
+  return -1
+})
+
 const asTypeMeta = {
   REFUND_ONLY: { text: '仅退款', type: 'warning' },
   RETURN_REFUND: { text: '退货退款', type: 'danger' },
@@ -354,6 +362,15 @@ onBeforeUnmount(() => {
           <span class="order-no">{{ order.orderNo }}</span>
           <el-button text size="small" :icon="CopyDocument" @click="copy(order.orderNo, '订单号')">复制</el-button>
         </div>
+      </div>
+
+      <!-- 订单步骤条：下单 → 支付 → 完成 -->
+      <div v-if="orderProgress >= 0" class="order-steps mm-card">
+        <div class="os-step" :class="{ active: orderProgress >= 0, done: orderProgress > 0 }"><b>1</b><span>提交订单</span></div>
+        <div class="os-line" :class="{ done: orderProgress > 0 }" />
+        <div class="os-step" :class="{ active: orderProgress >= 1, done: orderProgress > 1 }"><b>2</b><span>支付</span></div>
+        <div class="os-line" :class="{ done: orderProgress > 1 }" />
+        <div class="os-step" :class="{ active: orderProgress >= 2 }"><b>3</b><span>完成</span></div>
       </div>
 
       <!-- 待支付：支付操作面板 -->
@@ -658,6 +675,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.order-steps { display: flex; align-items: center; gap: 12px; padding: 16px 22px; margin-bottom: 14px; }
+.os-step { display: flex; align-items: center; gap: 8px; color: var(--mm-text-3); font-size: 14px; }
+.os-step b { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--mm-bg-subtle); color: var(--mm-text-3); }
+.os-step.active { color: var(--mm-text-1); font-weight: 600; }
+.os-step.active b { background: var(--mm-color-primary); color: #fff; }
+.os-step.done b { background: #22c55e; color: #fff; }
+.os-line { flex: 1; height: 2px; background: var(--mm-border); min-width: 24px; }
+.os-line.done { background: #22c55e; }
 .state-card { min-height: 260px; }
 .detail-top {
   margin-bottom: 8px;

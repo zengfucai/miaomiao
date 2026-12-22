@@ -250,6 +250,8 @@ onMounted(loadAll)
 
 <template>
   <div v-loading="loading">
+    <div v-if="loading" class="mm-card" style="min-height: 420px"></div>
+    <div v-else>
     <div class="mm-card">
       <div class="page-head">
         <div>
@@ -601,6 +603,7 @@ onMounted(loadAll)
         </el-table>
       </template>
     </el-dialog>
+    </div>
   </div>
 </template>
 
