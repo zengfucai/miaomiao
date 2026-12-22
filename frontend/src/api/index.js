@@ -305,9 +305,33 @@ export const adminCatalogApi = {
   }
 }
 
+const HOME_CACHE_TTL = 15000
+let homeCache = null
+let homeCachedAt = 0
+let homePending = null
+
 export const mallApi = {
-  home () {
-    return http.get('/mall/home')
+  home (force = false) {
+    const now = Date.now()
+    if (!force && homeCache && now - homeCachedAt < HOME_CACHE_TTL) {
+      return Promise.resolve(homeCache)
+    }
+    if (!force && homePending) return homePending
+    if (force) {
+      homeCache = null
+      homeCachedAt = 0
+    }
+    homePending = http.get('/mall/home')
+      .then((data) => {
+        homeCache = data
+        homeCachedAt = Date.now()
+        return data
+      })
+      .finally(() => { homePending = null })
+    return homePending
+  },
+  searchSuggest (params) {
+    return http.get('/mall/search/suggest', { params })
   },
   shops () {
     return http.get('/mall/shops')

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
 import { mallApi, freightApi, cartApi, chatApi, personalApi } from '../../api'

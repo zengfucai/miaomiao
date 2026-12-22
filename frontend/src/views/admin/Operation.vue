@@ -163,7 +163,8 @@
 
 <script setup>
 import { computed, ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminOperationApi } from '../../api'
 
 const tab = ref('stats')

@@ -91,10 +91,11 @@ public interface ProductMapper {
 
     @Select("""
             <script>
-            SELECT s.*, sh.shop_name AS shop_name, c.name AS category_name
+            SELECT s.*, sh.shop_name AS shop_name, c.name AS category_name, b.name AS brand_name
             FROM product_spu s
             LEFT JOIN shop sh ON sh.id = s.shop_id
             LEFT JOIN product_category c ON c.id = s.category_id
+            LEFT JOIN product_brand b ON b.id = s.brand_id
             JOIN shop sh0 ON sh0.id = s.shop_id AND sh0.status = 'OPEN'
             WHERE s.status = 'ON_SALE'
             AND EXISTS (SELECT 1 FROM product_sku k0 WHERE k0.spu_id = s.id AND k0.status = 'ACTIVE')
@@ -114,7 +115,16 @@ public interface ProductMapper {
                 AND s.ship_address LIKE CONCAT('%', #{shipFrom}, '%')
             </if>
             <if test="keyword != null and keyword != ''">
-                AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
+                AND (s.name LIKE CONCAT('%', #{keyword}, '%')
+                     OR s.subtitle LIKE CONCAT('%', #{keyword}, '%')
+                     OR sh.shop_name LIKE CONCAT('%', #{keyword}, '%')
+                     OR b.name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="selfShop != null and selfShop">
+                AND sh0.shop_type = 'SELF'
+            </if>
+            <if test="returnable != null and returnable">
+                AND s.product_type = 'PHYSICAL'
             </if>
             <if test="minPrice != null">
                 AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &gt;= #{minPrice}
@@ -142,13 +152,17 @@ public interface ProductMapper {
                                   @Param("inStock") Boolean inStock,
                                   @Param("freeShipping") Boolean freeShipping,
                                   @Param("shipFrom") String shipFrom,
+                                  @Param("selfShop") Boolean selfShop,
+                                  @Param("returnable") Boolean returnable,
                                   @Param("sort") String sort,
                                   @Param("offset") int offset,
                                   @Param("limit") int limit);
 
     @Select("""
             <script>
-            SELECT COUNT(*) FROM product_spu s JOIN shop sh0 ON sh0.id = s.shop_id AND sh0.status = 'OPEN'
+            SELECT COUNT(*) FROM product_spu s
+            LEFT JOIN product_brand b0 ON b0.id = s.brand_id
+            JOIN shop sh0 ON sh0.id = s.shop_id AND sh0.status = 'OPEN'
             WHERE s.status = 'ON_SALE'
             AND EXISTS (SELECT 1 FROM product_sku k0 WHERE k0.spu_id = s.id AND k0.status = 'ACTIVE')
             <if test="categoryId != null">
@@ -167,7 +181,16 @@ public interface ProductMapper {
                 AND s.ship_address LIKE CONCAT('%', #{shipFrom}, '%')
             </if>
             <if test="keyword != null and keyword != ''">
-                AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
+                AND (s.name LIKE CONCAT('%', #{keyword}, '%')
+                     OR s.subtitle LIKE CONCAT('%', #{keyword}, '%')
+                     OR sh0.shop_name LIKE CONCAT('%', #{keyword}, '%')
+                     OR b0.name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="selfShop != null and selfShop">
+                AND sh0.shop_type = 'SELF'
+            </if>
+            <if test="returnable != null and returnable">
+                AND s.product_type = 'PHYSICAL'
             </if>
             <if test="minPrice != null">
                 AND (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') &gt;= #{minPrice}
@@ -189,7 +212,9 @@ public interface ProductMapper {
                      @Param("maxPrice") BigDecimal maxPrice,
                      @Param("inStock") Boolean inStock,
                      @Param("freeShipping") Boolean freeShipping,
-                     @Param("shipFrom") String shipFrom);
+                     @Param("shipFrom") String shipFrom,
+                     @Param("selfShop") Boolean selfShop,
+                     @Param("returnable") Boolean returnable);
 
     // ---------------- SKU ----------------
 

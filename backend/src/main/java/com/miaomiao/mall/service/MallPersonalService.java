@@ -199,6 +199,142 @@ public class MallPersonalService {
         jdbcTemplate.update("DELETE FROM search_keyword_log WHERE user_id = ?", userId);
     }
 
+    /** 搜索联想：商品 / 店铺 / 品牌 / 热搜，并在无结果时给出一个近似纠错词 */
+    public Map<String, Object> searchSuggest(String rawKeyword, int limit) {
+        String kw = normalizeKeyword(rawKeyword);
+        int max = Math.min(Math.max(limit, 1), 12);
+        LinkedHashMap<String, Map<String, Object>> merged = new LinkedHashMap<>();
+
+        if (kw != null && !kw.isEmpty()) {
+            addSuggestRows(merged, "商品", jdbcTemplate.queryForList("""
+                    SELECT s.id AS target_id, s.name AS text
+                    FROM product_spu s
+                    JOIN shop sh ON sh.id = s.shop_id AND sh.status = 'OPEN'
+                    WHERE s.status = 'ON_SALE'
+                      AND (s.name LIKE CONCAT('%', ?, '%')
+                           OR s.subtitle LIKE CONCAT('%', ?, '%')
+                           OR sh.shop_name LIKE CONCAT('%', ?, '%')
+                           OR EXISTS (SELECT 1 FROM product_brand b WHERE b.id = s.brand_id
+                                      AND b.name LIKE CONCAT('%', ?, '%')))
+                    ORDER BY s.sales_count DESC, s.id DESC
+                    LIMIT ?
+                    """, kw, kw, kw, kw, max), max);
+            addSuggestRows(merged, "店铺", jdbcTemplate.queryForList("""
+                    SELECT id AS target_id, shop_name AS text
+                    FROM shop
+                    WHERE status = 'OPEN' AND shop_name LIKE CONCAT('%', ?, '%')
+                    ORDER BY (shop_type = 'SELF') DESC, id ASC
+                    LIMIT ?
+                    """, kw, max), max);
+            addSuggestRows(merged, "品牌", jdbcTemplate.queryForList("""
+                    SELECT id AS target_id, name AS text
+                    FROM product_brand
+                    WHERE status = 'ACTIVE' AND name LIKE CONCAT('%', ?, '%')
+                    ORDER BY id ASC
+                    LIMIT ?
+                    """, kw, max), max);
+
+            for (Map<String, Object> hot : hotKeywords(20)) {
+                if (merged.size() >= max) break;
+                String word = normalizeKeyword(String.valueOf(hot.get("keyword")));
+                if (word != null && word.contains(kw) && !containsSuggest(merged, word)) {
+                    addSuggest(merged, word, "热搜", null);
+                }
+            }
+        }
+
+        String corrected = null;
+        if (kw != null && kw.length() >= 2 && merged.isEmpty()) {
+            corrected = correctKeyword(kw);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("keyword", kw == null ? "" : kw);
+        result.put("suggestions", new ArrayList<>(merged.values()));
+        result.put("corrected", corrected);
+        return result;
+    }
+
+    private void addSuggestRows(Map<String, Map<String, Object>> merged, String type,
+                                List<Map<String, Object>> rows, int max) {
+        for (Map<String, Object> row : rows) {
+            if (merged.size() >= max) return;
+            String text = normalizeKeyword(String.valueOf(row.get("text")));
+            if (text == null) continue;
+            addSuggest(merged, text, type, row.get("target_id"));
+        }
+    }
+
+    private boolean containsSuggest(Map<String, Map<String, Object>> merged, String text) {
+        return merged.keySet().stream().anyMatch(k -> k.equalsIgnoreCase(text));
+    }
+
+    private void addSuggest(Map<String, Map<String, Object>> merged, String text, String type, Object targetId) {
+        if (containsSuggest(merged, text)) return;
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("text", text);
+        item.put("type", type);
+        item.put("targetId", targetId);
+        merged.put(text, item);
+    }
+
+    private String correctKeyword(String kw) {
+        List<String> candidates = new ArrayList<>();
+        candidates.addAll(jdbcTemplate.queryForList(
+                "SELECT name FROM product_spu WHERE status = 'ON_SALE' ORDER BY sales_count DESC LIMIT 200", String.class));
+        candidates.addAll(jdbcTemplate.queryForList(
+                "SELECT shop_name FROM shop WHERE status = 'OPEN' LIMIT 100", String.class));
+        candidates.addAll(jdbcTemplate.queryForList(
+                "SELECT name FROM product_brand WHERE status = 'ACTIVE' LIMIT 100", String.class));
+        for (Map<String, Object> hot : hotKeywords(20)) {
+            String word = normalizeKeyword(String.valueOf(hot.get("keyword")));
+            if (word != null) candidates.add(word);
+        }
+        int threshold = kw.length() >= 5 ? 2 : 1;
+        String best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        List<String> expanded = new ArrayList<>();
+        for (String candidate : candidates) addCandidate(expanded, candidate);
+        for (String candidate : expanded) {
+            String text = normalizeKeyword(candidate);
+            if (text == null || text.equalsIgnoreCase(kw)) continue;
+            if (Math.abs(text.length() - kw.length()) > threshold) continue;
+            int d = levenshtein(kw.toLowerCase(Locale.ROOT), text.toLowerCase(Locale.ROOT));
+            if (d > 0 && d <= threshold && d < bestDistance) {
+                best = text;
+                bestDistance = d;
+            }
+        }
+        return best;
+    }
+
+    private void addCandidate(List<String> out, String raw) {
+        String text = normalizeKeyword(raw);
+        if (text == null) return;
+        out.add(text);
+        for (String part : text.split("[\\s·\\-—/（）()]+")) {
+            String token = normalizeKeyword(part);
+            if (token != null && token.length() >= 2 && !token.equals(text)) out.add(token);
+        }
+    }
+
+    private int levenshtein(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] curr = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            curr[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                curr[j] = Math.min(Math.min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] t = prev;
+            prev = curr;
+            curr = t;
+        }
+        return prev[b.length()];
+    }
+
     private String normalizeKeyword(String raw) {
         if (raw == null) return null;
         String keyword = raw.trim().replaceAll("\\s+", " ");

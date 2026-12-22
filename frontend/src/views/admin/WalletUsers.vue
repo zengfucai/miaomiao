@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { adminWalletApi } from '../../api'
 
 const loading = ref(true)

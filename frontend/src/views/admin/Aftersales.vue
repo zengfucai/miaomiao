@@ -1,7 +1,7 @@
 <script setup>
 import { resolveFileUrl } from '../../config'
 import { onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { Search } from '@element-plus/icons-vue'
 import { adminAftersaleApi } from '../../api'
 

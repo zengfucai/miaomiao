@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { resolveFileUrl } from '../../config'
 import { mallApi, chatApi } from '../../api'
 import { useUserStore } from '../../stores/user'

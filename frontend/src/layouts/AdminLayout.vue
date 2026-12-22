@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import {
   DataAnalysis, Operation, User, Shop, Goods, Ticket, Coin, Wallet, Money,
   List, Warning, Grid, PriceTag, Key, Monitor, Document

@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { operationApi } from '../../api'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { merchantApi } from '../../api'
 import { uploadImageFile } from '../../utils/upload'
 import { resolveFileUrl } from '../../config'

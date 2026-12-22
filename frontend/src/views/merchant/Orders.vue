@@ -2,7 +2,7 @@
 import { resolveFileUrl } from '../../config'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { ArrowLeft, Search, Van, Box } from '@element-plus/icons-vue'
 import { fulfillmentApi } from '../../api'
 

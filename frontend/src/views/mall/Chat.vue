@@ -128,7 +128,7 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { chatApi } from '../../api'
 import { uploadImageFile } from '../../utils/upload'
 import { resolveFileUrl } from '../../config'

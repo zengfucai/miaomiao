@@ -81,6 +81,13 @@ public class MallController {
     }
 
     @PublicApi
+    @GetMapping("/search/suggest")
+    public ApiResponse<Map<String, Object>> searchSuggest(@RequestParam(required = false) String keyword,
+                                                           @RequestParam(defaultValue = "8") int limit) {
+        return ApiResponse.ok(personalService.searchSuggest(keyword, limit));
+    }
+
+    @PublicApi
     @GetMapping("/shops")
     public ApiResponse<List<Map<String, Object>>> shops() {
         return ApiResponse.ok(listOpenShops(50));

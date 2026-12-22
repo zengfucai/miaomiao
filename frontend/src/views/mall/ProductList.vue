@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { mallApi, catalogApi, personalApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
@@ -21,6 +21,7 @@ const resultTab = ref('product')
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
+const metaLoading = ref(true)
 const error = ref(false)
 const drawerOpen = ref(false)
 const expandedCats = ref(new Set())
@@ -37,6 +38,8 @@ const filters = reactive({
   freeShipping: false,
   shipFrom: '',
   inStock: false,
+  selfShop: false,
+  returnable: false,
   page: 1,
   size: 12
 })
@@ -51,6 +54,12 @@ const shopResults = computed(() => {
   return [...shops.value]
     .filter((s) => !kw || String(s.shopName || '').toLowerCase().includes(kw) || String(s.description || '').toLowerCase().includes(kw))
     .sort((a, b) => Number(b.salesCount || 0) - Number(a.salesCount || 0))
+})
+
+const brandResults = computed(() => {
+  const kw = (filters.keyword || '').trim().toLowerCase()
+  return [...brands.value]
+    .filter((b) => !kw || String(b.name || '').toLowerCase().includes(kw) || String(b.description || '').toLowerCase().includes(kw))
 })
 
 const flatCategories = computed(() => {
@@ -83,7 +92,7 @@ const activeCategoryName = computed(() => {
 })
 
 const hasActiveFilters = computed(() => {
-  return Boolean(filters.keyword || filters.categoryId || filters.shopId || filters.brandId || filters.freeShipping || filters.shipFrom || filters.inStock || filters.minPrice !== '' || filters.maxPrice !== '')
+  return Boolean(filters.keyword || filters.categoryId || filters.shopId || filters.brandId || filters.freeShipping || filters.shipFrom || filters.inStock || filters.selfShop || filters.returnable || filters.minPrice !== '' || filters.maxPrice !== '')
 })
 
 const activeFilterCount = computed(() => {
@@ -95,6 +104,8 @@ const activeFilterCount = computed(() => {
   if (filters.freeShipping) n++
   if (filters.shipFrom) n++
   if (filters.inStock) n++
+  if (filters.selfShop) n++
+  if (filters.returnable) n++
   if (filters.minPrice !== '' || filters.maxPrice !== '') n++
   return n
 })
@@ -108,7 +119,7 @@ const priceSortMode = computed(() => {
 function syncFromRoute () {
   const q = route.query
   filters.keyword = typeof q.keyword === 'string' ? q.keyword : ''
-  resultTab.value = q.tab === 'shop' ? 'shop' : 'product'
+  resultTab.value = q.tab === 'shop' || q.tab === 'brand' ? q.tab : 'product'
   filters.categoryId = q.categoryId ? String(q.categoryId) : ''
   filters.sort = typeof q.sort === 'string' && q.sort ? q.sort : 'new'
   filters.minPrice = q.minPrice ? String(q.minPrice) : ''
@@ -119,6 +130,8 @@ function syncFromRoute () {
   filters.freeShipping = q.freeShipping === '1'
   filters.shipFrom = q.shipFrom ? String(q.shipFrom) : ''
   filters.inStock = q.inStock === '1'
+  filters.selfShop = q.selfShop === '1'
+  filters.returnable = q.returnable === '1'
 }
 
 function pushQuery (patch = {}) {
@@ -133,6 +146,8 @@ function pushQuery (patch = {}) {
     ...(filters.freeShipping ? { freeShipping: '1' } : {}),
     ...(filters.shipFrom ? { shipFrom: filters.shipFrom } : {}),
     ...(filters.inStock ? { inStock: '1' } : {}),
+    ...(filters.selfShop ? { selfShop: '1' } : {}),
+    ...(filters.returnable ? { returnable: '1' } : {}),
     ...(filters.page > 1 ? { page: filters.page } : {}),
     ...patch
   }
@@ -155,6 +170,8 @@ async function load () {
     if (filters.freeShipping) params.freeShipping = true
     if (filters.shipFrom) params.shipFrom = filters.shipFrom.trim()
     if (filters.inStock) params.inStock = true
+    if (filters.selfShop) params.selfShop = true
+    if (filters.returnable) params.returnable = true
     const data = await mallApi.products(params)
     if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
     if (seq !== loadSeq) return
@@ -237,9 +254,16 @@ function clearKeyword () {
 function switchTab (tab) {
   resultTab.value = tab
   const query = { ...route.query }
-  if (tab === 'shop') query.tab = 'shop'
-  else delete query.tab
+  if (tab === 'product') delete query.tab
+  else query.tab = tab
   router.replace({ path: '/products', query })
+}
+
+function openBrand (brand) {
+  filters.brandId = String(brand.id)
+  filters.page = 1
+  resultTab.value = 'product'
+  pushQuery({ tab: undefined, brandId: filters.brandId, page: undefined })
 }
 
 function resetAll () {
@@ -253,6 +277,8 @@ function resetAll () {
   filters.freeShipping = false
   filters.shipFrom = ''
   filters.inStock = false
+  filters.selfShop = false
+  filters.returnable = false
   filters.page = 1
   router.replace({ path: '/products' })
 }
@@ -269,7 +295,9 @@ function confirmDrawer () {
     brandId: filters.brandId || undefined,
     freeShipping: filters.freeShipping ? '1' : undefined,
     shipFrom: filters.shipFrom || undefined,
-    inStock: filters.inStock ? '1' : undefined
+    inStock: filters.inStock ? '1' : undefined,
+    selfShop: filters.selfShop ? '1' : undefined,
+    returnable: filters.returnable ? '1' : undefined
   })
   drawerOpen.value = false
 }
@@ -283,8 +311,10 @@ function resetDrawer () {
   filters.freeShipping = false
   filters.shipFrom = ''
   filters.inStock = false
+  filters.selfShop = false
+  filters.returnable = false
   filters.page = 1
-  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, shopId: undefined, brandId: undefined, freeShipping: undefined, shipFrom: undefined, inStock: undefined, page: undefined })
+  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, shopId: undefined, brandId: undefined, freeShipping: undefined, shipFrom: undefined, inStock: undefined, selfShop: undefined, returnable: undefined, page: undefined })
   drawerOpen.value = false
 }
 
@@ -297,22 +327,16 @@ watch(() => route.query, () => {
 onMounted(async () => {
   syncFromRoute()
   load()
-  try {
-    categories.value = await catalogApi.publicCategories()
-  } catch (e) {
-    categories.value = []
-  }
-  try {
-    shops.value = await mallApi.shops()
-  } catch (e) {
-    shops.value = []
-  }
-  try {
-    brands.value = await catalogApi.publicBrands()
-  } catch (e) {
-    brands.value = []
-  }
   if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
+  const [cats, shopList, brandList] = await Promise.allSettled([
+    catalogApi.publicCategories(),
+    mallApi.shops(),
+    catalogApi.publicBrands()
+  ])
+  categories.value = cats.status === 'fulfilled' ? (cats.value || []) : []
+  shops.value = shopList.status === 'fulfilled' ? (shopList.value || []) : []
+  brands.value = brandList.status === 'fulfilled' ? (brandList.value || []) : []
+  metaLoading.value = false
 })
 </script>
 
@@ -324,7 +348,10 @@ onMounted(async () => {
         商品<span v-if="!loading" class="rt-count">{{ total }}</span>
       </button>
       <button type="button" class="result-tab" :class="{ active: resultTab === 'shop' }" @click="switchTab('shop')">
-        店铺<span class="rt-count">{{ shopResults.length }}</span>
+        店铺<span class="rt-count">{{ metaLoading ? '—' : shopResults.length }}</span>
+      </button>
+      <button v-if="brands.length" type="button" class="result-tab" :class="{ active: resultTab === 'brand' }" @click="switchTab('brand')">
+        品牌<span class="rt-count">{{ metaLoading ? '—' : brandResults.length }}</span>
       </button>
     </div>
 
@@ -467,6 +494,28 @@ onMounted(async () => {
             仅看有货商品
           </button>
         </div>
+
+        <div class="side-card">
+          <div class="side-title">服务保障</div>
+          <button
+            type="button"
+            class="stock-toggle"
+            :class="{ active: filters.selfShop }"
+            @click="filters.selfShop = !filters.selfShop; filters.page = 1; pushQuery({ selfShop: filters.selfShop ? '1' : undefined, page: undefined })"
+          >
+            <span class="stock-check">{{ filters.selfShop ? '✓' : '' }}</span>
+            平台自营
+          </button>
+          <button
+            type="button"
+            class="stock-toggle"
+            :class="{ active: filters.returnable }"
+            @click="filters.returnable = !filters.returnable; filters.page = 1; pushQuery({ returnable: filters.returnable ? '1' : undefined, page: undefined })"
+          >
+            <span class="stock-check">{{ filters.returnable ? '✓' : '' }}</span>
+            7天无理由（实体）
+          </button>
+        </div>
       </aside>
 
       <!-- 主区域 -->
@@ -528,6 +577,12 @@ onMounted(async () => {
           <button v-if="filters.inStock" type="button" class="af-chip" @click="filters.inStock = false; filters.page = 1; pushQuery({ inStock: undefined, page: undefined })">
             仅看有货 <span aria-hidden="true">×</span>
           </button>
+          <button v-if="filters.selfShop" type="button" class="af-chip" @click="filters.selfShop = false; filters.page = 1; pushQuery({ selfShop: undefined, page: undefined })">
+            平台自营 <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.returnable" type="button" class="af-chip" @click="filters.returnable = false; filters.page = 1; pushQuery({ returnable: undefined, page: undefined })">
+            7天无理由（实体） <span aria-hidden="true">×</span>
+          </button>
           <button type="button" class="af-clear" @click="resetAll">清空筛选</button>
         </div>
 
@@ -579,8 +634,9 @@ onMounted(async () => {
     </template>
 
     <!-- 店铺搜索结果 -->
-    <div v-else class="shop-results">
-      <div v-if="shopResults.length" class="shop-result-list">
+    <div v-else-if="resultTab === 'shop'" class="shop-results">
+      <MmSkeleton v-if="metaLoading" type="list" :count="4" />
+      <div v-else-if="shopResults.length" class="shop-result-list">
         <router-link v-for="s in shopResults" :key="s.id" :to="`/shops/${s.id}`" class="shop-result-card">
           <span class="src-logo">
             <img v-if="s.logoUrl" :src="s.logoUrl" :alt="s.shopName" loading="lazy" />
@@ -598,7 +654,31 @@ onMounted(async () => {
         </router-link>
       </div>
       <div v-else class="state-card">
-        <MmEmpty icon="shop-o" title="没有找到相关店铺" description="换个店铺名试试，或回到商品结果">
+        <MmEmpty icon="shop" title="没有找到相关店铺" description="换个店铺名试试，或回到商品结果">
+          <MmButton type="primary" @click="switchTab('product')">看商品结果</MmButton>
+        </MmEmpty>
+      </div>
+    </div>
+
+    <!-- 品牌搜索结果 -->
+    <div v-else class="shop-results">
+      <MmSkeleton v-if="metaLoading" type="list" :count="4" />
+      <div v-else-if="brandResults.length" class="shop-result-list">
+        <button v-for="b in brandResults" :key="b.id" type="button" class="shop-result-card brand-card" @click="openBrand(b)">
+          <span class="src-logo">
+            <img v-if="b.logoUrl" :src="b.logoUrl" :alt="b.name" loading="lazy" />
+            <span v-else class="src-logo-fallback">🏷️</span>
+          </span>
+          <span class="src-main">
+            <span class="src-name">{{ b.name }}</span>
+            <span class="src-desc">{{ b.description || '查看该品牌下的全部商品' }}</span>
+            <span class="src-meta">点击查看品牌商品</span>
+          </span>
+          <span class="src-enter">看商品 →</span>
+        </button>
+      </div>
+      <div v-else class="state-card">
+        <MmEmpty icon="box" title="没有找到相关品牌" description="换个品牌名试试，或回到商品结果">
           <MmButton type="primary" @click="switchTab('product')">看商品结果</MmButton>
         </MmEmpty>
       </div>
@@ -683,6 +763,12 @@ onMounted(async () => {
           <button type="button" class="fp-chip" :class="{ active: filters.inStock }" @click="filters.inStock = true">仅看有货</button>
         </div>
 
+        <div class="fp-section-title">服务保障</div>
+        <div class="fp-chips">
+          <button type="button" class="fp-chip" :class="{ active: filters.selfShop }" @click="filters.selfShop = !filters.selfShop">平台自营</button>
+          <button type="button" class="fp-chip" :class="{ active: filters.returnable }" @click="filters.returnable = !filters.returnable">7天无理由（实体）</button>
+        </div>
+
         <div class="fp-section-title">价格区间（元）</div>
         <div class="fp-price">
           <van-field
@@ -765,6 +851,7 @@ onMounted(async () => {
   text-decoration: none;
 }
 .shop-result-card:hover { box-shadow: var(--mm-shadow-2); }
+.brand-card { border: 0; text-align: left; cursor: pointer; font-family: inherit; }
 .src-logo { width: 56px; height: 56px; border-radius: var(--mm-radius-md); overflow: hidden; flex-shrink: 0; background: var(--mm-bg-subtle); display: inline-flex; align-items: center; justify-content: center; }
 .src-logo img { width: 100%; height: 100%; object-fit: cover; }
 .src-logo-fallback { font-size: 26px; }

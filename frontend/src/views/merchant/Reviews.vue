@@ -53,7 +53,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { shopOperationApi } from '../../api'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })

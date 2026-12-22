@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
 import { adminApi } from '../../api'
 import { User, CircleCheck, Document, Shop, House, DataLine, Grid } from '@element-plus/icons-vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'

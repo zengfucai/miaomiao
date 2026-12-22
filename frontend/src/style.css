@@ -12,11 +12,9 @@
   --mm-text-secondary: var(--mm-text-2);
   --mm-text-tertiary: var(--mm-text-3);
   --mm-text-placeholder: var(--mm-text-3);
-  --mm-border: var(--mm-border);
   --mm-bg: var(--mm-bg-page);
   --mm-surface: var(--mm-bg-card);
   --mm-radius: var(--mm-radius-md);
-  --mm-radius-sm: var(--mm-radius-sm);
   --mm-shadow-sm: var(--mm-shadow-1);
   --mm-shadow-md: var(--mm-shadow-2);
 }

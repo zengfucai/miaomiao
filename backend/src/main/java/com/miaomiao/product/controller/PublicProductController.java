@@ -29,11 +29,13 @@ public class PublicProductController {
                                                     @RequestParam(required = false) Boolean inStock,
                                                     @RequestParam(required = false) Boolean freeShipping,
                                                     @RequestParam(required = false) String shipFrom,
+                                                    @RequestParam(required = false) Boolean selfShop,
+                                                    @RequestParam(required = false) Boolean returnable,
                                                     @RequestParam(required = false) String sort,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "12") int size) {
         return ApiResponse.ok(productService.publicList(categoryId, shopId, brandId, keyword, minPrice, maxPrice,
-                inStock, freeShipping, shipFrom, sort, page, size));
+                inStock, freeShipping, shipFrom, selfShop, returnable, sort, page, size));
     }
 
     @PublicApi

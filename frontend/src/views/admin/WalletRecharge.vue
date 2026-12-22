@@ -2,7 +2,8 @@
 import { resolveFileUrl } from '../../config'
 import { computed, onMounted, reactive, ref } from 'vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminWalletApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 

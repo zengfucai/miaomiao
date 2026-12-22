@@ -143,6 +143,8 @@ function goDetail () {
   font-size: var(--mm-font-xs);
   font-weight: 600;
   line-height: 1.4;
+  white-space: nowrap;
+  flex: 0 0 auto;
   color: var(--mm-text-inverse);
   background: var(--mm-gradient-hot);
   box-shadow: 0 2px 6px rgba(var(--mm-color-primary-rgb), 0.3);

@@ -405,6 +405,15 @@ public class ProductService {
                                              BigDecimal minPrice, BigDecimal maxPrice, Boolean inStock,
                                              Boolean freeShipping, String shipFrom,
                                              String sort, int page, int size) {
+        return publicList(categoryId, shopId, brandId, keyword, minPrice, maxPrice, inStock,
+                freeShipping, shipFrom, null, null, sort, page, size);
+    }
+
+    public PageResult<ProductSpu> publicList(Long categoryId, Long shopId, Long brandId, String keyword,
+                                             BigDecimal minPrice, BigDecimal maxPrice, Boolean inStock,
+                                             Boolean freeShipping, String shipFrom,
+                                             Boolean selfShop, Boolean returnable,
+                                             String sort, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 50);
         String kw = keyword == null || keyword.isBlank() ? null : keyword.trim();
@@ -413,10 +422,10 @@ public class ProductService {
             throw new BusinessException("最低价不能高于最高价");
         }
         List<ProductSpu> list = productMapper.searchPublic(categoryId, shopId, brandId, kw, minPrice, maxPrice,
-                inStock, freeShipping, ship, sort, (p - 1) * s, s);
+                inStock, freeShipping, ship, selfShop, returnable, sort, (p - 1) * s, s);
         attachSkusAndStock(list);
         long total = productMapper.countPublic(categoryId, shopId, brandId, kw, minPrice, maxPrice,
-                inStock, freeShipping, ship);
+                inStock, freeShipping, ship, selfShop, returnable);
         return new PageResult<>(list, total, p, s);
     }
 

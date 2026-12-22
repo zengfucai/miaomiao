@@ -72,7 +72,8 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { shopOperationApi } from '../../api'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
