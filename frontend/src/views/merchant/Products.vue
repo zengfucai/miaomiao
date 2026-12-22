@@ -829,11 +829,11 @@ onMounted(async () => {
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag size="small" :type="row.status === 'AVAILABLE' ? 'success' : (row.status === 'USED' ? 'info' : 'danger')">
-              {{ row.status }}
+              {{ { AVAILABLE: '可用', USED: '已使用', VOIDED: '已作废' }[row.status] || '未知状态' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="导入时间" width="170" />
+        <el-table-column label="导入时间" width="170"><template #default="{ row }">{{ String(row.createdAt || '').replace('T', ' ').slice(0, 19) }}</template></el-table-column>
         <el-table-column label="操作" width="80">
           <template #default="{ row }">
             <el-button v-if="row.status === 'AVAILABLE'" link type="danger" @click="voidCard(row)">作废</el-button>
