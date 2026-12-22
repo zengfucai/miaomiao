@@ -10,7 +10,7 @@ const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(6)
-const status = ref('PLATFORM')
+const status = ref('PENDING')
 const keyword = ref('')
 
 const tabs = [
@@ -127,7 +127,7 @@ onMounted(load)
 
     <div v-if="loading" class="mm-card" style="min-height: 220px" v-loading="true"></div>
     <div v-else-if="!list.length" class="mm-card empty-box">
-      <div class="empty-emoji">⚖️</div>
+      <div class="empty-emoji">🐱</div>
       <div class="empty-title">暂无售后单</div>
       <div class="mm-muted">当前筛选条件下没有售后记录</div>
     </div>
