@@ -142,7 +142,7 @@ onMounted(async () => {
         <div class="wallet-box">
           <div class="wb-main">
             <span class="wb-label">喵币余额（1 喵币 = 1 元）</span>
-            <b v-if="!walletLoading && !walletError" class="wb-num">¥{{ walletBalance.toFixed(2) }}</b>
+            <b v-if="!walletLoading && !walletError" class="wb-num">{{ walletBalance.toFixed(2) }} 喵币</b>
             <span v-else-if="walletLoading" class="wb-muted">余额加载中...</span>
             <button v-else type="button" class="wb-retry" @click="loadWallet">余额获取失败，点击重试</button>
           </div>
