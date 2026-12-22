@@ -16,6 +16,9 @@ public interface ProductMapper {
     @Select("SELECT * FROM product_spu WHERE id = #{id}")
     ProductSpu findSpuById(Long id);
 
+    @Select("SELECT name FROM product_category WHERE id = #{id}")
+    String findCategoryName(Long id);
+
     @Select("""
             <script>
             SELECT s.*, c.name AS category_name, b.name AS brand_name, sh.shop_name AS shop_name
@@ -115,7 +118,7 @@ public interface ProductMapper {
             <if test="sort == 'sales'"> ORDER BY s.sales_count DESC, s.id DESC</if>
             <if test="sort == 'priceAsc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') ASC, s.id DESC</if>
             <if test="sort == 'priceDesc'"> ORDER BY (SELECT MIN(k.price) FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE') DESC, s.id DESC</if>
-            <if test="sort == null or sort == '' or sort == 'new'"> ORDER BY s.id DESC</if>
+            <if test="sort == null or sort == '' or sort == 'new'"> ORDER BY COALESCE(s.published_at, s.created_at) DESC, s.id DESC</if>
             LIMIT #{limit} OFFSET #{offset}
             </script>
             """)

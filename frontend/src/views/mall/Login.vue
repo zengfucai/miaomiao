@@ -131,7 +131,7 @@ async function submit () {
           <span>{{ portalMeta.badge }}</span>
         </div>
 
-        <div class="brand">
+        <div class="brand" style="cursor: pointer" @click="$router.push('/')">
           <span class="logo" aria-hidden="true">🐱</span>
           <div>
             <div class="name">喵喵购物</div>
@@ -154,14 +154,14 @@ async function submit () {
           </el-button>
         </el-form>
 
-        <div class="keep-tip">
-          <span class="keep-dot" />
-          登录状态将保持 30 天，下次打开无需重新输入
+        <div class="keep-tip" style="justify-content: space-between">
+          <span style="display: inline-flex; align-items: center; gap: 6px"><span class="keep-dot" />登录状态将保持 30 天</span>
+          <router-link to="/forgot-password" class="link">忘记密码？</router-link>
         </div>
 
         <div v-if="portal === 'mall'" class="foot">
           还没有账号？
-          <router-link to="/register" class="link">立即注册</router-link>
+          <router-link :to="{ path: '/register', query: { ...(typeof route.query.redirect === 'string' ? { redirect: route.query.redirect } : {}) } }" class="link">立即注册</router-link>
         </div>
 
         <div v-else-if="portal === 'merchant'" class="foot">

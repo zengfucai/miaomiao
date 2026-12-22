@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { mallApi, catalogApi, personalApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
@@ -133,14 +134,14 @@ function normalizePrice () {
     filters.maxPrice = ''
   }
   if (filters.minPrice !== '' && filters.maxPrice !== '' && Number(filters.minPrice) > Number(filters.maxPrice)) {
-    const t = filters.minPrice
-    filters.minPrice = filters.maxPrice
-    filters.maxPrice = t
+    ElMessage.warning('最低价不能高于最高价，请调整价格区间')
+    return false
   }
+  return true
 }
 
 function applyPrice () {
-  normalizePrice()
+  if (!normalizePrice()) return
   filters.page = 1
   pushQuery({
     page: undefined,
@@ -203,7 +204,7 @@ function resetAll () {
 }
 
 function confirmDrawer () {
-  normalizePrice()
+  if (!normalizePrice()) return
   filters.page = 1
   pushQuery({
     page: undefined,
@@ -379,7 +380,7 @@ onMounted(async () => {
               </span>
             </button>
           </div>
-          <div class="result-info">
+          <div v-if="!loading" class="result-info">
             共 <b>{{ total }}</b> 件商品
             <span v-if="filters.keyword">（关键词“{{ filters.keyword }}”）</span>
           </div>
@@ -406,13 +407,13 @@ onMounted(async () => {
           <button type="button" class="af-clear" @click="resetAll">清空筛选</button>
         </div>
 
-        <div v-if="isMobile" class="result-info mobile-result">
+        <div v-if="isMobile && !loading" class="result-info mobile-result">
           共 <b>{{ total }}</b> 件商品
           <span v-if="filters.keyword">（关键词“{{ filters.keyword }}”）</span>
         </div>
 
         <!-- 加载中：骨架屏 -->
-        <MmSkeleton v-if="loading && !list.length" type="grid" :count="10" />
+        <MmSkeleton v-if="loading" type="grid" :count="10" />
 
         <!-- 加载失败：错误重试 -->
         <div v-else-if="error" class="state-card">

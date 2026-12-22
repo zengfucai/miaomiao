@@ -64,7 +64,11 @@ async function submit () {
       roleType: form.roleType
     })
     ElMessage.success(isMerchantReg.value ? '商家账号注册成功，请登录' : '注册成功，请登录')
-    router.push(isMerchantReg.value ? '/merchant/login' : '/login')
+    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') && !route.query.redirect.startsWith('//') ? route.query.redirect : undefined
+    router.push({
+      path: isMerchantReg.value ? '/merchant/login' : '/login',
+      query: redirect ? { redirect } : {}
+    })
   } catch (e) {
     ElMessage.error(e?.message || '注册失败，请稍后再试')
   } finally {
@@ -101,7 +105,7 @@ async function submit () {
       </aside>
 
       <div class="auth-card">
-        <div class="brand">
+        <div class="brand" style="cursor: pointer" @click="$router.push('/')">
           <span class="logo" aria-hidden="true">🐱</span>
           <div>
             <div class="name">加入喵喵购物</div>
@@ -115,7 +119,7 @@ async function submit () {
               <el-radio-button value="BUYER">我是买家</el-radio-button>
               <el-radio-button value="MERCHANT">我是商家</el-radio-button>
             </el-radio-group>
-            <div class="mm-muted hint">商家注册后还需提交入驻资料并通过平台审核，才能开启经营权限。</div>
+            <div v-if="isMerchantReg" class="mm-muted hint">商家注册后还需提交入驻资料并通过平台审核，才能开启经营权限。</div>
           </el-form-item>
           <el-form-item label="用户名" prop="username">
             <el-input v-model="form.username" placeholder="4-20位字母、数字或下划线" size="large" />

@@ -6,6 +6,7 @@ import com.miaomiao.user.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.Cookie;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
@@ -20,6 +21,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 public class AuthInterceptor implements HandlerInterceptor {
 
     private final UserService userService;
+    private final SessionTokenService sessionTokenService;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -39,15 +41,31 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         HttpSession session = request.getSession(false);
-        Object userIdObj = session == null ? null : session.getAttribute("userId");
-        if (userIdObj == null) {
-            throw new UnauthorizedException("请先登录");
+        boolean adminPortal = request.getRequestURI().startsWith("/api/admin")
+                || "admin".equalsIgnoreCase(request.getHeader("X-Portal"));
+        Long userId = null;
+        if (adminPortal) {
+            String token = null;
+            Cookie[] cookies = request.getCookies();
+            if (cookies != null) {
+                for (Cookie c : cookies) {
+                    if (SessionTokenService.ADMIN_COOKIE.equals(c.getName())) token = c.getValue();
+                }
+            }
+            userId = sessionTokenService.resolveAdmin(token);
+            if (userId == null) {
+                throw new UnauthorizedException("请先登录管理员账号");
+            }
+        } else {
+            Object userIdObj = session == null ? null : session.getAttribute("userId");
+            if (userIdObj == null) {
+                throw new UnauthorizedException("请先登录");
+            }
+            userId = Long.valueOf(userIdObj.toString());
         }
-
-        Long userId = Long.valueOf(userIdObj.toString());
         LoginUser loginUser = userService.buildLoginUser(userId);
         if (loginUser == null) {
-            session.invalidate();
+            if (!adminPortal && session != null) session.invalidate();
             throw new UnauthorizedException("账号不存在或已被禁用");
         }
         AuthContext.set(loginUser);

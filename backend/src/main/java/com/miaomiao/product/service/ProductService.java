@@ -413,6 +413,7 @@ public class ProductService {
         if (shop == null || !"OPEN".equals(shop.getStatus())) {
             throw new BusinessException(404, "商品所在店铺暂停营业");
         }
+        if (spu.getCategoryId() != null) spu.setCategoryName(productMapper.findCategoryName(spu.getCategoryId()));
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("spu", spu);
         List<ProductSku> skus = productMapper.listSkusBySpu(spuId);

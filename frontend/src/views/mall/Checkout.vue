@@ -224,10 +224,6 @@ async function submitOrder () {
   if (!walletLoaded.value) {
     await fetchWallet()
   }
-  if (walletLoaded.value && walletBalance.value < payable.value) {
-    await guideRecharge(route.fullPath)
-    return
-  }
   submitting.value = true
   try {
     const payload = {
@@ -238,20 +234,9 @@ async function submitOrder () {
     if (itemIds.value.length) payload.itemIds = itemIds.value
     const order = await orderApi.create(payload)
     cartStore.refreshCount()
-    // 喵币支付：订单创建后立即扣款
-    try {
-      await orderApi.pay(order.id, 'WALLET')
-      ElMessage.success('支付成功，喵币已扣款')
-      router.replace(`/orders/${order.id}`)
-    } catch (payErr) {
-      const msg = payErr?.message || ''
-      ElMessage.warning('订单已提交，但喵币支付未完成，可在订单详情继续支付')
-      if (/余额不足/.test(msg)) {
-        await guideRecharge(`/orders/${order.id}`)
-      } else {
-        router.replace(`/orders/${order.id}`)
-      }
-    }
+    // 统一逻辑：先创建待支付订单，买家在订单详情页确认支付或取消，超时由系统自动取消
+    ElMessage.success('订单已提交，请在 30 分钟内完成支付')
+    router.replace(`/orders/${order.id}`)
   } catch (e) {
     // 拦截器已提示
   } finally {
@@ -444,8 +429,8 @@ onMounted(() => {
             <button type="button" class="wallet-retry" @click="fetchWallet">重试获取余额</button>
           </div>
           <div v-if="walletLoaded && preview" class="pay-hint" :class="{ short: !walletEnough }">
-            <template v-if="walletEnough">喵币余额充足，提交订单后将直接扣款 ¥{{ payable.toFixed(2) }}</template>
-            <template v-else>喵币余额不足，还差 ¥{{ walletShort.toFixed(2) }}，提交时将引导你去充值</template>
+            <template v-if="walletEnough">喵币余额充足 ¥{{ walletBalance.toFixed(2) }}，提交后在订单详情页确认支付 ¥{{ payable.toFixed(2) }}</template>
+            <template v-else>喵币余额不足，还差 ¥{{ walletShort.toFixed(2) }}，仍可先提交订单，再在订单详情页去充值</template>
           </div>
         </div>
       </div>

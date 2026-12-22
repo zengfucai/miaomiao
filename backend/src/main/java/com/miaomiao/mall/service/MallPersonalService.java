@@ -128,22 +128,59 @@ public class MallPersonalService {
 
     public List<Map<String, Object>> hotKeywords(int limit) {
         int n = Math.min(Math.max(limit, 1), 20);
+        LinkedHashMap<String, Map<String, Object>> merged = new LinkedHashMap<>();
+        // 后台配置的热门词优先
+        List<String> configured = jdbcTemplate.queryForList(
+                "SELECT config_value FROM system_config WHERE config_key = 'search.hot_keywords'", String.class);
+        if (!configured.isEmpty() && configured.get(0) != null) {
+            for (String s : configured.get(0).split(",")) {
+                String kw = normalizeKeyword(s);
+                if (kw != null && isValidHotKeyword(kw)) addHot(merged, kw, 0L);
+            }
+        }
+        // 真实搜索量补充，只保留有在售且有库存商品匹配的词，过滤脚本/通配符等测试词
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT keyword, COUNT(*) AS count
                 FROM search_keyword_log
                 WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                 GROUP BY keyword
                 ORDER BY count DESC, MAX(created_at) DESC
-                LIMIT ?
-                """, n);
-        List<Map<String, Object>> result = new ArrayList<>();
+                LIMIT 100
+                """);
         for (Map<String, Object> row : rows) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("keyword", row.get("keyword"));
-            item.put("count", ((Number) row.getOrDefault("count", 0)).longValue());
-            result.add(item);
+            String kw = normalizeKeyword(String.valueOf(row.get("keyword")));
+            if (kw != null && isValidHotKeyword(kw)) {
+                addHot(merged, kw, ((Number) row.getOrDefault("count", 0)).longValue());
+                if (merged.size() >= n) break;
+            }
         }
-        return result;
+        return new ArrayList<>(merged.values()).stream().limit(n).toList();
+    }
+
+    private void addHot(Map<String, Map<String, Object>> merged, String keyword, long count) {
+        if (merged.containsKey(keyword)) return;
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("keyword", keyword);
+        item.put("count", count);
+        merged.put(keyword, item);
+    }
+
+    /** 过滤明显非法测试词，并只保留能匹配到在售且有库存商品的关键词 */
+    private boolean isValidHotKeyword(String keyword) {
+        if (keyword == null || keyword.length() < 1 || keyword.length() > 30) return false;
+        if (!keyword.matches("[\\p{IsHan}A-Za-z0-9 ]+")) return false;
+        try {
+            Integer cnt = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM product_spu s
+                    JOIN product_sku k ON k.spu_id = s.id AND k.status = 'ACTIVE'
+                    JOIN sku_inventory i ON i.sku_id = k.id
+                    WHERE s.status = 'ON_SALE' AND i.available > 0
+                      AND s.name LIKE CONCAT('%', ?, '%')
+                    """, Integer.class, keyword);
+            return cnt != null && cnt > 0;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public List<Map<String, Object>> searchHistory(Long userId) {

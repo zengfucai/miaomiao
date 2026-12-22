@@ -64,7 +64,7 @@ public interface AftersaleMapper {
     @Update("""
             UPDATE aftersale SET status = #{to}, platform_result = #{result}, platform_remark = #{remark},
                    platform_operator_id = #{operatorId}, platform_time = #{now}
-            WHERE id = #{id} AND status = 'PLATFORM'
+            WHERE id = #{id} AND status IN ('PLATFORM','PENDING')
             """)
     int platformResolve(@Param("id") Long id, @Param("to") String to, @Param("result") String result,
                         @Param("remark") String remark, @Param("operatorId") Long operatorId, @Param("now") LocalDateTime now);

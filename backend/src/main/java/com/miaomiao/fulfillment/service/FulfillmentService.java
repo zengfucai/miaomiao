@@ -440,7 +440,7 @@ public class FulfillmentService {
         r.put("phone", s.getReceiverPhone());
         r.put("region", s.getReceiverRegion());
         r.put("address", s.getReceiverAddress());
-        r.put("fullAddress", s.getReceiverRegion() + " " + s.getReceiverAddress());
+        String region = s.getReceiverRegion() == null ? "" : s.getReceiverRegion().trim(); String addr = s.getReceiverAddress() == null ? "" : s.getReceiverAddress().trim(); r.put("fullAddress", addr.startsWith(region) ? addr : (addr.isEmpty() ? region : region + " " + addr));
         return r;
     }
 

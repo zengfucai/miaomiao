@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { userApi, walletApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
+import { roleLabel, formatTime } from '../../utils/format'
 import MmButton from '../../components/ui/MmButton.vue'
 
 const router = useRouter()
@@ -125,7 +126,7 @@ onMounted(async () => {
         <div class="uname">{{ store.user?.nickname || store.user?.username }}</div>
         <div class="username">@{{ store.user?.username }}</div>
         <div class="tags" v-if="store.roles?.length">
-          <el-tag v-for="r in store.roles" :key="r" size="small" effect="plain">{{ r }}</el-tag>
+          <el-tag v-for="r in store.roles" :key="r" size="small" effect="plain">{{ roleLabel(r) }}</el-tag>
         </div>
         <div class="wallet-box">
           <div class="wb-main">
@@ -139,7 +140,7 @@ onMounted(async () => {
             <MmButton size="sm" @click="router.push('/wallet')">明细</MmButton>
           </div>
         </div>
-        <div class="reg-time">注册时间：{{ store.user?.createdAt || '-' }}</div>
+        <div class="reg-time">注册时间：{{ formatTime(store.user?.createdAt) }}</div>
         <div class="user-actions">
           <MmButton v-if="store.isMerchant" block @click="router.push('/merchant/shops')">进入商家工作台</MmButton>
           <MmButton v-if="store.isPlatformUser" block @click="router.push('/admin')">进入平台后台</MmButton>

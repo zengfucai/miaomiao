@@ -273,7 +273,8 @@ async function handleBuyNow () {
     cartStore.count = (data.shops || []).reduce(
       (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
     )
-    router.push('/cart')
+    const added = (data.shops || []).flatMap((s) => s.items || []).find((i) => i.skuId === matchedSku.value.id)
+    router.push(added ? { path: '/checkout', query: { itemIds: String(added.id) } } : '/cart')
   } catch (e) {
     ElMessage.error(e.message || '购买失败，请稍后再试')
   } finally {

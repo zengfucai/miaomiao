@@ -9,6 +9,7 @@ import com.miaomiao.product.entity.ProductSpu;
 import com.miaomiao.product.service.ProductService;
 import com.miaomiao.security.PublicApi;
 import com.miaomiao.shop.entity.Shop;
+import com.miaomiao.mall.service.MallPersonalService;
 import com.miaomiao.shop.mapper.ShopMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +26,7 @@ public class MallController {
     private final CatalogService catalogService;
     private final ProductService productService;
     private final ShopMapper shopMapper;
+    private final MallPersonalService personalService;
 
     @PublicApi
     @GetMapping("/home")
@@ -36,26 +38,21 @@ public class MallController {
         result.put("bannerTitle", cfg.getOrDefault("home.banner_title", "好物与好店，都在喵喵购物"));
         result.put("bannerSubtitle", cfg.getOrDefault("home.banner_subtitle", ""));
         result.put("notice", cfg.getOrDefault("home.notice", ""));
-        String hotKeywordsRaw = cfg.getOrDefault("search.hot_keywords", "");
-        List<String> configuredHot = Arrays.stream(hotKeywordsRaw.split(","))
-                .map(String::trim).filter(s -> !s.isEmpty()).limit(12).toList();
-        LinkedHashSet<String> mergedHot = new LinkedHashSet<>();
-        try {
-            List<String> actualHot = jdbcTemplate.queryForList("""
-                    SELECT keyword FROM search_keyword_log
-                    WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-                    GROUP BY keyword ORDER BY COUNT(*) DESC, MAX(created_at) DESC LIMIT 8
-                    """, String.class);
-            mergedHot.addAll(actualHot);
-        } catch (Exception ignored) {
-        }
-        mergedHot.addAll(configuredHot);
-        result.put("hotKeywords", mergedHot.stream().limit(12).toList());
+        // 首页与商品列表页共用同一热搜数据源，只展示能匹配在售有库存商品的词
+        List<String> hotKeywords = personalService.hotKeywords(12).stream()
+                .map(m -> String.valueOf(m.get("keyword"))).toList();
+        result.put("hotKeywords", hotKeywords);
 
-        List<ProductCategory> categories = catalogService.categoryTree(true);
+        List<ProductCategory> categories = filterNonEmptyCategories(catalogService.categoryTree(true));
         result.put("categories", categories);
-        result.put("hotProducts", productService.publicList(null, null, null, null, null, "sales", 1, 8).getList());
-        result.put("newProducts", productService.publicList(null, null, null, null, null, "new", 1, 8).getList());
+        List<ProductSpu> hotProducts = productService.publicList(null, null, null, null, null, "sales", 1, 8).getList();
+        Set<Long> hotIds = new HashSet<>();
+        for (ProductSpu p : hotProducts) hotIds.add(p.getId());
+        // 新品尝鲜按上架时间排序，并排除已出现在热销区的商品，避免两个区块大量重复
+        List<ProductSpu> newProducts = productService.publicList(null, null, null, null, null, "new", 1, 24).getList()
+                .stream().filter(p -> !hotIds.contains(p.getId())).limit(8).toList();
+        result.put("hotProducts", hotProducts);
+        result.put("newProducts", newProducts);
         result.put("shops", listOpenShops(8));
         result.put("totalOnSale", productService.publicList(null, null, null, null, null, "new", 1, 1).getTotal());
         return ApiResponse.ok(result);
@@ -94,13 +91,33 @@ public class MallController {
         return ApiResponse.ok(result);
     }
 
+    private List<ProductCategory> filterNonEmptyCategories(List<ProductCategory> roots) {
+        Set<Long> nonEmpty = new HashSet<>(jdbcTemplate.queryForList(
+                "SELECT DISTINCT category_id FROM product_spu WHERE status = 'ON_SALE'", Long.class));
+        List<ProductCategory> out = new ArrayList<>();
+        if (roots == null) return out;
+        for (ProductCategory c : roots) {
+            List<ProductCategory> children = new ArrayList<>();
+            if (c.getChildren() != null) {
+                for (ProductCategory child : c.getChildren()) {
+                    if (nonEmpty.contains(child.getId())) children.add(child);
+                }
+            }
+            if (nonEmpty.contains(c.getId()) || !children.isEmpty()) {
+                c.setChildren(children);
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
     private List<Map<String, Object>> listOpenShops(int limit) {
         String sql = """
                 SELECT s.id, s.shop_name, s.logo_url, s.banner_url, s.announcement, s.description, s.shop_type,
                        s.created_at,
                        (SELECT COUNT(*) FROM product_spu p WHERE p.shop_id = s.id AND p.status = 'ON_SALE') AS product_count
                 FROM shop s
-                WHERE s.status = 'OPEN'
+                WHERE s.status = 'OPEN' AND EXISTS (SELECT 1 FROM product_spu p WHERE p.shop_id = s.id AND p.status = 'ON_SALE')
                 ORDER BY (s.shop_type = 'SELF') DESC, product_count DESC, s.id ASC
                 LIMIT ?
                 """;

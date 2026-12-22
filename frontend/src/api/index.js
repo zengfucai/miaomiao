@@ -78,6 +78,12 @@ export const shopApi = {
 }
 
 export const adminApi = {
+  orders (params) {
+    return http.get('/admin/orders', { params })
+  },
+  orderDetail (id) {
+    return http.get('/admin/orders/' + id)
+  },
   riskOverview () {
     return http.get('/admin/risk/overview')
   },

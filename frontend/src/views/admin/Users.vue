@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../../api'
 import { useUserStore } from '../../stores/user'
+import { formatTime } from '../../utils/format'
 
 const store = useUserStore()
 const loading = ref(false)
@@ -111,7 +112,7 @@ onMounted(load)
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="createdAt" label="注册时间" width="170" />
+      <el-table-column label="注册时间" width="170"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
       <el-table-column label="操作" width="170" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="toggleStatus(row)">

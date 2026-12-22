@@ -774,7 +774,7 @@ public class OrderService {
         receiver.put("provinceCode", o.getReceiverProvinceCode());
         receiver.put("region", o.getReceiverRegion());
         receiver.put("address", o.getReceiverAddress());
-        receiver.put("fullAddress", o.getReceiverRegion() + " " + o.getReceiverAddress());
+        receiver.put("fullAddress", withRegion(o.getReceiverRegion(), o.getReceiverAddress()));
         m.put("receiver", receiver);
         m.put("subOrders", subViews);
         m.put("deliveries", allDeliveries);
@@ -875,6 +875,14 @@ public class OrderService {
 
     private boolean isCardKey(CartItem c) {
         return "VIRTUAL".equals(c.getProductType()) && "CARD_KEY".equals(c.getVirtualDeliveryType());
+    }
+
+private String withRegion(String region, String address) {
+        String r = region == null ? "" : region.trim();
+        String a = address == null ? "" : address.trim();
+        if (r.isEmpty()) return a;
+        if (a.startsWith(r)) return a;
+        return a.isEmpty() ? r : r + " " + a;
     }
 
     private String joinRegion(String province, String city, String district) {

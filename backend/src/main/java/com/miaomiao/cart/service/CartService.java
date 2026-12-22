@@ -126,10 +126,12 @@ public class CartService {
             Map<Long, long[]> templateWeight = new LinkedHashMap<>();
             Map<Long, BigDecimal> templateAmount = new LinkedHashMap<>();
             int selectedCount = 0;
+            int groupSelectedQuantity = 0;
             int physicalSelected = 0;
             for (Map<String, Object> iv : gItems) {
                 if (!Boolean.TRUE.equals(iv.get("checked"))) continue;
                 selectedCount++;
+                groupSelectedQuantity += (Integer) iv.get("quantity");
                 BigDecimal subtotal = (BigDecimal) iv.get("subtotal");
                 goodsAmount = goodsAmount.add(subtotal);
                 totalQuantity += (Integer) iv.get("quantity");
@@ -160,6 +162,7 @@ public class CartService {
             freight = freight.setScale(2, RoundingMode.HALF_UP);
             goodsAmount = goodsAmount.setScale(2, RoundingMode.HALF_UP);
             group.put("selectedCount", selectedCount);
+            group.put("selectedQuantity", groupSelectedQuantity);
             group.put("goodsAmount", goodsAmount);
             group.put("freight", freight);
             group.put("totalAmount", goodsAmount.add(freight));

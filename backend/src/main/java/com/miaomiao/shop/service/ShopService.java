@@ -15,6 +15,9 @@ import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.shop.entity.ShopStaff;
 import com.miaomiao.shop.mapper.ShopMapper;
 import com.miaomiao.shop.mapper.ShopStaffMapper;
+import com.miaomiao.shipping.entity.FreightRule;
+import com.miaomiao.shipping.entity.FreightTemplate;
+import com.miaomiao.shipping.mapper.FreightMapper;
 import com.miaomiao.user.entity.SysRole;
 import com.miaomiao.user.entity.SysUser;
 import com.miaomiao.user.mapper.RoleMapper;
@@ -42,6 +45,7 @@ public class ShopService {
     private final ShopAccessService shopAccess;
     private final RoleMapper roleMapper;
     private final UserMapper userMapper;
+    private final FreightMapper freightMapper;
     private final AuditService auditService;
 
     // ------------------------------------------------------------------
@@ -265,6 +269,27 @@ public class ShopService {
             throw new BusinessException("当前店铺不是待审核状态");
         }
         shopMapper.review(shopId, "OPEN", null, operatorId);
+        // 新店审核通过时自动生成一份默认包邮运费模板，避免上架实体商品时卡在“必须选择运费模板”
+        if (freightMapper.findTemplatesByShop(shopId).isEmpty()) {
+            FreightTemplate t = new FreightTemplate();
+            t.setShopId(shopId);
+            t.setName("默认包邮模板");
+            t.setChargeType("PIECE");
+            t.setFreeEnabled(true);
+            t.setFreeAmount(java.math.BigDecimal.ZERO);
+            t.setStatus("ACTIVE");
+            freightMapper.insertTemplate(t);
+            FreightRule rule = new FreightRule();
+            rule.setTemplateId(t.getId());
+            rule.setRegionCodes("ALL");
+            rule.setFirstUnit(1);
+            rule.setFirstPrice(java.math.BigDecimal.ZERO);
+            rule.setAdditionalUnit(1);
+            rule.setAdditionalPrice(java.math.BigDecimal.ZERO);
+            rule.setFreeEnabled(true);
+            rule.setSort(0);
+            freightMapper.insertRule(rule);
+        }
         auditService.record("SHOP_APPROVE", "SHOP", shopId, "shopName=" + shop.getShopName(), WebUtils.currentIp());
     }
 

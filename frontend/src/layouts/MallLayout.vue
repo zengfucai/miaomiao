@@ -5,7 +5,7 @@ import { ElMessageBox, ElNotification } from 'element-plus'
 import { ShoppingCart } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import { useCartStore } from '../stores/cart'
-import { operationApi, chatApi } from '../api'
+import { operationApi, chatApi, mallApi } from '../api'
 import { onSocketMessage, socketState } from '../utils/chatSocket'
 import MmSearchBar from '../components/ui/MmSearchBar.vue'
 import { useBreakpoint } from '../composables/useBreakpoint'
@@ -19,7 +19,7 @@ const { isMobile } = useBreakpoint()
 const keyword = ref('')
 const notifyUnread = ref(0)
 const chatUnread = ref(0)
-const hotSearch = ['手机数码', '女装', '零食', '虚拟卡密', '优惠券']
+const hotSearch = ref([])
 let offSocket = null
 let unreadTimer = null
 
@@ -137,6 +137,7 @@ function handleSocketMessage (payload) {
 }
 
 onMounted(async () => {
+  mallApi.home().then((h) => { hotSearch.value = h?.hotKeywords || [] }).catch(() => {})
   await store.fetchMe()
   if (store.isLogin) {
     cartStore.refreshCount()

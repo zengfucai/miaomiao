@@ -17,6 +17,7 @@ import com.miaomiao.order.entity.OrderItem;
 import com.miaomiao.order.entity.OrderMain;
 import com.miaomiao.order.entity.OrderStatusLog;
 import com.miaomiao.order.entity.OrderSub;
+import com.miaomiao.order.mapper.OrderItemMapper;
 import com.miaomiao.order.mapper.OrderMainMapper;
 import com.miaomiao.order.mapper.OrderStatusLogMapper;
 import com.miaomiao.order.mapper.OrderSubMapper;
@@ -55,6 +56,7 @@ public class AftersaleService {
     private final FulfillmentMapper fulfillmentMapper;
     private final FulfillmentService fulfillmentService;
     private final OrderMainMapper orderMainMapper;
+    private final OrderItemMapper orderItemMapper;
     private final OrderSubMapper orderSubMapper;
     private final OrderStatusLogMapper statusLogMapper;
     private final InventoryService inventoryService;
@@ -138,6 +140,16 @@ public class AftersaleService {
                 refundAmount = remainingPaid.multiply(BigDecimal.valueOf(quantity))
                         .divide(BigDecimal.valueOf(remainingQty), 2, RoundingMode.HALF_UP)
                         .min(remainingPaid).setScale(2, RoundingMode.HALF_UP);
+            }
+            // 未发货仅退款：整单未发货且本次退完最后一件商品时，运费一并全额退还
+            boolean allOtherItemsRefunded = orderItemMapper.listBySubOrderId(sub.getId()).stream()
+                    .allMatch(other -> other.getId().equals(item.getId())
+                            || nz(other.getRefundedQuantity()) >= other.getQuantity());
+            boolean notShipped = nz(item.getShippedQuantity()) == 0 && "PAID".equals(sub.getStatus());
+            if ("REFUND_ONLY".equals(type) && notShipped && quantity >= remainingQty && allOtherItemsRefunded
+                    && sub.getFreightAmount() != null && sub.getFreightAmount().compareTo(BigDecimal.ZERO) > 0
+                    && nzDec(sub.getRefundedAmount()).compareTo(sub.getFreightAmount()) < 0) {
+                refundAmount = refundAmount.add(sub.getFreightAmount()).setScale(2, RoundingMode.HALF_UP);
             }
         }
 
@@ -372,8 +384,9 @@ public class AftersaleService {
     public Map<String, Object> adminResolve(Long adminId, Long id, Map<String, Object> body) {
         AfterSale a = mapper.lockById(id);
         if (a == null) throw new BusinessException(404, "售后单不存在");
-        if (!"PLATFORM".equals(a.getStatus())) {
-            throw new BusinessException("该售后单当前状态为「" + statusText(a.getStatus()) + "」，不在平台介入处理中");
+        String fromStatus = a.getStatus();
+        if (!"PLATFORM".equals(fromStatus) && !"PENDING".equals(fromStatus)) {
+            throw new BusinessException("该售后单当前状态为「" + statusText(fromStatus) + "」，平台暂不可介入处理");
         }
         String result = trim(body == null ? null : body.get("result"));
         result = result == null ? "" : result.toUpperCase();
@@ -389,18 +402,18 @@ public class AftersaleService {
             if (mapper.platformResolve(id, "CLOSED", "REJECT", remark, adminId, now) != 1) {
                 throw new BusinessException(409, "售后状态已变更，请刷新后重试");
             }
-            log(id, "PLATFORM", "CLOSED", "PLATFORM", adminId, "平台介入驳回买家申请：" + remark);
+            log(id, fromStatus, "CLOSED", "PLATFORM", adminId, "平台介入驳回买家申请：" + remark);
         } else if ("EXCHANGE".equals(a.getType())) {
             if (mapper.platformResolve(id, "WAIT_RETURN", "APPROVE", remark, adminId, now) != 1) {
                 throw new BusinessException(409, "售后状态已变更，请刷新后重试");
             }
-            log(id, "PLATFORM", "WAIT_RETURN", "PLATFORM", adminId,
+            log(id, fromStatus, "WAIT_RETURN", "PLATFORM", adminId,
                     "平台介入支持买家换货，请买家寄回商品：" + remark);
         } else {
             if (mapper.platformResolve(id, "REFUNDED", "APPROVE", remark, adminId, now) != 1) {
                 throw new BusinessException(409, "售后状态已变更，请刷新后重试");
             }
-            log(id, "PLATFORM", "REFUNDED", "PLATFORM", adminId, "平台介入支持买家退款：" + remark);
+            log(id, fromStatus, "REFUNDED", "PLATFORM", adminId, "平台介入支持买家退款：" + remark);
             doRefundEffects(a, "PLATFORM", adminId, "PLATFORM", "平台介入裁定退款：" + remark);
         }
         return findViewById(id);

@@ -1,0 +1,95 @@
+package com.miaomiao.admin.controller;
+
+import com.miaomiao.common.ApiResponse;
+import com.miaomiao.common.PageResult;
+import com.miaomiao.security.RequirePermission;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/admin/orders")
+@RequiredArgsConstructor
+@RequirePermission("admin:overview:view")
+public class AdminOrderController {
+
+    private final JdbcTemplate jdbc;
+
+    @GetMapping
+    public ApiResponse<PageResult<Map<String, Object>>> list(@RequestParam(required = false) String keyword,
+                                                             @RequestParam(required = false) String status,
+                                                             @RequestParam(defaultValue = "1") int page,
+                                                             @RequestParam(defaultValue = "20") int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 100);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        List<Object> args = new ArrayList<>();
+        if (keyword != null && !keyword.isBlank()) {
+            where.append(" AND (m.order_no LIKE ? OR u.username LIKE ? OR u.nickname LIKE ?) ");
+            String k = "%" + keyword.trim() + "%";
+            args.add(k); args.add(k); args.add(k);
+        }
+        if (status != null && !status.isBlank()) {
+            where.append(" AND m.status = ? ");
+            args.add(status.trim());
+        }
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM order_main m LEFT JOIN sys_user u ON u.id = m.user_id" + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(s);
+        pageArgs.add((p - 1) * s);
+        String sql = """
+                SELECT m.id, m.order_no, m.user_id, m.status, m.payable_amount, m.paid_amount, m.refunded_amount,
+                       m.created_at, m.paid_at, u.username, u.nickname,
+                       (SELECT COUNT(*) FROM order_sub sub WHERE sub.order_id = m.id) AS shop_count,
+                       (SELECT COUNT(*) FROM order_item it JOIN order_sub sub ON sub.id = it.sub_order_id WHERE sub.order_id = m.id) AS item_count
+                FROM order_main m LEFT JOIN sys_user u ON u.id = m.user_id
+                """ + where + " ORDER BY m.id DESC LIMIT ? OFFSET ?";
+        List<Map<String, Object>> list = jdbc.query(sql, (rs, i) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", rs.getLong("id"));
+            m.put("orderNo", rs.getString("order_no"));
+            m.put("userId", rs.getLong("user_id"));
+            m.put("username", rs.getString("username"));
+            m.put("nickname", rs.getString("nickname"));
+            m.put("status", rs.getString("status"));
+            m.put("payableAmount", rs.getBigDecimal("payable_amount"));
+            m.put("paidAmount", rs.getBigDecimal("paid_amount"));
+            m.put("refundedAmount", rs.getBigDecimal("refunded_amount"));
+            m.put("createdAt", rs.getTimestamp("created_at"));
+            m.put("paidAt", rs.getTimestamp("paid_at"));
+            m.put("shopCount", rs.getInt("shop_count"));
+            m.put("itemCount", rs.getInt("item_count"));
+            return m;
+        }, pageArgs.toArray());
+        return ApiResponse.ok(new PageResult<>(list, total == null ? 0 : total, p, s));
+    }
+
+    @GetMapping("/{id}")
+    public ApiResponse<Map<String, Object>> detail(@PathVariable Long id) {
+        List<Map<String, Object>> mains = jdbc.queryForList("""
+                SELECT m.*, u.username, u.nickname
+                FROM order_main m LEFT JOIN sys_user u ON u.id = m.user_id WHERE m.id = ?
+                """, id);
+        if (mains.isEmpty()) throw new com.miaomiao.common.BusinessException(404, "订单不存在");
+        Map<String, Object> main = mains.get(0);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("order", main);
+        List<Map<String, Object>> subs = jdbc.queryForList("SELECT * FROM order_sub WHERE order_id = ? ORDER BY id", id);
+        for (Map<String, Object> sub : subs) {
+            Object subId = sub.get("id");
+            sub.put("items", jdbc.queryForList("""
+                    SELECT it.*, p.name AS spu_name
+                    FROM order_item it LEFT JOIN product_spu p ON p.id = it.spu_id
+                    WHERE it.sub_order_id = ? ORDER BY it.id
+                    """, subId));
+            sub.put("deliveries", jdbc.queryForList("SELECT * FROM order_delivery WHERE sub_order_id = ? ORDER BY id", subId));
+        }
+        result.put("subs", subs);
+        return ApiResponse.ok(result);
+    }
+}

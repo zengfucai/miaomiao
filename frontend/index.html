@@ -7,10 +7,11 @@
   <meta name="theme-color" content="#ff5000" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%B1%3C/text%3E%3C/svg%3E" />
   <title>喵喵购物 MiaoMiao Shopping</title>
+  <style>#app:empty::before{content:"";display:block;min-height:100vh;background:linear-gradient(90deg,#f5f5f5 25%,#ececec 37%,#f5f5f5 63%);background-size:400% 100%;animation:mm-shimmer 1.2s ease infinite}@keyframes mm-shimmer{0%{background-position:100% 0}100%{background-position:0 0}}</style>
 </head>
 
 <body>
-  <div id="app"></div>
+  <div id="app"><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#999;font-size:14px">喵喵购物加载中…</div></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 

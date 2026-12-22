@@ -1,4 +1,4 @@
-﻿import axios from 'axios'
+import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { appConfig } from '../config'
 
@@ -6,6 +6,15 @@ const http = axios.create({
   baseURL: appConfig.apiBaseUrl,
   withCredentials: true,
   timeout: appConfig.apiTimeout
+})
+
+http.interceptors.request.use((config) => {
+  const path = window.location.pathname
+  const hasAdminCookie = document.cookie.split('; ').some((c) => c.startsWith('MM_ADMIN_TOKEN='))
+  const adminPortal = path.startsWith('/admin') || (path.startsWith('/merchant') && !path.startsWith('/merchant/login') && !path.startsWith('/merchant/apply') && hasAdminCookie)
+  config.headers = config.headers || {}
+  config.headers['X-Portal'] = adminPortal ? 'admin' : 'mall'
+  return config
 })
 
 let onUnauthorized = null

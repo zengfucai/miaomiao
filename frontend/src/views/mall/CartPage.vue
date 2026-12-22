@@ -133,7 +133,7 @@ function toggleAll (val) {
 }
 
 function removeChecked () {
-  const cnt = cart.value?.selectedItemCount || 0
+  const cnt = cart.value?.selectedQuantity ?? cart.value?.selectedItemCount ?? 0
   if (!cnt) {
     ElMessage.info('请先勾选要删除的商品')
     return
@@ -273,7 +273,7 @@ onMounted(() => loadCart())
 
           <div class="group-foot">
             <div class="group-summary">
-              <span>已选 <b>{{ shop.selectedCount }}</b> 件</span>
+              <span>已选 <b>{{ shop.selectedQuantity ?? shop.selectedCount }}</b> 件</span>
               <span>货款 <b>¥{{ Number(shop.goodsAmount).toFixed(2) }}</b></span>
               <span>
                 运费
@@ -302,7 +302,7 @@ onMounted(() => loadCart())
         </div>
         <div class="bar-right">
           <div v-if="!isMobile" class="sum-details">
-            <span>已选 <b>{{ cart.selectedItemCount }}</b> 件</span>
+            <span>已选 <b>{{ cart.selectedQuantity ?? cart.selectedItemCount }}</b> 件</span>
             <span>货款 <b>¥{{ Number(cart.totalGoodsAmount).toFixed(2) }}</b></span>
             <span>
               运费

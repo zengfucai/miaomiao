@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { adminApi } from '../../api'
+import { actionLabels as extraActions, formatTime } from '../../utils/format'
 
 const tab = ref('audit')
 const loading = ref(false)
@@ -9,7 +10,7 @@ const total = ref(0)
 const query = reactive({ action: '', page: 1, size: 20 })
 const loginLogs = ref([])
 
-const actionLabels = {
+const actionLabels = { ...extraActions,
   USER_STATUS_UPDATE: '修改用户状态',
   USER_ROLE_ASSIGN: '分配平台角色',
   ROLE_PERMISSION_UPDATE: '修改角色权限',
@@ -70,7 +71,7 @@ onMounted(loadAudit)
           <el-table-column prop="targetId" label="对象ID" width="90" />
           <el-table-column prop="detail" label="详情" min-width="220" />
           <el-table-column prop="ip" label="IP" width="130" />
-          <el-table-column prop="createdAt" label="时间" width="170" />
+          <el-table-column label="时间" width="170"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
         </el-table>
         <div class="mm-pagination">
           <el-pagination
@@ -94,7 +95,7 @@ onMounted(loadAudit)
           </el-table-column>
           <el-table-column prop="failReason" label="失败原因" min-width="150" />
           <el-table-column prop="ip" label="IP" width="140" />
-          <el-table-column prop="createdAt" label="时间" width="170" />
+          <el-table-column label="时间" width="170"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
         </el-table>
       </el-tab-pane>
     </el-tabs>

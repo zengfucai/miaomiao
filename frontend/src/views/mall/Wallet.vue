@@ -314,9 +314,10 @@ onMounted(loadAll)
 }
 
 .balance-actions :deep(.el-button) {
-  background: var(--mm-bg-card);
-  border-color: var(--mm-bg-card);
-  color: var(--mm-color-primary);
+  background: #fff !important;
+  border-color: #fff !important;
+  color: #d9480f !important;
+  font-weight: 700;
   font-weight: 700;
 }
 

@@ -3,9 +3,11 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { merchantApi } from '../../api'
 import { useUserStore } from '../../stores/user'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const store = useUserStore()
-const loading = ref(false)
+const loading = ref(true)
+const loaded = ref(false)
 const submitting = ref(false)
 const merchant = ref(null)
 const applications = ref([])
@@ -47,6 +49,7 @@ async function load () {
     applications.value = apps || []
   } finally {
     loading.value = false
+    loaded.value = true
   }
 }
 
@@ -82,19 +85,20 @@ onMounted(load)
       </aside>
       <div class="mm-card" v-loading="loading">
       <h2 class="mm-title">商家入驻</h2>
+      <MmSkeleton v-if="!loaded" type="list" :count="4" />
 
       <el-result
-        v-if="merchant && merchant.status === 'NORMAL'"
+        v-else-if="merchant && merchant.status === 'NORMAL'"
         icon="success"
         title="您已完成商家入驻"
         :sub-title="`商家主体：${merchant.merchantName}（${merchant.merchantType === 'ENTERPRISE' ? '企业' : '个人/个体'}）`"
       >
         <template #extra>
-          <el-button type="primary" @click="$router.push('/merchant/shops')">进入商家工作台</el-button>
+          <el-button type="primary" @click="$router.push('/merchant/shops')">下一步：进入商家工作台创建店铺</el-button>
         </template>
       </el-result>
 
-      <template v-else>
+      <template v-else-if="loaded">
         <el-alert
           v-if="applications.length && applications[0].status === 'PENDING'"
           title="您有一条入驻申请正在审核中，请耐心等待平台处理。"
@@ -104,7 +108,7 @@ onMounted(load)
           class="mb16"
         />
 
-        <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="apply-form">
+        <el-form v-if="!(applications.length && applications[0].status === 'PENDING')" ref="formRef" :model="form" :rules="rules" label-width="110px" class="apply-form">
           <el-form-item label="商家名称" prop="merchantName">
             <el-input v-model="form.merchantName" placeholder="展示给买家的经营主体名称" maxlength="100" />
           </el-form-item>

@@ -18,6 +18,7 @@ const menus = computed(() => {
     { label: '商品审核', path: '/admin/products', permission: 'admin:product:review' },
     { label: '喵币充值审核', path: '/admin/wallet-recharges', permission: 'admin:finance:manage' },
     { label: '财务结算对账', path: '/admin/finance', permission: 'admin:finance:manage' },
+    { label: '订单管理', path: '/admin/orders', permission: 'admin:overview:view' },
     { label: '售后介入处理', path: '/admin/aftersales', permission: 'admin:aftersale:manage' },
     { label: '分类管理', path: '/admin/categories', permission: 'admin:category:manage' },
     { label: '品牌管理', path: '/admin/brands', permission: 'admin:brand:manage' },

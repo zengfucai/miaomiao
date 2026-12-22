@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
 
 const routes = [
@@ -6,6 +7,7 @@ const routes = [
   { path: '/register', name: 'register', component: () => import('../views/mall/Register.vue'), meta: { public: true, portal: 'mall' } },
   { path: '/merchant/login', name: 'merchantLogin', component: () => import('../views/mall/MerchantLogin.vue'), meta: { public: true, portal: 'merchant' } },
   { path: '/admin/login', name: 'adminLogin', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'admin' } },
+  { path: '/forgot-password', name: 'forgotPassword', component: () => import('../views/mall/ForgotPassword.vue'), meta: { public: true } },
   {
     path: '/',
     component: () => import('../layouts/MallLayout.vue'),
@@ -65,11 +67,12 @@ const routes = [
       { path: 'finance', name: 'adminFinance', component: () => import('../views/admin/Finance.vue'), meta: { permission: 'admin:finance:manage' } },
       { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:overview:view' } },
       { path: 'risk', name: 'adminRisk', component: () => import('../views/admin/Risk.vue'), meta: { permission: 'admin:overview:view' } },
+      { path: 'orders', name: 'adminOrders', component: () => import('../views/admin/Orders.vue'), meta: { permission: 'admin:overview:view' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },
       { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
     ]
   },
-  { path: '/:pathMatch(.*)*', redirect: '/' }
+  { path: '/:pathMatch(.*)*', name: 'notFound', component: () => import('../views/mall/NotFound.vue'), meta: { public: true } }
 ]
 
 const router = createRouter({
@@ -99,9 +102,11 @@ router.beforeEach(async (to) => {
     const merchant = await store.fetchMerchant()
     await store.fetchShops()
     const canManageSelf = store.hasPermission('admin:product:manage')
-    if ((!merchant && !canManageSelf) || !store.shops.length) {
+    if (!(merchant?.status === 'NORMAL' || store.isMerchant || canManageSelf)) {
+      ElMessage.warning('请先完成商家入驻并通过审核')
       return { path: '/merchant/apply' }
     }
+    // 已入驻但未建店：允许进入工作台创建店铺
   }
   const required = to.meta.requiresPermission || to.meta.permission
   if (required && !store.hasPermission(required)) {
