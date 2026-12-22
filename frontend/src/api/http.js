@@ -10,8 +10,7 @@ const http = axios.create({
 
 http.interceptors.request.use((config) => {
   const path = window.location.pathname
-  const hasAdminCookie = document.cookie.split('; ').some((c) => c.startsWith('MM_ADMIN_TOKEN='))
-  const adminPortal = path.startsWith('/admin') || (path.startsWith('/merchant') && !path.startsWith('/merchant/login') && !path.startsWith('/merchant/apply') && hasAdminCookie)
+  const adminPortal = path.startsWith('/admin')
   config.headers = config.headers || {}
   config.headers['X-Portal'] = adminPortal ? 'admin' : 'mall'
   return config
