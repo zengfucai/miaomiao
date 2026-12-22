@@ -31,7 +31,7 @@
 
 | # | 项目 | 本地操作 | 结果 |
 |---|---|---|---|
-| 14 | 首屏白屏/加载性能 | 清空 `localStorage` 后游客打开 `/`、`/products`；Vite dev `5174` 与生产构建预览 `4173` 双跑；检查构建产物与首屏请求 | 通过。首页重复 `/api/mall/home` 已做 15 秒缓存/Promise 复用，一次导航只打一次；路由切换顶部进度条正常；商品/店铺/品牌元数据并行加载，加载中显示骨架屏；Vite 按路由拆包后入口 `index` 345.93KB（gzip 123.99KB），Element Plus 表格/日期/上传等重组件按路由懒加载，首屏 CSS 约 88.6KB（gzip 约 14.8KB），不再整包 preload 807KB Element Plus。生产实测 TTFB 1.82s、DOMContentLoaded 4.54s、load 5.78s，首屏 JS 124KB、CSS 14.3KB；HTML 内置骨架屏，不再长时间白屏 |
+| 14 | 首屏白屏/加载性能 | 清空 `localStorage` 后游客打开 `/`、`/products`；Vite dev `5174` 与生产构建预览 `4173` 双跑；检查构建产物与首屏请求 | 通过。首页重复 `/api/mall/home` 已做 15 秒缓存/Promise 复用，一次导航只打一次；路由切换顶部进度条正常；商品/店铺/品牌元数据并行加载，加载中显示骨架屏；Vite 按路由拆包后入口 `index` 345.93KB（gzip 123.99KB），Element Plus 表格/日期/上传等重组件按路由懒加载，首屏 CSS 约 88.6KB（gzip 约 14.8KB），不再整包 preload 807KB Element Plus。生产实测 TTFB 1.82s、DOMContentLoaded 4.54s、load 5.78s，首屏 JS 124KB、CSS 14.3KB；HTML 内置骨架屏，不再长时间白屏。另回归商品详情、购物车、结算页，Element Plus 数量控件、地址、配送方式与发票表单均正常 |
 | 15 | 搜索联想/搜店/搜品牌/筛选 | 本地与生产输入“星耀”看联想与纠错；点击纠错；切商品/店铺/品牌 tab；点品牌卡片；勾选“7天无理由（实体）” | 通过。输入“星耀”返回“你是不是想搜：星曜”，点击后 `/products?keyword=星曜` 命中 1 件商品；搜索“山野”店铺 tab 命中 1 家；品牌 tab 列出测试品牌/生产 ChatGPT 品牌，点卡片进入 `brandId` 商品结果；`returnable=1` 正常回填并显示已选筛选项；店铺无结果显示正常空态；生产环境下拉在导航条上方完整展开 |
 | 16 | 店员邀请闭环 | 插入 8 天前的 `INVITED` 记录 → 调用 `/api/me/shop-invitations` → 查库 | 通过。读取前自动置 `EXPIRED`，前端显示“邀请已过期”且不再显示接受/拒绝按钮 |
 | 18 | 隐私 | 管理员用户列表、聊天 history 接口 | 通过。后台手机号 138****8000、邮箱 te***@example.com；聊天 `peerInfo` 不再返回 `peerId/username`，平台账号显示“平台客服” |
