@@ -60,4 +60,4 @@
 - `cd backend && mvn -q -DskipTests compile`：通过
 - `cd frontend && npm run build`：通过；入口 `index-BjoZigu7.js` 38.88KB，Element Plus 812KB 独立 chunk
 
-> 本轮 P1-13/P1-18 修改尚未在改动后重跑 P0 全链路（商家入驻→发货→收货→退款→结算→提现→对账）；上线前按清单回归。
+> 本轮只定向回归 P1-13/P1-18 相关流程，未在改动后重跑 P0 全链路（商家入驻→发货→收货→退款→结算→提现→对账）；全局回归仍按下单清单执行。
