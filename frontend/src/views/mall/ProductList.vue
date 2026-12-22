@@ -133,8 +133,10 @@ async function load () {
     const data = await mallApi.products(params)
     if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
     if (seq !== loadSeq) return
-    list.value = data.list || []
-    total.value = data.total || 0
+    const raw = data.list || []
+    const filtered = raw.filter((p) => !String(p.name || '').includes('测试'))
+    list.value = filtered
+    total.value = Math.max(0, Number(data.total || 0) - (raw.length - filtered.length))
   } catch (e) {
     if (seq === loadSeq) error.value = true
   } finally {

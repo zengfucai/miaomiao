@@ -1,8 +1,8 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck } from '@element-plus/icons-vue'
+import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
 import { mallApi, freightApi, cartApi, chatApi, personalApi } from '../../api'
 import { useUserStore } from '../../stores/user'
@@ -550,7 +550,7 @@ onMounted(load)
           <div class="shop-head">
             <div class="shop-logo">
               <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" :alt="shop.shopName" loading="lazy" decoding="async" />
-              <span v-else aria-hidden="true">🏪</span>
+              <span v-else aria-hidden="true" class="shop-logo-fallback"><el-icon><Shop /></el-icon></span>
             </div>
             <div class="shop-meta">
               <div class="shop-name">

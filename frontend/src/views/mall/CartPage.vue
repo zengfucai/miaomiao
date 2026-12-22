@@ -207,10 +207,18 @@ onMounted(() => { loadCart(); loadRecommend() })
     </div>
 
     <!-- 空状态 -->
-    <div v-else-if="!shops.length" class="state-card">
-      <MmEmpty icon="🛒" title="购物车还是空的" description="去挑几件喜欢的商品吧，支持多店铺商品一起管理">
-        <MmButton type="primary" size="lg" @click="router.push('/products')">去逛逛</MmButton>
-      </MmEmpty>
+    <div v-else-if="!shops.length" class="cart-empty-wrap">
+      <div class="state-card">
+        <MmEmpty icon="cart" title="购物车还是空的" description="去挑几件喜欢的商品吧，支持多店铺商品一起管理">
+          <MmButton type="primary" size="lg" @click="router.push('/products')">去逛逛</MmButton>
+        </MmEmpty>
+      </div>
+      <section v-if="recommend.length" class="cart-recommend">
+        <div class="section-head"><h2>猜你喜欢</h2><router-link to="/products" class="more-link">查看更多</router-link></div>
+        <div class="mm-product-grid">
+          <ProductCard v-for="p in recommend" :key="p.id" :product="p" />
+        </div>
+      </section>
     </div>
 
     <!-- 购物车列表 -->
@@ -810,4 +818,10 @@ onMounted(() => { loadCart(); loadRecommend() })
     padding: 0 var(--mm-space-4);
   }
 }
+
+.cart-empty-wrap .state-card { margin-bottom: 22px; }
+.cart-recommend .section-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+.cart-recommend .section-head h2 { margin: 0; font-size: 18px; }
+.cart-recommend .more-link { font-size: 13px; color: var(--mm-text-3); }
+
 </style>

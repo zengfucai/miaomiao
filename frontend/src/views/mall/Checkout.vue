@@ -818,7 +818,7 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   font-size: 13px;
-  color: var(--mm-text-secondary);
+  color: var(--mm-text-3);
 }
 .step {
   display: inline-flex;
@@ -829,8 +829,8 @@ onMounted(() => {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--mm-border);
-  color: var(--mm-bg-card);
+  background: #e5e5e5;
+  color: #666666;
   display: inline-flex;
   align-items: center;
   justify-content: center;

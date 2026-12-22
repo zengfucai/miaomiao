@@ -1,7 +1,7 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Grid, Goods, PriceTag, ArrowRight } from '@element-plus/icons-vue'
+import { Grid, Goods, PriceTag, ArrowRight, Shop } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
 import { mallApi, personalApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
@@ -217,7 +217,7 @@ onMounted(() => {
             >
               <span class="shop-logo">
                 <img v-if="s.logoUrl" :src="resolveFileUrl(s.logoUrl)" :alt="s.shopName" loading="lazy" decoding="async" />
-                <span v-else aria-hidden="true">🏪</span>
+                <span v-else aria-hidden="true" class="shop-logo-fallback"><el-icon><Shop /></el-icon></span>
               </span>
               <span class="shop-info">
                 <span class="shop-name">
@@ -551,7 +551,7 @@ onMounted(() => {
 /* ---------------- 分类金刚区 ---------------- */
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--mm-space-3) var(--mm-space-2);
 }
 
@@ -729,7 +729,7 @@ onMounted(() => {
   }
 
   .category-grid {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: var(--mm-space-4) var(--mm-space-3);
   }
 
@@ -920,5 +920,8 @@ onMounted(() => {
 }
 .cat-count { font-size: 11px; color: var(--mm-text-3); }
 .category-item .cat-emoji :deep(.el-icon) { font-size: 22px; }
+
+
+.shop-logo-fallback :deep(.el-icon) { font-size: 28px; color: var(--mm-color-primary); }
 
 </style>

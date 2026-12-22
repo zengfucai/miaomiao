@@ -177,7 +177,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="账号状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="['NORMAL', 'ACTIVE'].includes(row.status) ? 'success' : 'danger'" size="small">{{ ['NORMAL', 'ACTIVE'].includes(row.status) ? '正常' : '已禁用' }}</el-tag>
+            <MmStatusTag :value="row.status" :label="['NORMAL', 'ACTIVE'].includes(row.status) ? '正常' : '已禁用'" :tone="['NORMAL', 'ACTIVE'].includes(row.status) ? 'success' : 'danger'" />
           </template>
         </el-table-column>
         <el-table-column label="喵币余额" width="150" align="right">
