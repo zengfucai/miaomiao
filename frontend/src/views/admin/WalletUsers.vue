@@ -1,9 +1,10 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage } from 'element-plus'
 import { adminWalletApi } from '../../api'
 
-const loading = ref(false)
+const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -165,7 +166,8 @@ onMounted(load)
         <el-button type="primary" @click="search">查询</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" border stripe>
+      <MmSkeleton v-if="loading" type="list" :count="5" />
+      <el-table v-else :data="list" border stripe>
         <el-table-column prop="id" label="用户ID" width="84" />
         <el-table-column label="用户名" min-width="150">
           <template #default="{ row }">
@@ -184,7 +186,7 @@ onMounted(load)
         <el-table-column label="注册时间" width="170">
           <template #default="{ row }">{{ fmtTime(row.createdAt || row.created_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="300">
           <template #default="{ row }">
             <el-button link type="primary" @click="openRecords(row)">查看流水</el-button>
             <el-button link type="success" @click="openAdjust(row, 'ADD')">增加喵币</el-button>
@@ -192,7 +194,7 @@ onMounted(load)
           </template>
         </el-table-column>
         <template #empty>
-          <div class="empty-box">{{ loading ? '加载中…' : '暂无用户' }}</div>
+          <div class="empty-box">{{ '暂无用户' }}</div>
         </template>
       </el-table>
 

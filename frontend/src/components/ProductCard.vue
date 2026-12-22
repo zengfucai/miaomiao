@@ -48,7 +48,7 @@ function goDetail () {
         @error="imgFailed = true"
       />
       <div v-else class="pc-cover-placeholder" aria-hidden="true">🐱</div>
-      <span v-if="isVirtual" class="pc-badge">虚拟</span>
+      <div class="pc-tags"><span v-if="isVirtual" class="pc-badge">虚拟发货</span><span v-else class="pc-badge pc-badge--ship">实体包邮</span><span class="pc-badge pc-badge--safe">正品保障</span></div>
     </div>
     <div class="pc-body">
       <h3 class="pc-name" :title="product.name">{{ product.name }}</h3>
@@ -58,7 +58,7 @@ function goDetail () {
           size="md"
           :suffix="hasPriceRange ? '起' : ''"
         />
-        <span class="pc-sales">已售 {{ product.salesCount || 0 }}</span>
+        <span class="pc-sales"><span class="pc-rating">好评</span> 已售 {{ product.salesCount || 0 }}</span>
       </div>
       <div v-if="product.shopName" class="pc-shop">{{ product.shopName }}</div>
     </div>
@@ -130,10 +130,14 @@ function goDetail () {
   color: var(--mm-text-3);
 }
 
-.pc-badge {
+.pc-tags {
   position: absolute;
   top: var(--mm-space-2);
   left: var(--mm-space-2);
+  display: flex;
+  gap: 4px;
+}
+.pc-badge {
   padding: 2px var(--mm-space-2);
   border-radius: var(--mm-radius-sm);
   font-size: var(--mm-font-xs);
@@ -143,6 +147,9 @@ function goDetail () {
   background: var(--mm-gradient-hot);
   box-shadow: 0 2px 6px rgba(var(--mm-color-primary-rgb), 0.3);
 }
+.pc-badge--ship { background: #0f7b55; box-shadow: none; }
+.pc-badge--safe { background: rgba(255,255,255,.92); color: var(--mm-text-1); box-shadow: none; }
+.pc-rating { color: var(--mm-color-up); font-weight: 600; }
 
 .pc-body {
   padding: var(--mm-space-3);

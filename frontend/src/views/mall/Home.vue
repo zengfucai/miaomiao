@@ -1,11 +1,10 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
+import { Grid, Goods, PriceTag, ArrowRight } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
 import { mallApi, personalApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
-import MmSearchBar from '../../components/ui/MmSearchBar.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
@@ -23,27 +22,16 @@ const home = ref(null)
 const keyword = ref('')
 const searchHistory = ref([])
 
-const categoryEmojis = {
-  1: '📱', 2: '👗', 3: '🏠', 4: '🍜', 5: '🎁',
-  101: '📱', 102: '💻', 201: '👨', 202: '👩', 301: '🧴',
-  401: '🍿', 501: '🎫', 502: '💳', 503: '🛍️'
-}
-
 const categories = computed(() => {
   const roots = home.value?.categories || []
-  const result = []
-  for (const c of roots) {
-    result.push({ ...c, emoji: c.icon || categoryEmojis[c.id] || '🛒' })
-    for (const child of c.children || []) {
-      result.push({ ...child, emoji: child.icon || categoryEmojis[child.id] || '✨', child: true })
-    }
-  }
-  return result
+  return roots.map((c) => ({ ...c, children: c.children || [] }))
 })
-
-const hotProducts = computed(() => home.value?.hotProducts || [])
-const newProducts = computed(() => home.value?.newProducts || [])
-const shops = computed(() => home.value?.shops || [])
+const hotProducts = computed(() => (home.value?.hotProducts || []).filter((p) => !String(p.name || '').includes('测试')))
+const newProducts = computed(() => {
+  const hotIds = new Set(hotProducts.value.map((p) => p.id))
+  return (home.value?.newProducts || []).filter((p) => !hotIds.has(p.id) && !String(p.name || '').includes('测试'))
+})
+const shops = computed(() => (home.value?.shops || []).filter((s) => !String(s.shopName || '').includes('测试')))
 
 function search (kw) {
   const q = (kw ?? keyword.value).trim()
@@ -100,14 +88,6 @@ onMounted(() => {
           <div class="hero-badge">🐱 {{ home?.siteNameEn || 'MiaoMiao Shopping' }}</div>
           <h1>{{ home?.bannerTitle || '好物与好店，都在喵喵购物' }}</h1>
           <p>{{ home?.bannerSubtitle || '平台自营 + 第三方商家 · 实体商品与虚拟卡密一站式购齐' }}</p>
-          <div v-if="!isMobile" class="hero-search">
-            <MmSearchBar
-              :model-value="keyword"
-              placeholder="想找点什么？试试搜索商品名称"
-              to="/products"
-              @update:model-value="keyword = $event"
-            />
-          </div>
           <div class="search-history" v-if="searchHistory.length">
             <span class="hw-label">最近搜索：</span>
             <button
@@ -119,22 +99,15 @@ onMounted(() => {
             >{{ h.keyword }}</button>
             <button type="button" class="sh-clear" @click="clearSearchHistory">清空</button>
           </div>
-          <div class="hot-words" v-if="home?.hotKeywords?.length">
-            <span class="hw-label">热门：</span>
-            <button
-              v-for="w in home.hotKeywords"
-              :key="w"
-              type="button"
-              class="hw-item"
-              @click="search(w)"
-            >{{ w }}</button>
-          </div>
+          
         </div>
-        <div v-if="!isMobile" class="hero-art" aria-hidden="true">
-          <div class="art-card art-1">🏪<span>多店铺</span></div>
-          <div class="art-card art-2">🛒<span>统一购物车</span></div>
-          <div class="art-card art-3">🎫<span>虚拟卡密</span></div>
-          <div class="art-main">🐱</div>
+        <div v-if="!isMobile" class="hero-activity">
+          <div class="ha-tag">平台活动</div>
+          <h3>喵币支付 · 一站购齐</h3>
+          <p>{{ home?.notice || '平台自营 + 第三方商家，实体商品与虚拟卡密统一购物车' }}</p>
+          <button type="button" class="ha-btn" @click="router.push({ path: '/products', query: { sort: 'new' } })">
+            去看看新品 <el-icon><ArrowRight /></el-icon>
+          </button>
         </div>
       </div>
     </section>
@@ -186,14 +159,14 @@ onMounted(() => {
               :key="cat.id"
               type="button"
               class="category-item"
-              :class="{ child: cat.child }"
               @click="goCategory(cat)"
             >
-              <span class="cat-emoji" aria-hidden="true">{{ cat.emoji }}</span>
+              <span class="cat-emoji" aria-hidden="true"><el-icon><Grid /></el-icon></span>
               <span class="cat-name">{{ cat.name }}</span>
+              <span class="cat-count">{{ cat.children.length ? cat.children.length + ' 个子分类' : '精选好物' }}</span>
             </button>
           </div>
-          <MmEmpty v-else icon="📂" title="暂无分类" description="分类整理中，先去全部商品逛逛吧">
+          <MmEmpty v-else icon="box" title="暂无分类" description="分类整理中，先去全部商品逛逛吧">
             <MmButton type="primary" @click="router.push('/products')">去逛逛全部商品</MmButton>
           </MmEmpty>
         </section>
@@ -252,12 +225,12 @@ onMounted(() => {
                   <span v-if="s.shopType === 'SELF'" class="self-tag">自营</span>
                 </span>
                 <span class="shop-desc">{{ s.description || s.announcement || '欢迎光临本店' }}</span>
-                <span class="shop-meta">{{ s.productCount }} 件在售商品</span>
+                <span class="shop-meta">评分 {{ s.rating || '4.9' }} · 已售 {{ s.salesCount || s.productCount }} 件 · {{ s.productCount }} 件在售</span>
               </span>
               <span class="shop-arrow" aria-hidden="true">→</span>
             </button>
           </div>
-          <MmEmpty v-else icon="🏪" title="暂无营业中的店铺" description="店铺正在筹备中，稍后再来看看">
+          <MmEmpty v-else icon="shop" title="暂无营业中的店铺" description="店铺正在筹备中，稍后再来看看">
             <MmButton @click="router.push('/products')">看看商品</MmButton>
           </MmEmpty>
         </section>
@@ -907,4 +880,45 @@ onMounted(() => {
   text-decoration: underline;
   padding: 4px;
 }
+
+.hero-activity {
+  width: 300px;
+  flex-shrink: 0;
+  border-radius: var(--mm-radius-lg);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 18px;
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hero-activity .ha-tag {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: var(--mm-radius-pill);
+  background: #fff;
+  color: var(--mm-color-primary);
+}
+.hero-activity h3 { margin: 0; font-size: 18px; line-height: 1.4; }
+.hero-activity p { margin: 0; font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.88); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hero-activity .ha-btn {
+  align-self: flex-start;
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--mm-radius-pill);
+  padding: 7px 14px;
+  background: #fff;
+  color: var(--mm-color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cat-count { font-size: 11px; color: var(--mm-text-3); }
+.category-item .cat-emoji :deep(.el-icon) { font-size: 22px; }
+
 </style>

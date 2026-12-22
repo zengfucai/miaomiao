@@ -1,12 +1,13 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { formatTime } from '../../utils/format'
 
 const store = useUserStore()
-const loading = ref(false)
+const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ keyword: '', status: '', page: 1, size: 10 })
@@ -126,7 +127,8 @@ onMounted(load)
       <el-button type="primary" @click="search">查询</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="loading ? [] : list" :empty-text="loading ? '加载中…' : '暂无数据'">
+    <MmSkeleton v-if="loading" type="list" :count="5" />
+    <el-table v-else :data="list" empty-text="暂无数据">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column label="用户" min-width="150">
         <template #default="{ row }">
@@ -151,7 +153,7 @@ onMounted(load)
         </template>
       </el-table-column>
       <el-table-column label="注册时间" width="170"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
-      <el-table-column label="操作" width="230" fixed="right">
+      <el-table-column label="操作" width="230">
         <template #default="{ row }">
           <el-button link type="primary" @click="toggleStatus(row)">
             {{ row.status === 'NORMAL' ? '禁用' : '恢复' }}

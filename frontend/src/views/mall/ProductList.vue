@@ -21,6 +21,8 @@ const total = ref(0)
 const loading = ref(false)
 const error = ref(false)
 const drawerOpen = ref(false)
+const expandedCats = ref(new Set())
+let loadSeq = 0
 
 const filters = reactive({
   keyword: '',
@@ -49,6 +51,18 @@ const flatCategories = computed(() => {
   }
   return result
 })
+
+function categoryCount (cat) {
+  if (cat.productCount != null) return cat.productCount
+  if (cat.children?.length) return cat.children.length
+  return 0
+}
+function toggleCat (id) {
+  const next = new Set(expandedCats.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedCats.value = next
+}
 
 const activeCategoryName = computed(() => {
   if (!filters.categoryId) return ''
@@ -104,6 +118,7 @@ function pushQuery (patch = {}) {
 }
 
 async function load () {
+  const seq = ++loadSeq
   loading.value = true
   error.value = false
   try {
@@ -117,12 +132,13 @@ async function load () {
     if (filters.inStock) params.inStock = true
     const data = await mallApi.products(params)
     if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
+    if (seq !== loadSeq) return
     list.value = data.list || []
     total.value = data.total || 0
   } catch (e) {
-    error.value = true
+    if (seq === loadSeq) error.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -297,20 +313,33 @@ onMounted(async () => {
               @click="selectCategory('')"
             >全部分类</button>
             <template v-for="root in categories" :key="root.id">
-              <button
-                type="button"
-                class="cat-row root"
-                :class="{ active: String(root.id) === filters.categoryId }"
-                @click="selectCategory(root.id)"
-              >{{ root.name }}</button>
-              <button
-                v-for="child in root.children || []"
-                :key="child.id"
-                type="button"
-                class="cat-row child"
-                :class="{ active: String(child.id) === filters.categoryId }"
-                @click="selectCategory(child.id)"
-              >{{ child.name }}</button>
+              <div class="cat-root-row">
+                <button
+                  type="button"
+                  class="cat-row root"
+                  :class="{ active: String(root.id) === filters.categoryId }"
+                  @click="selectCategory(root.id)"
+                >{{ root.name }}</button>
+                <span class="cat-count">{{ categoryCount(root) }}</span>
+                <button
+                  v-if="(root.children || []).length"
+                  type="button"
+                  class="cat-toggle"
+                  :class="{ open: expandedCats.has(root.id) }"
+                  :aria-expanded="expandedCats.has(root.id)"
+                  @click="toggleCat(root.id)"
+                ><van-icon name="arrow-down" size="12" /></button>
+              </div>
+              <template v-if="expandedCats.has(root.id)">
+                <button
+                  v-for="child in root.children || []"
+                  :key="child.id"
+                  type="button"
+                  class="cat-row child"
+                  :class="{ active: String(child.id) === filters.categoryId }"
+                  @click="selectCategory(child.id)"
+                >{{ child.name }}<span class="cat-count">{{ categoryCount(child) }}</span></button>
+              </template>
             </template>
           </div>
         </div>
@@ -663,6 +692,9 @@ onMounted(async () => {
 }
 
 .list-toolbar {
+  position: sticky;
+  top: var(--mm-header-h);
+  z-index: 8;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -983,4 +1015,13 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1;
 }
+
+.cat-root-row { display: flex; align-items: center; gap: 4px; }
+.cat-root-row .cat-row { flex: 1; min-width: 0; }
+.cat-count { font-size: 11px; color: var(--mm-text-3); flex-shrink: 0; }
+.cat-toggle { border: 0; background: transparent; color: var(--mm-text-3); width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .2s; }
+.cat-toggle.open { transform: rotate(180deg); }
+.cat-row.root { font-weight: 700; }
+.cat-row.child { display: flex; align-items: center; justify-content: space-between; padding-left: 26px; }
+
 </style>

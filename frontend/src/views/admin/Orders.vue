@@ -147,7 +147,7 @@ onMounted(load)
         <el-table-column label="应付金额" width="120" align="right"><template #default="{ row }">¥{{ Number(row.payableAmount || 0).toFixed(2) }}</template></el-table-column>
         <el-table-column label="商品数" width="90" align="center"><template #default="{ row }">{{ row.itemCount }}</template></el-table-column>
         <el-table-column label="下单时间" width="180"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
-        <el-table-column label="操作" width="225" fixed="right">
+        <el-table-column label="操作" width="225">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看详情</el-button>
             <el-button v-if="canManageStatus && ['PENDING_PAYMENT','PAID','SHIPPED'].includes(row.status)" link type="warning" @click="openStatus(row)">改状态</el-button>

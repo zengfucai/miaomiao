@@ -104,7 +104,12 @@ onMounted(load)
     </div>
 
     <el-table :data="tree" row-key="id" default-expand-all size="small">
-      <el-table-column prop="name" label="分类名称" min-width="220" />
+      <el-table-column label="分类名称" min-width="240">
+        <template #default="{ row }">
+          <span class="cat-name" :class="{ parent: (row.children || []).length }">{{ row.name }}</span>
+          <span class="cat-count">{{ (row.children || []).length }}</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="id" label="ID" width="80" />
       <el-table-column prop="level" label="层级" width="70" />
       <el-table-column prop="sort" label="排序" width="70" />
@@ -113,9 +118,7 @@ onMounted(load)
       </el-table-column>
       <el-table-column label="状态" width="90">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.status === 'ACTIVE' ? 'success' : 'info'">
-            {{ row.status === 'ACTIVE' ? '启用' : '停用' }}
-          </el-tag>
+          <MmStatusTag :value="row.status" :label="row.status === 'ACTIVE' ? '启用' : '停用'" :tone="row.status === 'ACTIVE' ? 'success' : 'neutral'" />
         </template>
       </el-table-column>
       <el-table-column label="操作" width="220">
@@ -161,4 +164,10 @@ onMounted(load)
   margin-bottom: 14px;
   gap: 12px;
 }
+
+.cat-name { font-weight: 500; }
+.cat-name.parent { font-weight: 700; color: var(--mm-text-1); }
+.cat-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--mm-bg-subtle); color: var(--mm-text-3); font-size: 11px; font-weight: 600; }
+:deep(.el-table__expand-icon) { color: var(--mm-text-2); }
+
 </style>

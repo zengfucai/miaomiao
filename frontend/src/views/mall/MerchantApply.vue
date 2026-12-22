@@ -1,7 +1,9 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { merchantApi } from '../../api'
+import { merchantApi, fileApi } from '../../api'
+import { resolveFileUrl } from '../../config'
+import { formatTime } from '../../utils/format'
 import { useUserStore } from '../../stores/user'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
@@ -9,9 +11,19 @@ const store = useUserStore()
 const loading = ref(true)
 const loaded = ref(false)
 const submitting = ref(false)
+const agreed = ref(false)
+const licenseUploading = ref(false)
 const merchant = ref(null)
 const applications = ref([])
 const formRef = ref()
+
+const currentStep = computed(() => {
+  if (merchant.value?.status === 'NORMAL') return 3
+  if (applications.value[0]?.status === 'PENDING') return 2
+  if (form.licenseNo && form.licenseImage) return 1
+  return 0
+})
+const steps = ['填资料', '传资质', '平台审核', '开店']
 
 const form = reactive({
   merchantName: '',
@@ -53,8 +65,27 @@ async function load () {
   }
 }
 
+async function uploadLicense (options) {
+  licenseUploading.value = true
+  try {
+    const url = await fileApi.uploadImage(options.file)
+    form.licenseImage = url
+    ElMessage.success('资质图片上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || '图片上传失败，请重试')
+    options.onError?.(e)
+  } finally {
+    licenseUploading.value = false
+  }
+}
+
 async function submit () {
   await formRef.value.validate()
+  if (!agreed.value) {
+    ElMessage.warning('请先阅读并同意《商家入驻协议》')
+    return
+  }
   submitting.value = true
   try {
     await merchantApi.apply(form)
@@ -85,6 +116,13 @@ onMounted(load)
       </aside>
       <div class="mm-card" v-loading="loading">
       <h2 class="mm-title">商家入驻</h2>
+      <div class="mm-steps-v2 apply-steps" aria-label="入驻步骤">
+        <template v-for="(st, idx) in steps" :key="st">
+          <span class="step" :class="{ active: currentStep === idx, done: currentStep > idx }"><b>{{ idx + 1 }}</b>{{ st }}</span>
+          <span v-if="idx < steps.length - 1" class="sep"></span>
+        </template>
+      </div>
+      <div class="review-sla">提交后预计 1~2 个工作日内完成审核，审核通过后即可创建工作台店铺。</div>
       <MmSkeleton v-if="!loaded" type="list" :count="4" />
 
       <el-result
@@ -127,11 +165,23 @@ onMounted(load)
           <el-form-item label="证件号">
             <el-input v-model="form.licenseNo" placeholder="营业执照号 / 身份证号（选填）" maxlength="64" />
           </el-form-item>
+          <el-form-item label="资质上传">
+            <div class="license-upload">
+              <el-upload :show-file-list="false" :http-request="uploadLicense" accept="image/*">
+                <el-button :loading="licenseUploading">上传营业执照 / 身份证</el-button>
+              </el-upload>
+              <img v-if="form.licenseImage" :src="resolveFileUrl(form.licenseImage)" class="license-preview" alt="资质预览" />
+              <span class="upload-tip">支持 JPG/PNG，建议清晰完整</span>
+            </div>
+          </el-form-item>
           <el-form-item label="资质说明">
             <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="简单介绍经营范围" />
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" :loading="submitting" @click="submit">提交入驻申请</el-button>
+            <el-checkbox v-model="agreed" class="agree-check">我已阅读并同意《商家入驻协议》与平台经营规范</el-checkbox>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="submitting" :disabled="!agreed" @click="submit">提交入驻申请</el-button>
           </el-form-item>
         </el-form>
 
@@ -144,11 +194,11 @@ onMounted(load)
             </el-table-column>
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
-                <el-tag :type="statusMap[row.status]?.type">{{ statusMap[row.status]?.label || row.status }}</el-tag>
+                <MmStatusTag :value="row.status" />
               </template>
             </el-table-column>
             <el-table-column prop="rejectReason" label="驳回原因" min-width="160" />
-            <el-table-column prop="createdAt" label="提交时间" width="170" />
+            <el-table-column label="提交时间" width="170"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
           </el-table>
         </template>
       </template>
@@ -185,4 +235,13 @@ onMounted(load)
     width: 88px !important;
   }
 }
+
+.apply-steps { margin: 6px 0 10px; padding: 12px 14px; background: var(--mm-bg-subtle); border-radius: var(--mm-radius-md); }
+.review-sla { margin-bottom: 16px; font-size: 12px; color: var(--mm-text-3); }
+.apply-form :deep(.el-form-item__label) { width: 98px; justify-content: flex-end; text-align: right; }
+.license-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.license-preview { width: 72px; height: 72px; object-fit: cover; border-radius: var(--mm-radius-sm); border: 1px solid var(--mm-border); }
+.upload-tip { font-size: 12px; color: var(--mm-text-3); }
+.agree-check { white-space: normal; height: auto; line-height: 1.5; }
+
 </style>

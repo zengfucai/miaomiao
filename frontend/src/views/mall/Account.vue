@@ -2,11 +2,13 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Wallet, List, Bell, Star, ChatDotRound, Ticket, Location, Tools } from '@element-plus/icons-vue'
 import { userApi, walletApi, operationApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { roleLabel, formatTime } from '../../utils/format'
 import MmButton from '../../components/ui/MmButton.vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const router = useRouter()
 const store = useUserStore()
@@ -15,6 +17,7 @@ const profileRef = ref()
 const pwdRef = ref()
 const savingProfile = ref(false)
 const savingPwd = ref(false)
+const profileLoading = ref(true)
 
 const couponEnabled = ref(false)
 const walletLoading = ref(true)
@@ -35,14 +38,14 @@ async function loadWallet () {
 }
 
 const quickLinks = computed(() => [
-  { label: '我的钱包', desc: '喵币余额、充值与流水', icon: '🪙', to: '/wallet' },
-  { label: '我的订单', desc: '查看订单与售后', icon: '📦', to: '/orders' },
-  { label: '消息通知', desc: '交易与系统提醒', icon: '🔔', to: '/notifications' },
-  { label: '收藏与足迹', desc: '收藏夹与最近浏览', icon: '♥', to: '/favorites' },
-  { label: '在线聊天', desc: '联系商家沟通', icon: '💬', to: '/chat' },
-  ...(couponEnabled.value ? [{ label: '优惠券', desc: '领取与查看优惠', icon: '🎟️', to: '/coupons' }] : []),
-  { label: '收货地址', desc: '管理常用地址', icon: '📍', to: '/addresses' },
-  { label: '售后记录', desc: '退款退货进度', icon: '🛠️', to: '/aftersales' }
+  { label: '我的钱包', desc: '喵币余额、充值与流水', icon: Wallet, to: '/wallet' },
+  { label: '我的订单', desc: '查看订单与售后', icon: List, to: '/orders' },
+  { label: '消息通知', desc: '交易与系统提醒', icon: Bell, to: '/notifications' },
+  { label: '收藏与足迹', desc: '收藏夹与最近浏览', icon: Star, to: '/favorites' },
+  { label: '在线聊天', desc: '联系商家沟通', icon: ChatDotRound, to: '/chat' },
+  ...(couponEnabled.value ? [{ label: '优惠券', desc: '领取与查看优惠', icon: Ticket, to: '/coupons' }] : []),
+  { label: '收货地址', desc: '管理常用地址', icon: Location, to: '/addresses' },
+  { label: '售后记录', desc: '退款退货进度', icon: Tools, to: '/aftersales' }
 ])
 
 const profile = reactive({ nickname: '', phone: '', email: '' })
@@ -62,6 +65,8 @@ const pwdRules = {
     }
   ]
 }
+
+function goAdminPortal () { window.location.assign('/admin') }
 
 async function saveProfile () {
   savingProfile.value = true
@@ -110,11 +115,15 @@ async function handleLogout () {
 onMounted(async () => {
   loadWallet()
   operationApi.availableCoupons().then((c) => { couponEnabled.value = Array.isArray(c) && c.length > 0 }).catch(() => {})
-  await store.fetchMe(true)
-  if (store.user) {
-    profile.nickname = store.user.nickname || ''
-    profile.phone = store.user.phone || ''
-    profile.email = store.user.email || ''
+  try {
+    await store.fetchMe(true)
+    if (store.user) {
+      profile.nickname = store.user.nickname || ''
+      profile.phone = store.user.phone || ''
+      profile.email = store.user.email || ''
+    }
+  } finally {
+    profileLoading.value = false
   }
 })
 </script>
@@ -145,7 +154,7 @@ onMounted(async () => {
         <div class="reg-time">注册时间：{{ formatTime(store.user?.createdAt) }}</div>
         <div class="user-actions">
           <MmButton v-if="store.isMerchant" block @click="router.push('/merchant/shops')">进入商家工作台</MmButton>
-          <MmButton v-if="store.isPlatformUser" block @click="router.push('/admin')">进入平台后台</MmButton>
+          <MmButton v-if="store.isPlatformUser" block @click="goAdminPortal">进入平台后台</MmButton>
           <MmButton v-if="!store.isMerchant && !store.isPlatformUser" block @click="router.push('/merchant/apply')">商家入驻</MmButton>
           <MmButton type="default" block @click="handleLogout">退出登录</MmButton>
         </div>
@@ -157,7 +166,7 @@ onMounted(async () => {
           <h2 class="block-title">我的服务</h2>
           <div class="quick-links">
             <router-link v-for="link in quickLinks" :key="link.to" :to="link.to" class="quick-link">
-              <span class="ql-icon" aria-hidden="true">{{ link.icon }}</span>
+              <span class="ql-icon" aria-hidden="true"><el-icon><component :is="link.icon" /></el-icon></span>
               <span class="ql-text">
                 <b>{{ link.label }}</b>
                 <small>{{ link.desc }}</small>
@@ -167,8 +176,10 @@ onMounted(async () => {
           </div>
         </div>
 
+        <MmSkeleton v-if="profileLoading" type="list" :count="3" />
+
         <!-- 个人资料 -->
-        <div class="block-card">
+        <div v-else class="block-card">
           <h2 class="block-title">个人资料</h2>
           <el-form :model="profile" label-width="80px" class="narrow-form">
             <el-form-item label="昵称">
@@ -180,7 +191,7 @@ onMounted(async () => {
             <el-form-item label="邮箱">
               <el-input v-model="profile.email" />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="sticky-save">
               <MmButton type="primary" :loading="savingProfile" @click="saveProfile">
                 {{ savingProfile ? '保存中...' : '保存资料' }}
               </MmButton>
@@ -615,4 +626,10 @@ onMounted(async () => {
   .ql-text small {
     display: none;
   }
-}</style>
+}
+.wb-num { font-size: 30px !important; line-height: 1.15; }
+.ql-icon { font-size: 20px; color: var(--mm-color-primary); }
+.sticky-save { position: sticky; bottom: 0; z-index: 2; padding: 10px 0 2px; background: var(--mm-bg-card); margin-bottom: 0 !important; }
+.sticky-save .el-button { min-width: 140px; }
+
+</style>

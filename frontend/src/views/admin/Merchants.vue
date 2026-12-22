@@ -2,8 +2,10 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../../api'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import { formatTime } from '../../utils/format'
 
-const loading = ref(false)
+const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ status: 'PENDING', page: 1, size: 10 })
@@ -61,25 +63,26 @@ onMounted(load)
       </el-radio-group>
     </div>
 
-    <el-table v-loading="loading" :data="loading ? [] : list" :empty-text="loading ? '加载中…' : '暂无数据'">
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="merchantName" label="商家名称" min-width="140" />
-      <el-table-column prop="applicantUsername" label="申请人" width="120" />
-      <el-table-column label="主体类型" width="110">
+    <MmSkeleton v-if="loading" type="list" :count="5" />
+    <el-table v-else :data="list" empty-text="暂无数据">
+      <el-table-column prop="id" label="ID" width="56" />
+      <el-table-column prop="merchantName" label="商家名称" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="applicantUsername" label="申请人" width="100" show-overflow-tooltip />
+      <el-table-column label="主体类型" width="88">
         <template #default="{ row }">{{ row.merchantType === 'ENTERPRISE' ? '企业' : '个人/个体' }}</template>
       </el-table-column>
-      <el-table-column prop="contactName" label="联系人" width="100" />
-      <el-table-column prop="contactPhone" label="联系电话" width="130" />
-      <el-table-column prop="licenseNo" label="证件号" min-width="150" />
-      <el-table-column prop="description" label="说明" min-width="160" />
-      <el-table-column label="状态" width="90">
+      <el-table-column prop="contactName" label="联系人" width="80" show-overflow-tooltip />
+      <el-table-column prop="contactPhone" label="联系电话" width="112" />
+      <el-table-column prop="licenseNo" label="证件号" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="description" label="说明" min-width="140" show-overflow-tooltip />
+      <el-table-column label="状态" width="82">
         <template #default="{ row }">
-          <el-tag :type="statusMap[row.status]?.type">{{ statusMap[row.status]?.label }}</el-tag>
+          <MmStatusTag :value="row.status" />
         </template>
       </el-table-column>
-      <el-table-column prop="rejectReason" label="驳回原因" min-width="140" />
-      <el-table-column prop="createdAt" label="提交时间" width="170" />
-      <el-table-column label="操作" width="150" fixed="right">
+      <el-table-column prop="rejectReason" label="驳回原因" min-width="110" show-overflow-tooltip />
+      <el-table-column label="提交时间" width="152"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
+      <el-table-column label="操作" width="128">
         <template #default="{ row }">
           <template v-if="row.status === 'PENDING'">
             <el-button link type="primary" @click="approve(row)">通过</el-button>

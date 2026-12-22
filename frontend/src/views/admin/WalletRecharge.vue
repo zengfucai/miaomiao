@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminWalletApi } from '../../api'
 import { useUserStore } from '../../stores/user'
@@ -7,7 +8,7 @@ import { useUserStore } from '../../stores/user'
 const userStore = useUserStore()
 const isSuperAdmin = computed(() => (userStore.roles || []).includes('SUPER_ADMIN'))
 
-const loading = ref(false)
+const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -283,8 +284,9 @@ onMounted(load)
         </el-radio-group>
       </div>
 
+      <MmSkeleton v-if="loading" type="list" :count="5" />
       <el-table
-        v-loading="loading"
+        v-else
         :data="list"
         row-key="id"
         border
@@ -324,7 +326,7 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="状态" width="108">
           <template #default="{ row }">
-            <el-tag :type="statusType[row.status] || 'info'">{{ statusText[row.status] || row.status }}</el-tag>
+            <MmStatusTag :value="row.status" :label="statusText[row.status] || row.status" />
           </template>
         </el-table-column>
         <el-table-column label="批准/驳回结果" min-width="190">
@@ -341,7 +343,7 @@ onMounted(load)
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="150">
           <template #default="{ row }">
             <template v-if="row.status === 'WAITING_REVIEW'">
               <el-button link type="primary" @click="openApprove(row)">审核通过</el-button>

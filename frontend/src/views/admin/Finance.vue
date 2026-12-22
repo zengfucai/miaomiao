@@ -1,11 +1,12 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi, adminCatalogApi, adminFinanceApi } from '../../api'
 
 const overview = ref({})
 const activeTab = ref('settlements')
-const loading = ref(false)
+const loading = ref(true)
 const exporting = ref('')
 
 const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
@@ -333,7 +334,7 @@ onMounted(loadAll)
                 <el-tag :type="settlementStatus[row.status]?.type" size="small">{{ settlementStatus[row.status]?.label || row.status }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="95" fixed="right">
+            <el-table-column label="操作" width="95">
               <template #default="{ row }">
                 <el-button v-if="row.status === 'PENDING'" link type="primary" @click="settleRow(row)">结算</el-button>
                 <span v-else class="mm-muted">-</span>
@@ -372,7 +373,7 @@ onMounted(loadAll)
             <el-table-column label="申请时间" width="160">
               <template #default="{ row }">{{ timeText(row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="150" fixed="right">
+            <el-table-column label="操作" width="150">
               <template #default="{ row }">
                 <template v-if="row.status === 'PENDING'">
                   <el-button link type="primary" @click="approveWithdrawal(row)">通过并打款</el-button>
@@ -406,7 +407,7 @@ onMounted(loadAll)
               </template>
             </el-table-column>
             <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-            <el-table-column label="操作" width="80" fixed="right">
+            <el-table-column label="操作" width="80">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openRuleDialog(row)">编辑</el-button>
               </template>
@@ -524,7 +525,7 @@ onMounted(loadAll)
             <el-table-column label="生成时间" width="155">
               <template #default="{ row }">{{ timeText(row.createdAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="75" fixed="right">
+            <el-table-column label="操作" width="75">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openReconDetail(row)">详情</el-button>
               </template>

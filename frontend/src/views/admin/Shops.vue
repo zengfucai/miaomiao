@@ -1,9 +1,10 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../../api'
 
-const loading = ref(false)
+const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ status: '', keyword: '', page: 1, size: 10 })
@@ -71,7 +72,8 @@ onMounted(load)
       <el-button type="primary" @click="search">查询</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="loading ? [] : list" :empty-text="loading ? '加载中…' : '暂无数据'">
+    <MmSkeleton v-if="loading" type="list" :count="5" />
+    <el-table v-else :data="list" empty-text="暂无数据">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="shopName" label="店铺名称" min-width="150" />
       <el-table-column prop="merchantName" label="商家主体" min-width="140" />
@@ -87,7 +89,7 @@ onMounted(load)
       </el-table-column>
       <el-table-column prop="rejectReason" label="驳回/处理原因" min-width="140" />
       <el-table-column prop="createdAt" label="创建时间" width="170" />
-      <el-table-column label="操作" width="200" fixed="right">
+      <el-table-column label="操作" width="200">
         <template #default="{ row }">
           <template v-if="row.status === 'PENDING'">
             <el-button link type="primary" @click="approve(row)">通过</el-button>

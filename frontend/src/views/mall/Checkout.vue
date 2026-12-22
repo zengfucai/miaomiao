@@ -9,6 +9,8 @@ import { useCartStore } from '../../stores/cart'
 import AddressFormDialog from '../../components/AddressFormDialog.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
+import MmEmpty from '../../components/ui/MmEmpty.vue'
+import MmButton from '../../components/ui/MmButton.vue'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 
 const route = useRoute()
@@ -18,6 +20,7 @@ const { isMobile } = useBreakpoint()
 
 const initialLoading = ref(true)
 const error = ref(false)
+const emptySelection = ref(false)
 const previewLoading = ref(false)
 const submitting = ref(false)
 const addresses = ref([])
@@ -265,6 +268,12 @@ onMounted(() => {
 
     <div v-if="initialLoading" class="mm-card state-card">
       <MmSkeleton type="list" :count="3" />
+    </div>
+
+    <div v-else-if="emptySelection" class="mm-card state-card">
+      <MmEmpty icon="cart" title="还没有选择要结算的商品" description="请先回购物车勾选商品，再提交订单">
+        <MmButton type="primary" round @click="router.push('/cart')">返回购物车</MmButton>
+      </MmEmpty>
     </div>
 
     <div v-else-if="error && !preview" class="mm-card state-card">

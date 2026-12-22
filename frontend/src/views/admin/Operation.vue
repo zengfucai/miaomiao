@@ -45,7 +45,7 @@
             <el-table-column label="每人限领" width="100"><template #default="{ row }">{{ row.perUserLimit }}</template></el-table-column>
             <el-table-column label="有效期" min-width="190"><template #default="{ row }"><div class="sub">{{ fmt(row.startAt) }}</div><div class="sub">至 {{ fmt(row.endAt) }}</div></template></el-table-column>
             <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'PAUSED' ? 'warning' : 'info'">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-            <el-table-column label="操作" width="150" fixed="right">
+            <el-table-column label="操作" width="150">
               <template #default="{ row }">
                 <el-button v-if="row.status === 'ACTIVE'" link type="warning" @click="setCouponStatus(row, 'PAUSED')">暂停</el-button>
                 <el-button v-if="row.status === 'PAUSED'" link type="success" @click="setCouponStatus(row, 'ACTIVE')">恢复</el-button>
@@ -66,7 +66,7 @@
             <el-table-column prop="shopName" label="参与范围" width="130" />
             <el-table-column label="活动时间" min-width="190"><template #default="{ row }"><div class="sub">{{ fmt(row.startAt) }}</div><div class="sub">至 {{ fmt(row.endAt) }}</div></template></el-table-column>
             <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'PAUSED' ? 'warning' : 'info'">{{ statusText(row.status) }}</el-tag></template></el-table-column>
-            <el-table-column label="操作" width="150" fixed="right">
+            <el-table-column label="操作" width="150">
               <template #default="{ row }">
                 <el-button v-if="row.status === 'ACTIVE'" link type="warning" @click="setActivityStatus(row, 'PAUSED')">暂停</el-button>
                 <el-button v-if="row.status === 'PAUSED'" link type="success" @click="setActivityStatus(row, 'ACTIVE')">恢复</el-button>

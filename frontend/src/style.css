@@ -877,3 +877,115 @@ img {
     box-shadow: -6px 0 10px -8px rgba(0, 0, 0, .25);
   }
 }
+
+/* ============================================================
+ * 淘宝系 UI 统一标准补充
+ * 1) 三档圆角：8 / 12 / 16；2) 灰字 >= #666；3) 金额深色；
+ * 4) 品牌橙只用于主行动；5) 状态统一 MmStatusTag；6) 时间统一 formatTime
+ * ============================================================ */
+:root {
+  --mm-radius-card: var(--mm-radius-lg);
+  --mm-radius-control: var(--mm-radius-sm);
+}
+
+/* 金额与涨跌：金额使用深色等宽数字，涨跌用绿/红 */
+.mm-amount, .amount, .price, .num {
+  color: var(--mm-color-amount);
+  font-variant-numeric: tabular-nums;
+}
+.mm-amount-up { color: var(--mm-color-up); }
+.mm-amount-down { color: var(--mm-color-down); }
+
+/* 灰字最低对比度兜底 */
+.mm-muted, .muted, .hint, .sub, .desc {
+  color: var(--mm-text-3);
+}
+
+/* 禁用按钮统一灰底灰字，避免橙底低对比 */
+.el-button.is-disabled,
+.el-button.is-disabled:hover,
+.el-button.is-disabled:focus {
+  background: #f2f2f2 !important;
+  border-color: #d9d9d9 !important;
+  color: #666666 !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+/* toast 浮在顶栏之上，避免被 sticky header 遮挡 */
+.el-message {
+  z-index: 5000 !important;
+  top: 18px !important;
+  border-radius: var(--mm-radius-md);
+}
+.el-notification { z-index: 5000 !important; }
+
+/* 后台表格：48px 行高、斑马纹、表头吸顶、金额时间定宽、弱化滚动条 */
+.el-table {
+  --el-table-row-hover-bg-color: var(--mm-color-primary-softer);
+  border-radius: var(--mm-radius-md);
+  font-size: 13px;
+}
+.el-table th.el-table__cell {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 46px;
+  background: #faf7f5 !important;
+  color: var(--mm-text-1);
+  font-weight: 600;
+}
+.el-table td.el-table__cell {
+  height: 48px;
+  padding: 7px 0;
+}
+.el-table__body tr:nth-child(even) > td.el-table__cell { background: #fcfcfc; }
+.el-table__body tr:hover > td.el-table__cell { background: var(--mm-color-primary-softer) !important; }
+.el-table__body-wrapper .el-scrollbar__bar.is-horizontal { opacity: 0.55; }
+.el-table__empty-block { min-height: 180px; }
+.el-table__empty-text { color: var(--mm-text-3); }
+.el-table .cell { line-height: 20px; }
+.el-table .caret-wrapper { margin-left: 2px; }
+
+/* 长编号展示：截断 + 悬浮复制由组件 title 实现 */
+.mm-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--mm-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+/* 后台通用卡片与筛选区 */
+.admin-page { min-width: 0; }
+.admin-page .el-card { border-radius: var(--mm-radius-lg); }
+.admin-page .el-table { width: 100%; }
+.admin-page .page-title { margin-bottom: var(--mm-space-4); }
+
+/* 空表不显示横向滚动条 */
+.el-table.is-empty .el-scrollbar__bar { display: none !important; }
+
+/* 统一步骤条：未达步骤中灰，当前步骤品牌橙 */
+.el-steps-v2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.el-steps-v2 .step {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--mm-text-3); font-size: 13px; font-weight: 500;
+}
+.el-steps-v2 .step b {
+  width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: #ededed; color: var(--mm-text-3); font-size: 12px;
+}
+.el-steps-v2 .step.active { color: var(--mm-color-primary); font-weight: 700; }
+.el-steps-v2 .step.active b { background: var(--mm-color-primary); color: #fff; }
+.el-steps-v2 .step.done b { background: var(--mm-color-success); color: #fff; }
+.el-steps-v2 .sep { width: 28px; height: 2px; background: var(--mm-border-strong); border-radius: 2px; }
+
+/* 多选框边框与空表滚动条 */
+.el-table .el-checkbox__inner { border-color: #9aa0a6; width: 16px; height: 16px; border-radius: 4px; }
+.el-table .el-checkbox__inner::after { left: 5px; top: 2px; }
+.el-table:has(.el-table__empty-block) .el-scrollbar__bar { display: none !important; }
+.el-table th.el-table__cell { white-space: nowrap; }
+.mm-cell-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

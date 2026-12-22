@@ -4,7 +4,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Location } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { cartApi } from '../../api'
+import { cartApi, mallApi } from '../../api'
+import ProductCard from '../../components/ProductCard.vue'
 import { useCartStore } from '../../stores/cart'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import MmPrice from '../../components/ui/MmPrice.vue'
@@ -20,6 +21,14 @@ const { isMobile } = useBreakpoint()
 const initialLoading = ref(true)
 const busy = ref(false)
 const error = ref(false)
+const needLogin = ref(false)
+const recommend = ref([])
+async function loadRecommend () {
+  try {
+    const home = await mallApi.home()
+    recommend.value = (home.hotProducts || []).slice(0, 8)
+  } catch (e) { recommend.value = [] }
+}
 
 const regions = [
   { label: '默认地区', code: '' },
@@ -50,8 +59,9 @@ async function loadCart (regionCode) {
       (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
     )
   } catch (e) {
-    // 拦截器已提示，这里记录错误状态用于展示重试
-    if (!cart.value) error.value = true
+    // 区分登录失效与真实网络错误，避免把 401 伪装成加载失败
+    if (e?.isAuth) needLogin.value = true
+    else if (!cart.value) error.value = true
   } finally {
     initialLoading.value = false
   }
@@ -133,7 +143,7 @@ function toggleAll (val) {
 }
 
 function removeChecked () {
-  const cnt = cart.value?.selectedQuantity ?? cart.value?.selectedItemCount ?? 0
+  const cnt = cart.value?.selectedQuantity ?? 0
   if (!cnt) {
     ElMessage.info('请先勾选要删除的商品')
     return
@@ -149,7 +159,7 @@ function changeRegion (code) {
 }
 
 function checkout () {
-  if (!cart.value?.selectedItemCount) {
+  if (!cart.value?.selectedQuantity) {
     ElMessage.warning('请先勾选要结算的商品')
     return
   }
@@ -166,7 +176,7 @@ function checkout () {
   router.push({ path: '/checkout', query: { itemIds: ids.join(',') } })
 }
 
-onMounted(() => loadCart())
+onMounted(() => { loadCart(); loadRecommend() })
 </script>
 
 <template>
@@ -186,8 +196,14 @@ onMounted(() => loadCart())
     <MmSkeleton v-if="initialLoading" type="list" :count="3" />
 
     <!-- 加载失败 -->
+    <div v-else-if="needLogin" class="state-card">
+      <MmEmpty icon="user" title="请先登录查看购物车" description="登录后购物车商品会同步到你的账号">
+        <MmButton type="primary" @click="router.push('/login?redirect=/cart')">去登录</MmButton>
+      </MmEmpty>
+    </div>
+
     <div v-else-if="error" class="state-card">
-      <MmError title="购物车加载失败了" description="网络好像开小差了，点一下再试试" @retry="retryLoad" />
+      <MmError title="购物车加载失败了" description="请检查网络后重试" @retry="retryLoad" />
     </div>
 
     <!-- 空状态 -->
@@ -293,7 +309,7 @@ onMounted(() => loadCart())
       <div class="checkout-bar">
         <div class="bar-left">
           <el-checkbox :model-value="cart.allChecked" :disabled="busy" @change="toggleAll">全选</el-checkbox>
-          <button type="button" class="bar-del" :disabled="!cart.selectedItemCount || busy" @click="removeChecked">
+          <button type="button" class="bar-del" :disabled="!cart.selectedQuantity || busy" @click="removeChecked">
             删除已选
           </button>
           <span v-if="!isMobile" class="bar-region">
@@ -320,7 +336,7 @@ onMounted(() => loadCart())
             size="lg"
             class="checkout-btn"
             :loading="busy"
-            :disabled="!cart.selectedItemCount"
+            :disabled="!cart.selectedQuantity"
             @click="checkout"
           >
             去结算{{ cart.selectedQuantity ? `(${cart.selectedQuantity})` : '' }}

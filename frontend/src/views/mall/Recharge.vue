@@ -8,6 +8,7 @@ import MmButton from '../../components/ui/MmButton.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
+import { formatTime } from '../../utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,7 +20,7 @@ const loadingOverview = ref(true)
 const overviewError = ref(false)
 const balance = ref(0)
 
-const amount = ref('100')
+const amount = ref('')
 const creating = ref(false)
 const confirming = ref(false)
 const currentOrder = ref(null)
@@ -35,8 +36,8 @@ const canceling = ref(false)
 const transferForm = ref({ transferAmount: '', transferTime: '', transferRemark: '' })
 
 const channels = [
-  { key: 'WECHAT', label: '微信支付', icon: '💚', tip: '打开微信扫一扫，转账到下方收款码' },
-  { key: 'ALIPAY', label: '支付宝', icon: '💙', tip: '打开支付宝扫一扫，转账到下方收款码' }
+  { key: 'WECHAT', label: '微信支付', icon: '', tip: '打开微信扫一扫，转账到下方收款码' },
+  { key: 'ALIPAY', label: '支付宝', icon: '', tip: '打开支付宝扫一扫，转账到下方收款码' }
 ]
 
 const statusMeta = {
@@ -60,7 +61,7 @@ function fmt (v) {
 }
 
 function fmtTime (v) {
-  return v ? String(v).replace('T', ' ').slice(0, 16) : '-'
+  return formatTime(v)
 }
 
 async function loadOverview () {
@@ -108,6 +109,15 @@ async function createOrder () {
   const msg = validateAmount()
   if (msg) {
     ElMessage.warning(msg)
+    return
+  }
+  try {
+    await ElMessageBox.confirm(`确认申请充值 ¥${Number(amount.value).toFixed(2)} 喵币吗？生成充值单后请按页面提示扫码转账，实际到账以平台核实的银行流水为准。`, '确认充值金额', {
+      type: 'warning',
+      confirmButtonText: '确认生成',
+      cancelButtonText: '再改一下'
+    })
+  } catch (e) {
     return
   }
   creating.value = true
@@ -265,7 +275,7 @@ onMounted(() => {
         <button type="button" class="link-btn" @click="loadOverview">余额获取失败，点击重试</button>
       </template>
       <template v-else>
-        <b class="bal-num">¥{{ fmt(balance) }}</b>
+        <b class="bal-num">{{ fmt(balance) }} 喵币</b>
       </template>
     </div>
 
@@ -342,7 +352,7 @@ onMounted(() => {
               转账备注请填写：<b>{{ currentOrder.rechargeNo }}</b>
               <button type="button" class="link-btn" @click="copyText(currentOrder.rechargeNo, '充值单号')">复制</button>
             </div>
-            <div class="qr-warn">⚠️ 请务必在转账备注中填写充值单号，否则可能无法核实到账；转账金额需与充值单金额完全一致。</div>
+            <div class="qr-warn"><div>请注意：请务必在转账备注中填写充值单号，否则可能无法核实到账；</div><div>转账金额需与充值单金额完全一致，平台只认实际到账记录。</div></div>
           </div>
 
           <div class="step-actions">

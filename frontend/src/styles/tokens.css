@@ -44,8 +44,8 @@
 
   /* ---------- 文字三级灰 ---------- */
   --mm-text-1: #1f1f1f;
-  --mm-text-2: #5c5c5c;
-  --mm-text-3: #9a9a9a;
+  --mm-text-2: #4a4a4a;
+  --mm-text-3: #666666;
   --mm-text-inverse: #ffffff;
 
   /* ---------- 边框 ---------- */
@@ -53,16 +53,16 @@
   --mm-border-strong: #ddd8d2;
 
   /* ---------- 价格色 & 语义色 ---------- */
-  --mm-color-price: #ff3b00;
+  --mm-color-price: #1f1f1f;
   --mm-color-price-soft: #fff0ea;
-  --mm-color-success: #00b578;
+  --mm-color-success: #0f9d68;
   --mm-color-success-soft: #e6f8f2;
   --mm-color-warning: #ff8f1f;
   --mm-color-warning-soft: #fff3e5;
-  --mm-color-error: #f53f3f;
+  --mm-color-error: #d93025;
   --mm-color-danger: var(--mm-color-error);
-  --mm-color-error-soft: #ffecec;
-  --mm-color-info: #2563eb;
+  --mm-color-error-soft: #fdecea;
+  --mm-color-info: #3157a4;
   --mm-color-info-soft: #eef4ff;
   --mm-color-purple: #6d4bd8;
   --mm-color-purple-soft: #f3f0ff;
@@ -98,6 +98,11 @@
   --mm-radius-lg: 16px;
   --mm-radius-pill: 999px;
   --mm-radius-circle: 50%;
+
+  /* 金额与涨跌语义：金额只用深色，涨跌用绿/红，品牌橙只保留给主行动 */
+  --mm-color-amount: #1f1f1f;
+  --mm-color-up: #0f9d68;
+  --mm-color-down: #d93025;
 
   /* ---------- 阴影两级 ---------- */
   --mm-shadow-1: 0 1px 3px rgba(31, 31, 31, 0.04), 0 4px 12px rgba(31, 31, 31, 0.04);

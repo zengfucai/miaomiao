@@ -1,10 +1,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { adminApi } from '../../api'
 import { actionLabels as extraActions, formatTime } from '../../utils/format'
 
 const tab = ref('audit')
-const loading = ref(false)
+const loading = ref(true)
 const logs = ref([])
 const total = ref(0)
 const query = reactive({ action: '', page: 1, size: 20 })
@@ -61,7 +62,8 @@ onMounted(loadAudit)
             <el-option v-for="(label, key) in actionLabels" :key="key" :label="label" :value="key" />
           </el-select>
         </div>
-        <el-table v-loading="loading" :data="logs" size="small">
+        <MmSkeleton v-if="loading" type="list" :count="4" />
+        <el-table v-else :data="logs" size="small">
           <el-table-column prop="id" label="ID" width="70" />
           <el-table-column prop="operatorName" label="操作人" width="110" />
           <el-table-column label="动作" width="140">
@@ -85,7 +87,8 @@ onMounted(loadAudit)
       </el-tab-pane>
 
       <el-tab-pane label="登录日志" name="login">
-        <el-table v-loading="loading" :data="loginLogs" size="small">
+        <MmSkeleton v-if="loading" type="list" :count="4" />
+        <el-table v-else :data="loginLogs" size="small">
           <el-table-column prop="id" label="ID" width="70" />
           <el-table-column prop="username" label="用户名" width="130" />
           <el-table-column label="结果" width="90">

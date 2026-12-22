@@ -2,6 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { adminApi } from '../../api'
+import { formatTime } from '../../utils/format'
+import { CircleCheck } from '@element-plus/icons-vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const loading = ref(true)
 const risk = ref(null)
@@ -56,8 +59,8 @@ onMounted(load)
 </script>
 
 <template>
-  <div v-loading="loading" class="risk-page">
-    <div v-if="loading" class="mm-card" style="min-height: 420px"></div>
+  <div class="risk-page">
+    <div v-if="loading" class="mm-card"><MmSkeleton type="list" :count="5" /></div>
     <div v-else>
     <div class="page-head">
       <div>
@@ -70,19 +73,19 @@ onMounted(load)
     <!-- 运维状态 -->
     <div class="ops-grid">
       <div class="ops-card" :class="{ warn: disk.healthy === false }">
-        <div class="ops-top"><span>💾 磁盘空间</span><el-tag size="small" :type="disk.healthy === false ? 'danger' : 'success'" round>{{ disk.healthy === false ? '需关注' : '正常' }}</el-tag></div>
+        <div class="ops-top"><span>磁盘空间 <em class="pct">{{ disk.usedPercent ?? 0 }}%</em></span><el-tag size="small" :type="disk.healthy === false ? 'danger' : 'success'" round>{{ disk.healthy === false ? '需关注' : '正常' }}</el-tag></div>
         <div class="ops-big">{{ disk.usedPercent ?? 0 }}%</div>
         <div class="progress"><i :style="{ width: Math.min(100, Number(disk.usedPercent || 0)) + '%', background: (disk.usedPercent || 0) > 90 ? 'var(--mm-color-error)' : 'var(--mm-color-primary)' }"></i></div>
         <div class="ops-sub">已用 {{ disk.usedGb ?? 0 }}G / 共 {{ disk.totalGb ?? 0 }}G · 可用 {{ disk.freeGb ?? 0 }}G</div>
       </div>
       <div class="ops-card">
-        <div class="ops-top"><span>🧠 JVM 内存</span><el-tag size="small" type="info" round>运行 {{ fmtUptime(jvm.uptimeSeconds) }}</el-tag></div>
+        <div class="ops-top"><span>JVM 内存 <em class="pct">{{ jvm.heapUsedPercent ?? 0 }}%</em></span><el-tag size="small" type="info" round>运行 {{ fmtUptime(jvm.uptimeSeconds) }}</el-tag></div>
         <div class="ops-big">{{ jvm.heapUsedPercent ?? 0 }}%</div>
         <div class="progress"><i :style="{ width: Math.min(100, Number(jvm.heapUsedPercent || 0)) + '%', background: 'var(--mm-color-info)' }"></i></div>
         <div class="ops-sub">已用 {{ jvm.heapUsedMb ?? 0 }}MB / 上限 {{ jvm.heapMaxMb ?? 0 }}MB · {{ jvm.availableProcessors ?? 0 }} 核</div>
       </div>
       <div class="ops-card">
-        <div class="ops-top"><span>🗄️ 数据库与备份</span><el-tag size="small" :type="ops?.backupHealthy ? 'success' : 'warning'" round>{{ ops?.backupHealthy ? '备份正常' : '暂无近期备份' }}</el-tag></div>
+        <div class="ops-top"><span>数据库与备份</span><el-tag size="small" :type="ops?.backupHealthy ? 'success' : 'warning'" round>{{ ops?.backupHealthy ? '备份正常' : '暂无近期备份' }}</el-tag></div>
         <div class="ops-big">{{ ops?.dbSizeMb ?? 0 }} <small>MB</small></div>
         <div class="ops-sub">共 {{ backups.length }} 个备份文件 · 后端日志 {{ ops?.backendLog?.sizeMb ?? 0 }}MB</div>
       </div>
@@ -96,7 +99,7 @@ onMounted(load)
       <el-table v-if="backups.length" :data="backups" size="small">
         <el-table-column prop="name" label="文件名" min-width="220" show-overflow-tooltip />
         <el-table-column prop="sizeMb" label="大小 (MB)" width="110" />
-        <el-table-column prop="createdAt" label="备份时间" width="180" />
+        <el-table-column label="备份时间" width="180"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag size="small" :type="row.ageHours < 48 ? 'success' : 'warning'" round>{{ row.ageHours < 48 ? '较新' : '较旧' }}</el-tag>
@@ -120,7 +123,7 @@ onMounted(load)
         <span class="mm-muted">规则：{{ (summary.riskRules || []).join(' / ') }}</span>
       </div>
       <div v-if="!alerts.length" class="empty-wrap">
-        <div class="empty-icon">🛡️</div>
+        <div class="empty-icon"><el-icon><CircleCheck /></el-icon></div>
         <div>当前未检测到异常下单行为</div>
       </div>
       <div v-for="(a, i) in alerts" :key="i" class="alert-row">
@@ -145,9 +148,11 @@ onMounted(load)
             <span :class="{ danger: Number(row.burstCount) >= 3 }">{{ row.burstCount }} 笔</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="120" />
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }"><MmStatusTag :value="row.status" /></template>
+        </el-table-column>
         <el-table-column prop="createdAt" label="下单时间" width="170">
-          <template #default="{ row }">{{ String(row.createdAt || '').replace('T', ' ') }}</template>
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
       </el-table>
       <div v-else class="empty-tip">近 7 天暂无订单</div>
@@ -195,4 +200,9 @@ onMounted(load)
   .rs-item { flex: 1; min-width: 0; padding: 10px; }
   .mm-card { padding: 14px; }
 }
+
+.pct { font-style: normal; font-size: 11px; font-weight: 700; color: var(--mm-text-2); margin-left: 6px; }
+.progress { position: relative; height: 8px; background: #ece7e2; }
+.empty-icon :deep(.el-icon) { font-size: 34px; color: var(--mm-color-success); }
+
 </style>

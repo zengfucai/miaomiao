@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { walletApi } from '../../api'
+import { formatTime } from '../../utils/format'
 import { useUserStore } from '../../stores/user'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -46,7 +47,7 @@ function fmt (v) {
 }
 
 function fmtTime (v) {
-  return v ? String(v).replace('T', ' ').slice(0, 19) : '-'
+  return formatTime(v)
 }
 
 async function loadAll () {
@@ -104,7 +105,6 @@ onMounted(loadAll)
       </div>
       <div class="head-actions">
         <MmButton @click="router.push('/account')">返回账户</MmButton>
-        <MmButton type="primary" @click="router.push('/wallet/recharge')">充值喵币</MmButton>
       </div>
     </div>
 
@@ -125,9 +125,9 @@ onMounted(loadAll)
       <!-- 余额卡 -->
       <section class="balance-card">
         <div class="balance-main">
-          <div class="balance-label">喵币余额（1 喵币 = 1 元）</div>
+          <div class="balance-label">喵币余额</div>
           <div class="balance-num">
-            <span class="unit">¥</span>{{ fmt(balance) }}
+            <span class="balance-value">{{ fmt(balance) }}</span>
             <span class="coin">喵币</span>
           </div>
           <div class="balance-tip">下单结算时可直接使用喵币支付，余额不足可先充值</div>
@@ -137,16 +137,16 @@ onMounted(loadAll)
         </div>
         <div class="balance-stats">
           <div class="stat">
-            <span>累计充值</span>
-            <b>¥{{ fmt(overview?.totalRecharge) }}</b>
+            <span>累计充值喵币</span>
+            <b>{{ fmt(overview?.totalRecharge) }}</b>
           </div>
           <div class="stat">
-            <span>累计消费</span>
-            <b>¥{{ fmt(overview?.totalConsume) }}</b>
+            <span>累计消费喵币</span>
+            <b>{{ fmt(overview?.totalConsume) }}</b>
           </div>
           <div class="stat">
-            <span>累计退款</span>
-            <b>¥{{ fmt(overview?.totalRefund) }}</b>
+            <span>累计退款喵币</span>
+            <b>{{ fmt(overview?.totalRefund) }}</b>
           </div>
         </div>
       </section>
@@ -168,7 +168,7 @@ onMounted(loadAll)
         </div>
 
         <div v-if="!records.length && !listLoading" class="state-inner">
-          <MmEmpty icon="🪙" title="暂无流水记录" description="充值到账或用喵币下单后，这里会显示每一笔变动">
+          <MmEmpty icon="coin" title="暂无流水记录" description="充值到账或用喵币下单后，这里会显示每一笔变动">
             <MmButton type="primary" @click="router.push('/wallet/recharge')">去充值</MmButton>
           </MmEmpty>
         </div>
@@ -188,9 +188,9 @@ onMounted(loadAll)
             </div>
             <div class="rec-amount">
               <b :class="['CONSUME','ADJUST_DEDUCT'].includes(r.type) ? 'minus' : 'plus'">
-                {{ ['CONSUME','ADJUST_DEDUCT'].includes(r.type) ? '-' : '+' }}¥{{ fmt(r.amount) }}
+                {{ ['CONSUME','ADJUST_DEDUCT'].includes(r.type) ? '-' : '+' }}{{ fmt(r.amount) }} 喵币
               </b>
-              <span>余额 ¥{{ fmt(r.balanceAfter) }}</span>
+              <span>余额 {{ fmt(r.balanceAfter) }} 喵币</span>
             </div>
           </div>
         </div>
@@ -565,4 +565,10 @@ onMounted(loadAll)
     font-size: var(--mm-font-sm);
   }
 }
+
+.balance-card, .records-card { border-radius: var(--mm-radius-lg) !important; }
+.balance-value { font-size: 38px; font-weight: 800; letter-spacing: -0.5px; }
+.balance-num .coin { font-size: 14px; font-weight: 600; margin-left: 6px; }
+.balance-card .el-button, .head-actions .el-button { border-radius: var(--mm-radius-pill); }
+
 </style>

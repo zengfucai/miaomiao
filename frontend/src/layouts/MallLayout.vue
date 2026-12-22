@@ -29,7 +29,9 @@ const couponEnabled = ref(true)
 const navItems = computed(() => {
   const items = [
     { label: '首页', path: '/' },
-    { label: '全部商品', path: '/products' }
+    { label: '全部商品', path: '/products' },
+    { label: '热销好物', path: '/products', query: { sort: 'sales' }, matchQuery: ['sales'] },
+    { label: '新品尝鲜', path: '/products', query: { sort: 'new' }, matchQuery: ['new'] }
   ]
   if (store.isLogin) {
     items.push({ label: '我的订单', path: '/orders' })
@@ -65,6 +67,12 @@ const avatarText = computed(() => (store.user?.nickname || store.user?.username 
 
 function isActive (item) {
   if (item.path === '/') return route.path === '/'
+  if (item.matchQuery) {
+    return route.path === '/products' && item.matchQuery.includes(String(route.query.sort || ''))
+  }
+  if (item.path === '/products') {
+    return route.path === '/products' && !route.query.sort
+  }
   return route.path === item.path || route.path.startsWith(item.path + '/')
 }
 
@@ -193,7 +201,7 @@ onUnmounted(() => {
             <span class="topbar-divider" aria-hidden="true"></span>
             <router-link v-if="!store.isMerchant && !store.isPlatformUser" to="/merchant/apply">商家入驻</router-link>
             <router-link v-if="store.isMerchant" to="/merchant/shops">商家工作台</router-link>
-            <router-link v-if="store.isPlatformUser" to="/admin">平台后台</router-link>
+            <a v-if="store.isPlatformUser" href="/admin" class="plain-portal-link">平台后台</a>
           </div>
         </div>
       </div>
@@ -251,8 +259,8 @@ onUnmounted(() => {
           <div class="nav-inner">
             <router-link
               v-for="item in navItems"
-              :key="item.path"
-              :to="item.path"
+              :key="item.label"
+              :to="{ path: item.path, query: item.query }"
               class="nav-item"
               :class="{ active: isActive(item) }"
             >
@@ -305,7 +313,7 @@ onUnmounted(() => {
       <div class="footer-links">
         <router-link v-if="!store.isMerchant && !store.isPlatformUser" to="/merchant/apply">商家入驻</router-link>
         <router-link v-if="store.isMerchant" to="/merchant/shops">进入商家工作台</router-link>
-        <router-link v-if="store.isPlatformUser" to="/admin">进入平台后台</router-link>
+        <a v-if="store.isPlatformUser" href="/admin" class="plain-portal-link">进入平台后台</a>
       </div>
     </footer>
 
@@ -555,7 +563,7 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.username {
+.username { max-width: none !important; overflow: visible !important; text-overflow: clip !important; white-space: nowrap;
   font-size: var(--mm-font-sm);
   color: var(--mm-text-1);
   max-width: 96px;
@@ -794,4 +802,8 @@ onUnmounted(() => {
 .mobile-tabbar {
   z-index: var(--mm-z-tabbar);
 }
+
+.plain-portal-link { color: inherit; text-decoration: none; }
+.plain-portal-link:hover { color: var(--mm-color-primary); }
+.topbar-links a.active { color: var(--mm-color-primary); font-weight: 600; }
 </style>

@@ -1,4 +1,4 @@
-import axios from 'axios'
+﻿import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { appConfig } from '../config'
 
@@ -17,9 +17,20 @@ http.interceptors.request.use((config) => {
 })
 
 let onUnauthorized = null
+let unauthorizedAt = 0
+let lastMessage = ''
+let lastMessageAt = 0
 
 export function setUnauthorizedHandler (handler) {
   onUnauthorized = handler
+}
+
+function toastOnce (type, message) {
+  const now = Date.now()
+  if (message === lastMessage && now - lastMessageAt < 1800) return
+  lastMessage = message
+  lastMessageAt = now
+  ElMessage[type](message)
 }
 
 http.interceptors.response.use(
@@ -29,7 +40,7 @@ http.interceptors.response.use(
     if (data && data.success === false) {
       const message = data.message || '请求失败'
       if (!response.config.silent) {
-        ElMessage.error(message)
+        toastOnce('error', message)
       }
       return Promise.reject(new Error(message))
     }
@@ -38,15 +49,27 @@ http.interceptors.response.use(
   (error) => {
     const status = error.response?.status
     const message = error.response?.data?.message || error.message || '网络请求失败'
-    if (status === 401) {
-      if (onUnauthorized) {
-        onUnauthorized()
+    const isLoginRequest = String(error.config?.url || '').includes('/auth/login')
+    if (status === 401 && !isLoginRequest) {
+      // 登录失效：同一时刻多个并发接口只提示一次，并触发一次统一重登引导
+      const now = Date.now()
+      if (now - unauthorizedAt > 3000) {
+        unauthorizedAt = now
+        if (onUnauthorized) onUnauthorized()
+        if (!error.config?.silent) {
+          toastOnce('warning', '登录状态已失效，请重新登录')
+        }
       }
-      if (!error.config?.silent) {
-        ElMessage.warning(message || '请先登录')
+      const authError = new Error(message || '请先登录')
+      authError.isAuth = true
+      return Promise.reject(authError)
+    }
+    if (!error.config?.silent) {
+      if (status === 401) {
+        toastOnce('warning', message || '账号或密码不正确')
+      } else {
+        toastOnce('error', message)
       }
-    } else if (!error.config?.silent) {
-      ElMessage.error(message)
     }
     return Promise.reject(new Error(message))
   }

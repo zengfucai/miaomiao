@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { adminApi } from '../../api'
+import { User, CircleCheck, Document, Shop, House, DataLine, Grid } from '@element-plus/icons-vue'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { useUserStore } from '../../stores/user'
 
 const store = useUserStore()
@@ -20,13 +22,13 @@ const pendingTotal = computed(() => pendingItems.value.reduce((s, i) => s + Numb
 const exporting = ref(false)
 
 const cards = computed(() => [
-  { label: '平台用户总数', value: data.value.totalUsers ?? 0, icon: '👤', color: '#ff6b35', perm: 'admin:user:manage', to: '/admin/users' },
-  { label: '正常用户', value: data.value.normalUsers ?? 0, icon: '✅', color: '#22c55e', perm: 'admin:user:manage', to: '/admin/users' },
-  { label: '待审核商家申请', value: data.value.pendingMerchantApplications ?? 0, icon: '📝', color: '#f59e0b', perm: 'admin:merchant:review', to: '/admin/merchants' },
-  { label: '已合作商家主体', value: data.value.totalMerchants ?? 0, icon: '🏪', color: '#3b82f6', perm: 'admin:merchant:review', to: '/admin/merchants' },
-  { label: '待审核店铺', value: data.value.pendingShops ?? 0, icon: '🏬', color: '#f59e0b', perm: 'admin:shop:manage', to: '/admin/shops' },
-  { label: '正常营业店铺', value: data.value.openShops ?? 0, icon: '🟢', color: '#22c55e', perm: 'admin:shop:manage', to: '/admin/shops' },
-  { label: '店铺总数', value: data.value.totalShops ?? 0, icon: '📊', color: '#8b5cf6', perm: 'admin:shop:manage', to: '/admin/shops' }
+  { label: '平台用户总数', value: data.value.totalUsers ?? 0, icon: User, color: '#ff6b35', perm: 'admin:user:manage', to: '/admin/users' },
+  { label: '正常用户', value: data.value.normalUsers ?? 0, icon: CircleCheck, color: '#22c55e', perm: 'admin:user:manage', to: '/admin/users' },
+  { label: '待审核商家申请', value: data.value.pendingMerchantApplications ?? 0, icon: Document, color: '#f59e0b', perm: 'admin:merchant:review', to: '/admin/merchants' },
+  { label: '已合作商家主体', value: data.value.totalMerchants ?? 0, icon: Shop, color: '#3b82f6', perm: 'admin:merchant:review', to: '/admin/merchants' },
+  { label: '待审核店铺', value: data.value.pendingShops ?? 0, icon: House, color: '#f59e0b', perm: 'admin:shop:manage', to: '/admin/shops' },
+  { label: '正常营业店铺', value: data.value.openShops ?? 0, icon: DataLine, color: '#22c55e', perm: 'admin:shop:manage', to: '/admin/shops' },
+  { label: '店铺总数', value: data.value.totalShops ?? 0, icon: Grid, color: '#8b5cf6', perm: 'admin:shop:manage', to: '/admin/shops' }
 ])
 const visibleCards = computed(() => cards.value.filter((c) => store.hasPermission(c.perm)))
 
@@ -75,7 +77,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div v-loading="loading" class="overview-page">
+  <div class="overview-page">
     <div class="page-head">
       <div>
         <h2 class="mm-title">平台数据看板</h2>
@@ -84,6 +86,8 @@ onMounted(async () => {
       <el-button v-if="dash" :loading="exporting" type="primary" plain round @click="exportFinance">导出本月对账 CSV</el-button>
     </div>
 
+    <div v-if="loading" class="mm-card"><MmSkeleton type="list" :count="5" /></div>
+    <template v-else>
     <div v-if="pendingTotal > 0" class="mm-card pending-panel">
       <div class="pending-title">待审核 / 待处理提醒（共 {{ pendingTotal }} 项）</div>
       <div class="pending-tags">
@@ -135,9 +139,9 @@ onMounted(async () => {
       </div>
       <div class="bars">
         <div v-for="t in trend" :key="t.date" class="bar-col" :title="`${t.date} 成交 ${money(t.sales)} / ${t.orders} 单`">
-          <div class="bar-val" v-if="Number(t.sales) > 0">{{ Number(t.sales).toFixed(0) }}</div>
+          <div class="bar-val" :class="{ zero: Number(t.sales) <= 0 }">{{ Number(t.sales) > 0 ? Number(t.sales).toFixed(0) : '0' }}</div>
           <div class="bar-track">
-            <div class="bar-fill" :style="{ height: Math.max(4, Number(t.sales || 0) / maxTrend * 100) + '%' }"></div>
+            <div class="bar-fill" :class="{ zero: Number(t.sales) <= 0 }" :style="{ height: Number(t.sales) > 0 ? Math.max(4, Number(t.sales || 0) / maxTrend * 100) + '%' : '0%' }"></div>
           </div>
           <div class="bar-date">{{ t.date.slice(5) }}</div>
         </div>
@@ -147,7 +151,7 @@ onMounted(async () => {
     <!-- 排行 -->
     <div v-if="dash" class="rank-grid">
       <div class="mm-card">
-        <h3 class="sub-title">🏪 店铺成交排行</h3>
+        <h3 class="sub-title">店铺成交排行</h3>
         <div v-if="!dash.shopRanking?.length" class="empty-tip">暂无成交数据</div>
         <div v-for="(s, i) in dash.shopRanking" :key="s.shopId" class="rank-row">
           <span class="rank-no" :class="'n' + (i + 1)">{{ i + 1 }}</span>
@@ -159,7 +163,7 @@ onMounted(async () => {
         </div>
       </div>
       <div class="mm-card">
-        <h3 class="sub-title">🔥 商品成交排行</h3>
+        <h3 class="sub-title">商品成交排行</h3>
         <div v-if="!dash.productRanking?.length" class="empty-tip">暂无成交数据</div>
         <div v-for="(p, i) in dash.productRanking" :key="p.spuId" class="rank-row">
           <span class="rank-no" :class="'n' + (i + 1)">{{ i + 1 }}</span>
@@ -176,7 +180,7 @@ onMounted(async () => {
     <h3 class="sub-title section-title">用户与店铺</h3>
     <div class="stat-grid">
       <div v-for="c in visibleCards" :key="c.label" class="stat-card" @click="$router.push(c.to)">
-        <div class="stat-icon" :style="{ background: c.color + '1a', color: c.color }">{{ c.icon }}</div>
+        <div class="stat-icon" :style="{ background: c.color + '1a', color: c.color }"><el-icon><component :is="c.icon" /></el-icon></div>
         <div>
           <div class="stat-value">{{ c.value }}</div>
           <div class="mm-muted">{{ c.label }}</div>
@@ -191,6 +195,7 @@ onMounted(async () => {
       </div>
       <div class="mm-muted perms">已授予权限：{{ store.permissions.join('、') || '无' }}</div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -253,4 +258,15 @@ onMounted(async () => {
   .stat-icon { width: 38px; height: 38px; font-size: 18px; }
   .stat-value { font-size: 20px; }
 }
+
+.kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.kpi-card.main { background: linear-gradient(135deg, #2a1a12 0%, #3d2416 100%) !important; }
+.kpi-value { color: var(--mm-color-amount); font-variant-numeric: tabular-nums; }
+.kpi-card.main .kpi-value { color: #fff; }
+.bar-fill.zero { min-height: 0 !important; background: transparent !important; }
+.bar-val.zero { color: var(--mm-text-3); }
+.bar-col.zero .bar-date { color: var(--mm-text-3); }
+.stat-icon :deep(.el-icon) { font-size: 22px; }
+@media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+
 </style>

@@ -524,6 +524,26 @@ onMounted(load)
           </div>
         </div>
 
+        <!-- 规格参数与评价 -->
+        <div class="block-card param-card">
+          <div class="block-title">规格参数</div>
+          <div class="param-grid">
+            <div class="param-item"><span>商品分类</span><b>{{ spu.categoryName || '未分类' }}</b></div>
+            <div class="param-item"><span>品牌</span><b>{{ spu.brandName || '无品牌' }}</b></div>
+            <div class="param-item"><span>商品类型</span><b>{{ isVirtual ? '虚拟商品' : '实体商品' }}</b></div>
+            <div class="param-item"><span>所属店铺</span><b>{{ spu.shopName || shop.shopName || '—' }}</b></div>
+            <div class="param-item" v-for="def in specDefs" :key="def.name"><span>{{ def.name }}</span><b>{{ def.values.join(' / ') }}</b></div>
+          </div>
+          <div class="block-title review-title">买家评价</div>
+          <div v-if="detail?.reviews?.length" class="review-list">
+            <div v-for="r in detail.reviews" :key="r.id" class="review-item">
+              <div class="review-top"><b>{{ r.nickname || r.username || '匿名买家' }}</b><span>{{ r.rating || 5 }} 星</span></div>
+              <p>{{ r.content || '默认好评' }}</p>
+            </div>
+          </div>
+          <div v-else class="param-empty">暂无评价，购买后可在订单详情页评价商品</div>
+        </div>
+
         <!-- 店铺卡片 -->
         <div class="block-card shop-side-card" v-if="shop.id">
           <div class="block-title">店铺信息</div>
@@ -1245,4 +1265,22 @@ onMounted(load)
     top: calc(var(--mm-header-h) + var(--mm-space-4));
   }
 }
+
+.back-row :deep(.el-breadcrumb__inner),
+.back-row :deep(.el-breadcrumb__inner a) { font-weight: 400; color: var(--mm-text-3); }
+.back-row :deep(.el-breadcrumb__item:last-child .el-breadcrumb__inner) { color: var(--mm-text-1); font-weight: 500; }
+.actions .btn-cart { background: #fff2e8 !important; border-color: #ffd3ba !important; color: #b43d00 !important; box-shadow: none !important; }
+.actions .btn-buy { background: linear-gradient(135deg, #f05a1a 0%, #d43b00 100%) !important; color: #fff !important; }
+.param-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin-bottom: 18px; }
+.param-item { display: flex; gap: 14px; padding: 9px 0; border-bottom: 1px dashed var(--mm-border); font-size: 13px; }
+.param-item span { width: 84px; flex-shrink: 0; color: var(--mm-text-3); }
+.param-item b { font-weight: 500; color: var(--mm-text-1); word-break: break-word; }
+.review-title { margin-top: 6px; }
+.review-list { display: flex; flex-direction: column; gap: 10px; }
+.review-item { padding: 10px 12px; border-radius: var(--mm-radius-md); background: var(--mm-bg-subtle); }
+.review-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--mm-text-3); margin-bottom: 4px; }
+.review-top b { color: var(--mm-text-1); }
+.review-item p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--mm-text-2); }
+.param-empty { padding: 16px; text-align: center; color: var(--mm-text-3); background: var(--mm-bg-subtle); border-radius: var(--mm-radius-md); font-size: 13px; }
+
 </style>
