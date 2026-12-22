@@ -314,7 +314,7 @@ onMounted(() => {
                 <el-icon><Location /></el-icon>
                 <span>{{ a.province }} {{ a.city }} {{ a.district }} {{ a.detail }}</span>
               </div>
-              <div class="addr-check" v-if="selectedAddressId === a.id"></div>
+              <div class="addr-check" v-if="selectedAddressId === a.id">✓</div>
             </div>
           </div>
         </div>
@@ -383,7 +383,7 @@ onMounted(() => {
               @click="chooseCoupon(null)"
             >
               <span class="coupon-none-text">不使用优惠券</span>
-              <span class="coupon-radio">{{ !selectedCouponId ? '' : '' }}</span>
+              <span class="coupon-radio">{{ !selectedCouponId ? '✓' : '' }}</span>
             </button>
             <button
               v-for="c in usableCoupons"
@@ -399,7 +399,7 @@ onMounted(() => {
                 <b>{{ c.name }}</b>
                 <small>{{ c.type === 'SHOP' ? c.shopName + ' · 店铺券' : '平台通用券' }} · {{ formatCouponDate(c.endAt) }} 到期</small>
               </span>
-              <span class="coupon-radio">{{ selectedCouponId === c.id ? '' : '' }}</span>
+              <span class="coupon-radio">{{ selectedCouponId === c.id ? '✓' : '' }}</span>
             </button>
           </div>
         </div>
@@ -431,7 +431,7 @@ onMounted(() => {
                 </small>
                 <small v-else>{{ m.desc }}</small>
               </span>
-              <span v-if="payMethod === m.key && !m.disabled" class="po-check" aria-hidden="true"></span>
+              <span v-if="payMethod === m.key && !m.disabled" class="po-check" aria-hidden="true">✓</span>
             </button>
           </div>
           <div v-if="walletError" class="wallet-err">

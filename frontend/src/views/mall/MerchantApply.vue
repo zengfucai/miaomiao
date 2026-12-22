@@ -215,7 +215,7 @@ onMounted(load)
 .apply-aside p { margin: 0 0 22px; font-size: var(--mm-font-sm); line-height: 1.8; opacity: 0.92; }
 .apply-aside ul { list-style: none; margin: 0 0 28px; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: var(--mm-font-sm); }
 .apply-aside li { display: flex; align-items: center; gap: 8px; }
-.apply-aside li::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+.apply-aside li::before { content: "✓"; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
 .as-login { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; min-height: var(--mm-control-h-pc); padding: 0 var(--mm-space-4); border-radius: var(--mm-radius-pill); background: rgba(255, 255, 255, 0.94); color: var(--mm-color-primary); font-weight: 700; font-size: var(--mm-font-sm); }
 .mb16 {
   margin-bottom: 16px;

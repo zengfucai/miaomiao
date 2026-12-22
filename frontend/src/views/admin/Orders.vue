@@ -37,6 +37,11 @@ async function copyOrderNo (value) {
     ElMessage.warning('复制失败，请手动选择订单号')
   }
 }
+function handleOrderAction (cmd, row) {
+  if (cmd === 'status') openStatus(row)
+  else if (cmd === 'refund') openRefund(row)
+}
+
 async function openDetail (row) {
   detailVisible.value = true
   detailLoading.value = true
@@ -161,11 +166,18 @@ onMounted(load)
         <el-table-column label="应付金额" width="120" align="right"><template #default="{ row }">¥{{ Number(row.payableAmount || 0).toFixed(2) }}</template></el-table-column>
         <el-table-column label="商品数" width="90" align="center"><template #default="{ row }">{{ row.itemCount }}</template></el-table-column>
         <el-table-column label="下单时间" width="180"><template #default="{ row }">{{ formatTime(row.createdAt) }}</template></el-table-column>
-        <el-table-column label="操作" width="225">
+        <el-table-column label="操作" width="150">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">查看详情</el-button>
-            <el-button v-if="canManageStatus && ['PENDING_PAYMENT','PAID','SHIPPED'].includes(row.status)" link type="warning" @click="openStatus(row)">改状态</el-button>
-            <el-button v-if="canRefundOrder(row)" link type="danger" @click="openRefund(row)">强制退款</el-button>
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-dropdown v-if="canManageStatus || canRefundOrder(row)" trigger="click" style="margin-left: 10px; vertical-align: middle" @command="cmd => handleOrderAction(cmd, row)">
+              <el-button link type="primary">更多 ▾</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="canManageStatus && ['PENDING_PAYMENT','PAID','SHIPPED'].includes(row.status)" command="status">改状态</el-dropdown-item>
+                  <el-dropdown-item v-if="canRefundOrder(row)" command="refund" :divided="canManageStatus && ['PENDING_PAYMENT','PAID','SHIPPED'].includes(row.status)">强制退款</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>

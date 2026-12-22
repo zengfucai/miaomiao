@@ -379,7 +379,7 @@ onMounted(async () => {
             :class="{ active: filters.inStock }"
             @click="filters.inStock = !filters.inStock; filters.page = 1; pushQuery({ inStock: filters.inStock ? '1' : undefined, page: undefined })"
           >
-            <span class="stock-check">{{ filters.inStock ? '' : '' }}</span>
+            <span class="stock-check">{{ filters.inStock ? '✓' : '' }}</span>
             仅看有货商品
           </button>
         </div>

@@ -88,10 +88,10 @@ async function submit () {
           <h1 class="ms-title">好生意<br />从好店铺开始</h1>
           <p class="ms-desc">登录商家工作台，统一管理店铺、商品、订单履约与财务结算</p>
           <ul class="ms-points">
-            <li><i></i>多店铺一站式经营</li>
-            <li><i></i>商品审核与库存管理</li>
-            <li><i></i>订单履约 · 售后处理</li>
-            <li><i></i>佣金结算 · 提现对账</li>
+            <li><i>✓</i>多店铺一站式经营</li>
+            <li><i>✓</i>商品审核与库存管理</li>
+            <li><i>✓</i>订单履约 · 售后处理</li>
+            <li><i>✓</i>佣金结算 · 提现对账</li>
           </ul>
           <div class="ms-glow g1"></div>
           <div class="ms-glow g2"></div>
