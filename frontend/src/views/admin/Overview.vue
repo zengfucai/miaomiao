@@ -7,6 +7,7 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { useUserStore } from '../../stores/user'
 
 const store = useUserStore()
+const roleNames = { SUPER_ADMIN: '超级管理员', PLATFORM_OPERATOR: '平台运营', PLATFORM_FINANCE: '平台财务', BUYER: '买家', MERCHANT: '商家' }
 const loading = ref(true)
 const data = ref({})
 const dash = ref(null)
@@ -191,9 +192,9 @@ onMounted(async () => {
     <div class="mm-card">
       <h3 class="sub-title">当前登录身份</h3>
       <div class="identity">
-        <el-tag v-for="r in store.roles" :key="r" type="primary" effect="light">{{ r }}</el-tag>
+        <el-tag v-for="r in store.roles" :key="r" type="primary" effect="light">{{ roleNames[r] || r }}</el-tag>
       </div>
-      <div class="mm-muted perms">已授予权限：{{ store.permissions.join('、') || '无' }}</div>
+      <div class="mm-muted perms">已授予 {{ store.permissions.length }} 项后台权限</div>
     </div>
     </template>
   </div>

@@ -108,7 +108,7 @@ onMounted(load)
   <div class="mm-page admin-as-page">
     <div class="page-head">
       <div>
-        <h1 class="page-title">🛡️ 售后介入处理</h1>
+        <h1 class="page-title">售后介入处理</h1>
         <div class="mm-muted">商家驳回后买家可申请平台介入；平台核实后可支持买家退款/换货，或驳回关闭售后单</div>
       </div>
       <div class="head-actions">

@@ -29,6 +29,14 @@ async function load () {
   }
 }
 function search () { query.page = 1; load() }
+async function copyOrderNo (value) {
+  try {
+    await navigator.clipboard.writeText(value)
+    ElMessage.success('订单号已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择订单号')
+  }
+}
 async function openDetail (row) {
   detailVisible.value = true
   detailLoading.value = true
@@ -141,7 +149,13 @@ onMounted(load)
     </div>
     <div class="mm-card" style="padding: 16px">
       <el-table v-loading="loading" :data="rows" style="width: 100%" empty-text="暂无订单">
-        <el-table-column prop="orderNo" label="订单号" min-width="190" />
+        <el-table-column label="订单号" min-width="190">
+          <template #default="{ row }">
+            <el-tooltip :content="`点击复制订单号：${row.orderNo}`" placement="top">
+              <span class="copy-id" @click="copyOrderNo(row.orderNo)">{{ row.orderNo }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
         <el-table-column label="买家" min-width="150"><template #default="{ row }">{{ row.nickname || row.username }}（ID {{ row.userId }}）</template></el-table-column>
         <el-table-column label="状态" width="110"><template #default="{ row }">{{ statusText[row.status] || row.status }}</template></el-table-column>
         <el-table-column label="应付金额" width="120" align="right"><template #default="{ row }">¥{{ Number(row.payableAmount || 0).toFixed(2) }}</template></el-table-column>
@@ -239,3 +253,7 @@ onMounted(load)
     </el-dialog>
   </div>
 </template>
+<style scoped>
+.copy-id { display: inline-block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.copy-id:hover { color: var(--mm-brand); }
+</style>
