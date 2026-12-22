@@ -43,6 +43,13 @@ const orderStatusMap = {
 }
 
 const canCreateShop = computed(() => !!store.merchant && store.merchant.status === 'NORMAL')
+const createBlockReason = computed(() => {
+  const st = store.merchant?.status
+  if (st === 'NORMAL') return ''
+  if (st === 'PENDING') return '入驻资料审核中，审核通过后才可创建店铺'
+  if (st === 'REJECTED') return '入驻申请已被驳回，请到「入驻资料」查看原因并重新提交'
+  return '请先完成商家入驻并通过审核，才可创建店铺'
+})
 const shops = computed(() => workbench.value.shops || [])
 const totals = computed(() => workbench.value.totals || {})
 
@@ -97,7 +104,10 @@ onMounted(async () => {
           当前商家主体：{{ store.merchant?.merchantName || '-' }}，一个账号可经营多家店铺
         </div>
       </div>
-      <el-button type="primary" :disabled="!canCreateShop" @click="openCreate">创建店铺</el-button>
+      <div class="create-wrap">
+        <el-button type="primary" :disabled="!canCreateShop" @click="openCreate">创建店铺</el-button>
+        <span v-if="createBlockReason" class="create-hint">{{ createBlockReason }}</span>
+      </div>
     </div>
 
     <!-- 核心指标 -->
@@ -269,4 +279,6 @@ onMounted(async () => {
   .shop-grid { grid-template-columns: 1fr; }
   .recent-card { padding: 14px; }
 }
+.create-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.create-hint { font-size: 12px; color: var(--mm-text-secondary, #909399); max-width: 320px; text-align: right; }
 </style>

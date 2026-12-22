@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { shopApi } from '../../api'
+import { uploadImageFile } from '../../utils/upload'
+import { resolveFileUrl } from '../../config'
 import { useUserStore } from '../../stores/user'
 
 const props = defineProps({ id: { type: String, required: true } })
@@ -14,6 +16,21 @@ const loading = ref(false)
 const shop = ref(null)
 const shopForm = reactive({ shopName: '', logoUrl: '', bannerUrl: '', announcement: '', description: '' })
 const savingShop = ref(false)
+const logoUploading = ref(false)
+async function uploadLogo(options) {
+  logoUploading.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    shopForm.logoUrl = url
+    ElMessage.success('店铺 Logo 上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || 'Logo 上传失败')
+    options.onError?.(e)
+  } finally {
+    logoUploading.value = false
+  }
+}
 
 const staffList = ref([])
 const roles = ref([])
@@ -163,8 +180,14 @@ onMounted(load)
         <el-form-item label="店铺名称">
           <el-input v-model="shopForm.shopName" :disabled="!has('shop:setting:manage')" maxlength="100" />
         </el-form-item>
-        <el-form-item label="Logo 地址">
-          <el-input v-model="shopForm.logoUrl" :disabled="!has('shop:setting:manage')" />
+        <el-form-item label="店铺 Logo">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <el-upload :show-file-list="false" :http-request="uploadLogo" accept="image/*" :disabled="!has('shop:setting:manage')">
+              <el-button size="small" :loading="logoUploading" :disabled="!has('shop:setting:manage')">上传 Logo</el-button>
+            </el-upload>
+            <img v-if="shopForm.logoUrl && !shopForm.logoUrl.includes('[object')" :src="resolveFileUrl(shopForm.logoUrl)" style="width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid var(--mm-border)" alt="Logo 预览" />
+            <span class="mm-muted" style="font-size:12px">建议 1:1 高清图片，JPG/PNG/WEBP ≤ 5MB</span>
+          </div>
         </el-form-item>
         <el-form-item label="Banner 地址">
           <el-input v-model="shopForm.bannerUrl" :disabled="!has('shop:setting:manage')" />

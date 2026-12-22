@@ -3,12 +3,40 @@ import { onMounted, reactive, ref } from 'vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../../api'
+import { resolveFileUrl } from '../../config'
 
 const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ status: '', keyword: '', page: 1, size: 10 })
 
+const createVisible = ref(false)
+const creating = ref(false)
+const merchants = ref([])
+const createForm = reactive({ merchantId: null, shopName: '', logoUrl: '' })
+const createLogoUploading = ref(false)
+async function openCreateShop () {
+  createForm.merchantId = null
+  createForm.shopName = ''
+  createForm.logoUrl = ''
+  createVisible.value = true
+  try {
+    const data = await adminApi.merchantApplications({ status: 'APPROVED', page: 1, size: 100 })
+    merchants.value = data.list || []
+  } catch (e) { merchants.value = [] }
+}
+async function submitCreateShop () {
+  if (creating.value) return
+  if (!createForm.merchantId) { ElMessage.warning('请选择已通过入驻审核的商家'); return }
+  if (createForm.shopName.trim().length < 2) { ElMessage.warning('请填写店铺名称（至少 2 个字）'); return }
+  creating.value = true
+  try {
+    await adminApi.createShop({ merchantId: createForm.merchantId, shopName: createForm.shopName.trim(), logoUrl: createForm.logoUrl || undefined })
+    ElMessage.success('店铺已代建，审核通过后即可开业')
+    createVisible.value = false
+    await load()
+  } catch (e) { ElMessage.error(e?.message || '代建失败') } finally { creating.value = false }
+}
 const statusMap = {
   PENDING: { label: '待审核', type: 'warning' },
   OPEN: { label: '营业中', type: 'success' },
@@ -70,6 +98,7 @@ onMounted(load)
         <el-option v-for="(v, k) in statusMap" :key="k" :label="v.label" :value="k" />
       </el-select>
       <el-button type="primary" @click="search">查询</el-button>
+      <el-button type="success" @click="openCreateShop">管理员代建/绑定店铺</el-button>
     </div>
 
     <MmSkeleton v-if="loading" type="list" :count="5" />
@@ -113,5 +142,30 @@ onMounted(load)
         @current-change="load"
       />
     </div>
+    <el-dialog v-model="createVisible" title="管理员代建 / 绑定店铺" width="520px">
+      <el-alert type="info" :closable="false" show-icon title="选择已通过商家入驻审核的商家，为其绑定并创建店铺；创建后进入待审核，管理员可直接通过。" style="margin-bottom:12px" />
+      <el-form label-width="96px">
+        <el-form-item label="商家" required>
+          <el-select v-model="createForm.merchantId" filterable placeholder="选择已通过入驻的商家" style="width:100%">
+            <el-option v-for="m in merchants" :key="m.userId" :label="`${m.merchantName}（${m.contactName || m.username || ''}）`" :value="m.userId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="店铺名称" required>
+          <el-input v-model="createForm.shopName" maxlength="100" placeholder="全平台唯一店名" />
+        </el-form-item>
+        <el-form-item label="店铺 Logo">
+          <div style="display:flex;align-items:center;gap:10px">
+            <el-upload :show-file-list="false" accept="image/*" :http-request="async (o) => { const { uploadImageFile } = await import('../../utils/upload'); try { createForm.logoUrl = await uploadImageFile(o.file); ElMessage.success('Logo 上传成功'); o.onSuccess?.() } catch (e) { ElMessage.error(e?.message || '上传失败'); o.onError?.(e) } }">
+              <el-button size="small" :loading="createLogoUploading">上传 Logo</el-button>
+            </el-upload>
+            <img v-if="createForm.logoUrl" :src="resolveFileUrl(createForm.logoUrl)" style="width:44px;height:44px;object-fit:cover;border-radius:8px" alt="Logo" />
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" :loading="creating" @click="submitCreateShop">确认代建</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

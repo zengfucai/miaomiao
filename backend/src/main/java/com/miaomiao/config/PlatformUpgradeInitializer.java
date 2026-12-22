@@ -26,6 +26,11 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         addColumnIfMissing("recharge_order", "transfer_remark", "VARCHAR(120) NULL COMMENT '用户填写转账备注/流水号（全局唯一核销）'");
         addColumnIfMissing("recharge_order", "approved_amount", "DECIMAL(14,2) NULL COMMENT '管理员实际批准到账金额'");
         addColumnIfMissing("recharge_order", "review_remark", "VARCHAR(255) NULL COMMENT '审核备注'");
+        addColumnIfMissing("recharge_order", "proof_image_url", "VARCHAR(500) NULL COMMENT '转账凭证图片地址'");
+        addColumnIfMissing("recharge_order", "transfer_account", "VARCHAR(120) NULL COMMENT '付款账户/尾号'");
+        addColumnIfMissing("recharge_order", "first_reviewer", "BIGINT NULL COMMENT '大额充值首审管理员'");
+        addColumnIfMissing("recharge_order", "first_reviewed_at", "DATETIME NULL COMMENT '大额充值首审时间'");
+        addColumnIfMissing("order_main", "delivery_method", "VARCHAR(30) NULL DEFAULT 'EXPRESS' COMMENT '配送方式'");
         addIndexIfMissing("recharge_order", "uk_recharge_transfer_remark",
                 "CREATE UNIQUE INDEX uk_recharge_transfer_remark ON recharge_order(transfer_remark)");
 
@@ -68,6 +73,53 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         grantPermission("SUPER_ADMIN", "admin:order:manage");
         grantPermission("SUPER_ADMIN", "admin:order:refund");
         grantPermission("PLATFORM_OPERATOR", "admin:order:manage");
+
+        // 权限矩阵：运营负责内容/营销/经营统计，不碰财务对账、系统运维；财务可做退款/结算/充值审核但不调钱包
+        ensurePermission("admin:operation:manage", "运营中心管理", "admin");
+        grantPermission("PLATFORM_OPERATOR", "admin:operation:manage");
+        grantPermission("PLATFORM_OPERATOR", "admin:overview:view");
+        grantPermission("PLATFORM_FINANCE", "admin:order:refund");
+        jdbc.update("""
+                DELETE rp FROM sys_role_permission rp
+                JOIN sys_role r ON r.id = rp.role_id AND r.code = 'PLATFORM_OPERATOR'
+                JOIN sys_permission p ON p.id = rp.permission_id
+                WHERE p.code IN ('admin:finance:manage','admin:wallet:adjust','admin:system:manage',
+                                 'admin:audit:view','admin:user:manage','admin:role:manage','admin:order:refund')
+                """);
+        jdbc.update("""
+                DELETE rp FROM sys_role_permission rp
+                JOIN sys_role r ON r.id = rp.role_id AND r.code = 'PLATFORM_FINANCE'
+                JOIN sys_permission p ON p.id = rp.permission_id
+                WHERE p.code IN ('admin:wallet:adjust','admin:system:manage','admin:role:manage')
+                """);
+
+        // 清理测试命名店铺/商品与热搜测试词
+        jdbc.update("""
+                UPDATE shop SET status = 'CLOSED', updated_at = NOW()
+                WHERE shop_name REGEXP '测试|阶段[0-9]|冒烟|E2E|smoke|test' AND status <> 'CLOSED'
+                """);
+        jdbc.update("""
+                UPDATE product_spu p JOIN shop s ON s.id = p.shop_id
+                SET p.status = 'OFF_SALE', p.updated_at = NOW()
+                WHERE (p.name REGEXP '测试|阶段[0-9]|冒烟|E2E|smoke|test' OR s.status = 'CLOSED')
+                  AND p.status NOT IN ('OFF_SALE')
+                """);
+        try {
+            jdbc.update("DELETE FROM search_keyword_log WHERE keyword REGEXP '测试|阶段[0-9]|冒烟|E2E|smoke|test'");
+        } catch (Exception ignored) { }
+        // 同名店铺去重后建立全局唯一索引，并同步店铺销量/评分展示数据
+        try {
+            jdbc.update("""
+                    UPDATE shop s
+                    JOIN (SELECT shop_name, MIN(id) AS keep_id FROM shop GROUP BY shop_name HAVING COUNT(*) > 1) d
+                      ON s.shop_name = d.shop_name AND s.id <> d.keep_id
+                    SET s.shop_name = CONCAT(s.shop_name, '（', s.id, '）')
+                    """);
+            addIndexIfMissing("shop", "uk_shop_name", "CREATE UNIQUE INDEX uk_shop_name ON shop(shop_name)");
+        } catch (Exception e) {
+            log.warn("店铺全局唯一索引初始化跳过：{}", e.getMessage());
+        }
+        // 店铺销量/评分不落冗余列：商城接口实时从 product_spu / product_review 聚合，避免与商品数据不一致
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

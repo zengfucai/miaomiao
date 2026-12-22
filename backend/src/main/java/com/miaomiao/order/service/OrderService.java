@@ -127,7 +127,13 @@ public class OrderService {
         }
         List<Long> itemIds = parseIds(body.get("itemIds"));
         List<CartItem> items = resolveCheckoutItems(userId, itemIds);
+        String rawDelivery = body.get("deliveryMethod") == null ? "EXPRESS" : body.get("deliveryMethod").toString().trim().toUpperCase();
+        String deliveryMethod = List.of("EXPRESS", "EXPRESS_FAST", "PICKUP").contains(rawDelivery) ? rawDelivery : "EXPRESS";
         List<ShopGroup> groups = groupAndCalculate(items, address.getProvinceCode());
+        if ("PICKUP".equals(deliveryMethod)) {
+            // 上门自提不产生运费
+            for (ShopGroup g : groups) g.freightAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
 
         LocalDateTime now = LocalDateTime.now();
         int timeoutMinutes = configInt("order.pay_timeout_minutes", 30);
@@ -173,6 +179,7 @@ public class OrderService {
         order.setReceiverRegion(region);
         order.setReceiverAddress(fullAddress);
         order.setBuyerRemark(buyerRemark);
+        order.setDeliveryMethod(deliveryMethod);
         order.setPayTimeoutAt(payTimeoutAt);
         orderMainMapper.insert(order);
 

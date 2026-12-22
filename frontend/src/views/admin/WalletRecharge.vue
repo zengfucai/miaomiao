@@ -1,4 +1,5 @@
 <script setup>
+import { resolveFileUrl } from '../../config'
 import { computed, onMounted, reactive, ref } from 'vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -19,6 +20,7 @@ const refreshing = ref(false)
 
 const statusTabs = [
   { value: 'WAITING_REVIEW', label: '待审核' },
+  { value: 'FIRST_APPROVED', label: '待终审' },
   { value: 'PENDING_TRANSFER', label: '待转账' },
   { value: 'APPROVED', label: '已到账' },
   { value: 'REJECTED', label: '已驳回' },
@@ -28,6 +30,7 @@ const statusTabs = [
 const statusText = {
   PENDING_TRANSFER: '待转账',
   WAITING_REVIEW: '待审核',
+  FIRST_APPROVED: '待终审',
   APPROVED: '已到账',
   REJECTED: '已驳回',
   CANCELLED: '已取消/超时'
@@ -52,7 +55,7 @@ function isLarge (row) {
   return Number(row.amount || 0) >= 500 || Number(row.transferAmount || 0) >= 500
 }
 function canSelect (row) {
-  return row.status === 'WAITING_REVIEW'
+  return row.status === 'WAITING_REVIEW' || row.status === 'FIRST_APPROVED'
 }
 
 async function load () {
@@ -127,12 +130,13 @@ async function submitApprove () {
   }
   approving.value = true
   try {
-    await adminWalletApi.approve(approveRow.value.id, {
+    const res = await adminWalletApi.approve(approveRow.value.id, {
       approvedAmount: Number(raw),
       confirmLarge,
       remark: approveForm.remark
     })
-    ElMessage.success(`审核通过，已按 ¥${fmt(raw)} 入账`)
+    if (res?.status === 'FIRST_APPROVED') ElMessage.success('已完成首审，等待另一名超级管理员终审后才会入账')
+    else ElMessage.success(`审核通过，已按 ¥${fmt(raw)} 入账`)
     approveDialog.value = false
     await refreshAfterAction()
   } catch (e) {
@@ -321,7 +325,10 @@ onMounted(load)
           <template #default="{ row }">
             <span v-if="row.transferRemark" class="mono">{{ row.transferRemark }}</span>
             <span v-else class="muted">未填写</span>
+            <div v-if="row.transferAccount" class="small muted">付款账户：{{ row.transferAccount }}</div>
             <div v-if="row.transferTime" class="small muted">{{ fmtTime(row.transferTime) }}</div>
+            <div v-if="row.proofImageUrl" style="margin-top:4px"><el-image :src="resolveFileUrl(row.proofImageUrl)" :preview-src-list="[resolveFileUrl(row.proofImageUrl)]" fit="cover" style="width:44px;height:44px;border-radius:6px" preview-teleported /></div>
+            <span v-else class="small danger">无凭证（禁止入账）</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="108">
@@ -345,8 +352,8 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="操作" width="150">
           <template #default="{ row }">
-            <template v-if="row.status === 'WAITING_REVIEW'">
-              <el-button link type="primary" @click="openApprove(row)">审核通过</el-button>
+            <template v-if="row.status === 'WAITING_REVIEW' || row.status === 'FIRST_APPROVED'">
+              <el-button link type="primary" :disabled="!row.proofImageUrl || !row.transferRemark || !row.transferAccount" @click="openApprove(row)">{{ row.status === 'FIRST_APPROVED' ? '终审通过' : '审核通过' }}</el-button>
               <el-button link type="danger" @click="openReject(row)">驳回</el-button>
             </template>
             <span v-else class="muted">已处理</span>
@@ -377,6 +384,8 @@ onMounted(load)
           <div><span class="muted">申请金额</span><b>¥{{ fmt(approveRow.amount) }}</b></div>
           <div><span class="muted">用户填写实际转账</span><b>¥{{ fmt(approveRow.transferAmount) }}</b></div>
           <div><span class="muted">转账备注/流水号</span><b class="mono">{{ approveRow.transferRemark || '未填写' }}</b></div>
+          <div><span class="muted">付款账户/尾号</span><b>{{ approveRow.transferAccount || '未填写' }}</b></div>
+          <div><span class="muted">转账凭证</span><el-image v-if="approveRow.proofImageUrl" :src="resolveFileUrl(approveRow.proofImageUrl)" :preview-src-list="[resolveFileUrl(approveRow.proofImageUrl)]" fit="contain" style="width:80px;height:80px;margin-top:4px" preview-teleported /><b v-else class="danger">缺少凭证，不可入账</b></div>
         </div>
         <div v-if="isLarge(approveRow)" class="large-tip">
           大额充值（≥ ¥500）：需超级管理员二次确认{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权审核' }}

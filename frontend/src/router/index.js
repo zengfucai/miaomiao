@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
+import { authApi } from '../api'
+
+let adminElevated = false
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'mall' } },
@@ -67,7 +70,7 @@ const routes = [
       { path: 'wallet-users', name: 'adminWalletUsers', component: () => import('../views/admin/WalletUsers.vue'), meta: { permission: 'admin:wallet:adjust' } },
       
       { path: 'finance', name: 'adminFinance', component: () => import('../views/admin/Finance.vue'), meta: { permission: 'admin:finance:manage' } },
-      { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:product:manage' } },
+      { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:operation:manage' } },
       { path: 'risk', name: 'adminRisk', component: () => import('../views/admin/Risk.vue'), meta: { permission: 'admin:system:manage' } },
       { path: 'orders', name: 'adminOrders', component: () => import('../views/admin/Orders.vue'), meta: { permission: 'admin:order:manage' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },
@@ -109,6 +112,13 @@ router.beforeEach(async (to) => {
       return { path: '/merchant/apply' }
     }
     // 已入驻但未建店：允许进入工作台创建店铺
+  }
+  if (to.path.startsWith('/admin') && store.isPlatformUser && !adminElevated) {
+    try {
+      const data = await authApi.adminElevate()
+      store.setSession(data)
+      adminElevated = true
+    } catch (e) { /* ignore */ }
   }
   const required = to.meta.requiresPermission || to.meta.permission
   if (required && !store.hasPermission(required)) {

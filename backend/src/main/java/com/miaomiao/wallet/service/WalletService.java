@@ -117,12 +117,12 @@ public class WalletService {
     }
 
     /**
-     * 用户点击「我已转账」：填写实际转账金额与时间，待转账 → 待审核。
+     * 用户点击「我已转账」：填写实际转账金额、时间、付款账户与转账凭证，待转账 → 待审核。
      * 超过 24 小时未转账的充值单自动取消，不能提交。
      */
     @Transactional
     public RechargeOrder confirmTransfer(Long userId, Long rechargeId, BigDecimal transferAmount, String transferTimeStr,
-                                         String transferRemark) {
+                                         String transferRemark, String transferAccount, String proofImageUrl) {
         expireForUser(userId);
         RechargeOrder order = walletMapper.findOwnedRecharge(rechargeId, userId);
         if (order == null) {
@@ -146,9 +146,22 @@ public class WalletService {
         if (amt.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("实际转账金额必须大于 0");
         }
+        if (order.getAmount() != null && amt.compareTo(order.getAmount()) != 0) {
+            throw new BusinessException(409, "实际转账金额 ¥" + fmt(amt) + " 与充值申请金额 ¥" + fmt(order.getAmount())
+                    + " 不一致，请核对收款账户和金额后重新转账；只认实际到账记录");
+        }
         String remark = transferRemark == null ? "" : transferRemark.trim();
         if (remark.length() < 4 || remark.length() > 100) {
             throw new BusinessException("请填写 4~100 个字符的转账备注/流水号（银行凭证上的备注或流水号，每笔转账只能核销一次）");
+        }
+        String account = transferAccount == null ? "" : transferAccount.trim();
+        if (account.length() < 4 || account.length() > 60) {
+            throw new BusinessException("请填写付款账户名或银行卡尾号（4~60 个字符），用于核对到账记录");
+        }
+        String proof = proofImageUrl == null ? "" : proofImageUrl.trim();
+        if (!(proof.startsWith("/api/files/") || proof.startsWith("http://") || proof.startsWith("https://"))
+                || proof.contains("[object")) {
+            throw new BusinessException("请上传转账凭证截图（银行/支付平台转账成功页面），仅接受已上传的图片地址");
         }
         RechargeOrder dup = walletMapper.findRechargeByTransferRemark(remark);
         if (dup != null && !dup.getId().equals(rechargeId)) {
@@ -168,7 +181,7 @@ public class WalletService {
             throw new BusinessException("转账时间不能早于充值单创建时间");
         }
         try {
-            if (walletMapper.confirmTransfer(rechargeId, userId, amt, transferTime, remark) != 1) {
+            if (walletMapper.confirmTransfer(rechargeId, userId, amt, transferTime, remark, account, proof) != 1) {
                 throw new BusinessException(409, "充值单状态已变更，请刷新后重试");
             }
         } catch (DuplicateKeyException e) {
@@ -245,16 +258,33 @@ public class WalletService {
                 || transfer.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0
                 || amt.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0;
         boolean superAdmin = isSuperAdmin(adminId);
-        if (large && !superAdmin) {
-            throw new BusinessException(403, "大额充值（≥¥" + LARGE_RECHARGE_THRESHOLD.toPlainString() + "）需超级管理员审核");
-        }
         if (large && !Boolean.TRUE.equals(confirmLarge)) {
-            throw new BusinessException(409, "大额充值（≥¥" + LARGE_RECHARGE_THRESHOLD.toPlainString() + "）需超级管理员二次确认");
+            throw new BusinessException(409, "大额充值（≥¥" + LARGE_RECHARGE_THRESHOLD.toPlainString() + "）需二次确认后才能审核");
         }
         String remark = reviewRemark == null ? null : reviewRemark.trim();
         if (remark != null && remark.length() > 200) remark = remark.substring(0, 200);
         LocalDateTime now = LocalDateTime.now();
-        if (walletMapper.review(rechargeId, "APPROVED", adminId, now, null, amt, remark) != 1) {
+        if (large && "WAITING_REVIEW".equals(order.getStatus())) {
+            // 双人复核第一步：记录首审管理员（财务或超管均可），不立即入账
+            if (walletMapper.firstReview(rechargeId, adminId, now, remark) != 1) {
+                throw new BusinessException(409, "该充值单已处理，请勿重复审核");
+            }
+            auditService.record("RECHARGE_FIRST_REVIEW", "RECHARGE", rechargeId,
+                    "rechargeNo=" + order.getRechargeNo() + ", firstReviewer=" + adminId + ", approver=" + adminId,
+                    WebUtils.currentIp());
+            RechargeOrder first = walletMapper.findRechargeById(rechargeId);
+            first.setReviewRemark("已由管理员 #" + adminId + " 首审，等待另一名超级管理员终审");
+            return first;
+        }
+        if (large && "FIRST_APPROVED".equals(order.getStatus())) {
+            if (!superAdmin) {
+                throw new BusinessException(403, "大额充值终审必须由超级管理员完成");
+            }
+            if (order.getFirstReviewer() != null && order.getFirstReviewer().equals(adminId)) {
+                throw new BusinessException(403, "大额充值需双人复核，终审人不能与首审人相同");
+            }
+        }
+        if (walletMapper.finalReview(rechargeId, adminId, now, amt, remark) != 1) {
             throw new BusinessException(409, "该充值单已处理，请勿重复审核");
         }
         ensureAndGet(order.getUserId());
@@ -273,7 +303,8 @@ public class WalletService {
         walletMapper.insertRecord(record);
 
         auditService.record("RECHARGE_APPROVE", "RECHARGE", rechargeId,
-                " rechargeNo=" + order.getRechargeNo() + ", requested=" + fmt(requested)
+                " rechargeNo=" + order.getRechargeNo() + ", finalReviewer=" + adminId
+                        + ", firstReviewer=" + order.getFirstReviewer() + ", requested=" + fmt(requested)
                         + ", transfer=" + fmt(order.getTransferAmount()) + ", approved=" + fmt(amt)
                         + ", remark=" + order.getTransferRemark()
                         + (Boolean.TRUE.equals(confirmLarge) ? ", largeConfirmed=true" : ""),
@@ -355,7 +386,7 @@ public class WalletService {
         if ("CANCELLED".equals(order.getStatus())) {
             throw new BusinessException(409, "该充值单已取消，无法审核");
         }
-        if (!"WAITING_REVIEW".equals(order.getStatus())) {
+        if (!"WAITING_REVIEW".equals(order.getStatus()) && !"FIRST_APPROVED".equals(order.getStatus())) {
             throw new BusinessException(409, "该充值单已处理（当前状态：" + statusText(order.getStatus()) + "），请勿重复审核");
         }
         return order;
@@ -395,8 +426,9 @@ public class WalletService {
         if (amt == null || amt.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("调整金额必须大于 0");
         }
-        if (amt.compareTo(MAX_RECHARGE_AMOUNT) > 0) {
-            throw new BusinessException("单次调整金额不能超过 ¥" + MAX_RECHARGE_AMOUNT.toPlainString());
+        BigDecimal adjustLimit = new BigDecimal("5000.00");
+        if (amt.compareTo(adjustLimit) > 0) {
+            throw new BusinessException("单次人工调整金额不能超过 ¥" + adjustLimit.toPlainString() + "，超过限额请分笔或走财务对账");
         }
         String dir = direction == null ? "" : direction.trim().toUpperCase();
         if (!"ADD".equals(dir) && !"DEDUCT".equals(dir)) {
@@ -615,6 +647,7 @@ public class WalletService {
         return switch (status) {
             case "PENDING_TRANSFER" -> "待转账";
             case "WAITING_REVIEW" -> "待审核";
+            case "FIRST_APPROVED" -> "待终审";
             case "APPROVED" -> "已通过";
             case "REJECTED" -> "已驳回";
             case "CANCELLED" -> "已取消";

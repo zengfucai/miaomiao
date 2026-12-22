@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -87,7 +87,7 @@ async function submit () {
       captchaAnswer: form.captchaAnswer,
       agreed: form.agreed
     })
-    await store.login({ username: form.username, password: form.password, rememberMe: true })
+    await store.login({ username: form.username, password: form.password, rememberMe: false })
     if (isMerchantReg.value) await store.fetchMerchant()
     ElMessage.success('注册成功，已为您自动登录')
     const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') && !route.query.redirect.startsWith('//') ? route.query.redirect : undefined
@@ -448,3 +448,4 @@ async function submit () {
   }
 }
 </style>
+

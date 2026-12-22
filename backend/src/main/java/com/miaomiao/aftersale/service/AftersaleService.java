@@ -26,6 +26,8 @@ import com.miaomiao.order.service.OrderService;
 import com.miaomiao.shop.service.ShopAccessService;
 import com.miaomiao.wallet.service.WalletService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,6 +67,7 @@ public class AftersaleService {
     private final WalletService walletService;
     private final OperationService operationService;
     private final ObjectMapper objectMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
     // 买家端
@@ -170,6 +173,8 @@ public class AftersaleService {
         mapper.insert(a);
         log(a.getId(), null, "PENDING", "BUYER", userId,
                 "买家申请" + typeText(type) + "，数量 " + quantity + "，原因：" + reason);
+        // 售后纠纷自动冻结该子订单待结算资金，管理员仅处理异常单
+        financeService.freezeSettlementForSub(a.getSubOrderId(), "买家申请售后，结算自动冻结");
         return findViewById(a.getId());
     }
 
@@ -204,6 +209,7 @@ public class AftersaleService {
             throw new BusinessException(409, "售后状态已变更，请刷新后重试");
         }
         log(id, from, "CANCELLED", "BUYER", userId, "买家撤销售后申请");
+        financeService.onAfterSaleClosed(a.getSubOrderId());
         return findViewById(id);
     }
 
@@ -353,6 +359,7 @@ public class AftersaleService {
             }
             log(id, "RETURNED", "EXCHANGED", "MERCHANT", userId,
                     "商家确认收到退货，换货商品已重新寄出：" + carrier + " " + trackingNo + suffix(remark));
+            financeService.onAfterSaleClosed(a.getSubOrderId());
         } else {
             throw new BusinessException("当前售后类型无需确认收货");
         }
@@ -385,8 +392,8 @@ public class AftersaleService {
         AfterSale a = mapper.lockById(id);
         if (a == null) throw new BusinessException(404, "售后单不存在");
         String fromStatus = a.getStatus();
-        if (!"PLATFORM".equals(fromStatus) && !"PENDING".equals(fromStatus)) {
-            throw new BusinessException("该售后单当前状态为「" + statusText(fromStatus) + "」，平台暂不可介入处理");
+        if (!"PLATFORM".equals(fromStatus)) {
+            throw new BusinessException("售后单当前状态为「" + statusText(fromStatus) + "」，仅商家超时未处理、商家拒绝后买家申请介入或系统自动转平台时可裁决；待商家处理阶段平台不得越权退款");
         }
         String result = trim(body == null ? null : body.get("result"));
         result = result == null ? "" : result.toUpperCase();
@@ -403,6 +410,7 @@ public class AftersaleService {
                 throw new BusinessException(409, "售后状态已变更，请刷新后重试");
             }
             log(id, fromStatus, "CLOSED", "PLATFORM", adminId, "平台介入驳回买家申请：" + remark);
+            financeService.onAfterSaleClosed(a.getSubOrderId());
         } else if ("EXCHANGE".equals(a.getType())) {
             if (mapper.platformResolve(id, "WAIT_RETURN", "APPROVE", remark, adminId, now) != 1) {
                 throw new BusinessException(409, "售后状态已变更，请刷新后重试");
@@ -543,6 +551,11 @@ public class AftersaleService {
         m.put("completedAt", a.getCompletedAt());
         m.put("createdAt", a.getCreatedAt());
         m.put("updatedAt", a.getUpdatedAt());
+        if (a.getCreatedAt() != null) {
+            m.put("merchantDeadline", a.getCreatedAt().plusHours(48));
+            m.put("platformDeadline", a.getCreatedAt().plusHours(96));
+            m.put("timedOut", a.getCreatedAt().isBefore(LocalDateTime.now().minusHours(48)));
+        }
         if (withDetail) {
             List<Map<String, Object>> logs = new ArrayList<>();
             for (AfterSaleLog l : mapper.listLogs(a.getId())) {
@@ -614,6 +627,34 @@ public class AftersaleService {
         l.setOperatorId(opId);
         l.setRemark(truncate(remark, 255));
         statusLogMapper.insert(l);
+    }
+
+    /** 售后超时自动处理：待商家处理超过 48 小时自动转平台介入；平台超过 48 小时未裁决自动支持退款，避免卡单 */
+    @Scheduled(fixedDelay = 300_000, initialDelay = 90_000)
+    @Transactional
+    public void autoHandleTimeout() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> pendingIds = jdbcTemplate.queryForList("""
+                SELECT id FROM aftersale WHERE status = 'PENDING' AND created_at < ?
+                """, Long.class, now.minusHours(48));
+        for (Long id : pendingIds) {
+            AfterSale a = mapper.lockById(id);
+            if (a == null || !"PENDING".equals(a.getStatus())) continue;
+            if (mapper.platformResolve(id, "PLATFORM", "TIMEOUT", "商家超时未处理，系统自动转平台介入", 0L, now) == 1) {
+                log(id, "PENDING", "PLATFORM", "SYSTEM", 0L, "商家超过 48 小时未处理，系统自动转平台裁决");
+            }
+        }
+        List<Long> platformIds = jdbcTemplate.queryForList("""
+                SELECT id FROM aftersale WHERE status = 'PLATFORM' AND updated_at < ?
+                """, Long.class, now.minusHours(48));
+        for (Long id : platformIds) {
+            AfterSale a = mapper.lockById(id);
+            if (a == null || !"PLATFORM".equals(a.getStatus()) || "EXCHANGE".equals(a.getType())) continue;
+            if (mapper.platformResolve(id, "REFUNDED", "APPROVE", "平台超过 48 小时未裁决，系统自动支持买家退款", 0L, now) == 1) {
+                log(id, "PLATFORM", "REFUNDED", "SYSTEM", 0L, "平台超时未裁决，系统自动支持买家退款");
+                doRefundEffects(a, "SYSTEM", 0L, "PLATFORM", "平台超时自动退款");
+            }
+        }
     }
 
     public String generateNo(String prefix) {

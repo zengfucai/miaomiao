@@ -179,6 +179,15 @@ public class AdminController {
         return ApiResponse.ok(shopService.adminSearchShops(status, keyword, page, size));
     }
 
+    @PostMapping("/shops")
+    @RequirePermission("admin:shop:manage")
+    public ApiResponse<Shop> adminCreateShop(@RequestBody Map<String, Object> body) {
+        Long merchantId = body.get("merchantId") == null ? null : Long.valueOf(String.valueOf(body.get("merchantId")));
+        String shopName = body.get("shopName") == null ? null : String.valueOf(body.get("shopName"));
+        String logoUrl = body.get("logoUrl") == null ? null : String.valueOf(body.get("logoUrl"));
+        return ApiResponse.ok(shopService.adminCreateShop(AuthContext.currentUserId(), merchantId, shopName, logoUrl));
+    }
+
     @PostMapping("/shops/{id}/approve")
     @RequirePermission("admin:shop:manage")
     public ApiResponse<Void> approveShop(@PathVariable Long id) {

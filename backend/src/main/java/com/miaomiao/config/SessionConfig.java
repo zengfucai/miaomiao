@@ -4,7 +4,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.session.web.http.CookieSerializer;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.session.web.http.DefaultCookieSerializer;
+import org.springframework.session.web.http.CookieHttpSessionIdResolver;
+import org.springframework.session.web.http.HttpSessionIdResolver;
 
 import java.time.Duration;
 
@@ -14,6 +18,13 @@ import java.time.Duration;
  */
 @Configuration
 public class SessionConfig {
+
+    @Bean
+    public HttpSessionIdResolver httpSessionIdResolver(CookieSerializer cookieSerializer) {
+        CookieHttpSessionIdResolver resolver = new CookieHttpSessionIdResolver();
+        resolver.setCookieSerializer(cookieSerializer);
+        return resolver;
+    }
 
     @Bean
     public CookieSerializer cookieSerializer(
@@ -29,6 +40,30 @@ public class SessionConfig {
         serializer.setUseHttpOnlyCookie(true);
         serializer.setUseSecureCookie(secure);
         serializer.setSameSite(sameSite);
-        return serializer;
+        // 未勾选「保持登录」时，登录请求会把 mm.remember=false 写入 request，
+        // 这里把会话 Cookie 降级为浏览器会话级（关闭浏览器即失效）。
+        return new CookieSerializer() {
+            @Override
+            public void writeCookieValue(CookieValue cookieValue) {
+                Object remember = cookieValue.getRequest() == null ? null
+                        : cookieValue.getRequest().getAttribute("mm.remember");
+                if (remember == null) {
+                    // Spring Session 某些路径下 CookieValue.request 为空，回退到当前请求上下文
+                    var attrs = RequestContextHolder.getRequestAttributes();
+                    if (attrs instanceof ServletRequestAttributes sra) {
+                        remember = sra.getRequest().getAttribute("mm.remember");
+                    }
+                }
+                if ("false".equals(String.valueOf(remember))) {
+                    cookieValue.setCookieMaxAge(-1);
+                }
+                serializer.writeCookieValue(cookieValue);
+            }
+
+            @Override
+            public java.util.List<String> readCookieValues(jakarta.servlet.http.HttpServletRequest request) {
+                return serializer.readCookieValues(request);
+            }
+        };
     }
 }

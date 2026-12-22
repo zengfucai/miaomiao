@@ -69,7 +69,10 @@
                   <span v-if="m.shopName" class="shop-tag">{{ m.shopName }}</span>
                   <span class="msg-time">{{ shortTime(m.createdAt) }}</span>
                 </div>
-                <div class="msg-bubble">{{ m.content }}</div>
+                <div class="msg-bubble">
+                  <img v-if="/^\[IMG\]/.test(m.content || '')" :src="resolveFileUrl(String(m.content).replace('[IMG]', ''))" style="max-width:220px;max-height:220px;border-radius:8px;display:block" alt="聊天图片" />
+                  <span v-else>{{ m.content }}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -87,7 +90,12 @@
             />
             <div class="composer-foot">
               <span class="tip">{{ socketState === 'connected' ? '将通过 WebSocket 实时发送' : '离线状态将自动走接口发送' }}</span>
-              <el-button type="primary" round :loading="sending" :disabled="!input.trim()" @click="send">发送</el-button>
+              <div style="display:flex;gap:8px;align-items:center">
+                <el-upload :show-file-list="false" :http-request="sendImage" accept="image/*">
+                  <el-button round :loading="uploadingImg">图片</el-button>
+                </el-upload>
+                <el-button type="primary" round :loading="sending" :disabled="!input.trim()" @click="send">发送</el-button>
+              </div>
             </div>
           </div>
         </template>
@@ -122,6 +130,8 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { chatApi } from '../../api'
+import { uploadImageFile } from '../../utils/upload'
+import { resolveFileUrl } from '../../config'
 import { useUserStore } from '../../stores/user'
 import {
   socketState, isSocketConnected, sendSocketPayload, onSocketMessage
@@ -139,6 +149,22 @@ const activeShopId = ref(null)
 const peerOnline = ref(false)
 const input = ref('')
 const sending = ref(false)
+const uploadingImg = ref(false)
+async function sendImage(options) {
+  if (!activePeer.value) return
+  uploadingImg.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    input.value = `[IMG]${url}`
+    await send()
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || '图片发送失败')
+    options.onError?.(e)
+  } finally {
+    uploadingImg.value = false
+  }
+}
 const loadingMsgs = ref(false)
 const msgBox = ref(null)
 const contactsVisible = ref(false)

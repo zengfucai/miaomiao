@@ -10,6 +10,9 @@ export const authApi = {
   logout () {
     return http.post('/auth/logout')
   },
+  adminElevate () {
+    return http.post('/auth/admin-elevate')
+  },
   me () {
     return http.get('/auth/me', { silent: true })
   },
@@ -179,6 +182,9 @@ export const adminApi = {
   },
   shops (params) {
     return http.get('/admin/shops', { params })
+  },
+  createShop (data) {
+    return http.post('/admin/shops', data)
   },
   approveShop (id) {
     return http.post(`/admin/shops/${id}/approve`)

@@ -18,6 +18,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.*;
 
@@ -102,6 +103,10 @@ public class MallController {
         Long cnt = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM product_spu WHERE shop_id = ? AND status = 'ON_SALE'", Long.class, shopId);
         info.put("productCount", cnt == null ? 0 : cnt);
+        info.put("salesCount", jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(sales_count),0) FROM product_spu WHERE shop_id = ? AND status = 'ON_SALE'", Long.class, shopId));
+        info.put("rating", jdbcTemplate.queryForObject(
+                "SELECT ROUND(AVG(rating),1) FROM product_review WHERE shop_id = ?", BigDecimal.class, shopId));
         result.put("shop", info);
         PageResult<ProductSpu> hot = productService.publicList(null, shopId, null, null, null, "sales", 1, 4);
         result.put("hotProducts", hot.getList());
@@ -132,7 +137,9 @@ public class MallController {
         String sql = """
                 SELECT s.id, s.shop_name, s.logo_url, s.banner_url, s.announcement, s.description, s.shop_type,
                        s.created_at,
-                       (SELECT COUNT(*) FROM product_spu p WHERE p.shop_id = s.id AND p.status = 'ON_SALE') AS product_count
+                       (SELECT COUNT(*) FROM product_spu p WHERE p.shop_id = s.id AND p.status = 'ON_SALE') AS product_count,
+                       COALESCE((SELECT SUM(p.sales_count) FROM product_spu p WHERE p.shop_id = s.id AND p.status = 'ON_SALE'), 0) AS sales_count,
+                       (SELECT ROUND(AVG(r.rating), 1) FROM product_review r WHERE r.shop_id = s.id) AS rating
                 FROM shop s
                 WHERE s.status = 'OPEN' AND EXISTS (SELECT 1 FROM product_spu p WHERE p.shop_id = s.id AND p.status = 'ON_SALE')
                 ORDER BY (s.shop_type = 'SELF') DESC, product_count DESC, s.id ASC
@@ -149,6 +156,8 @@ public class MallController {
             m.put("shopType", rs.getString("shop_type"));
             m.put("createdAt", rs.getTimestamp("created_at"));
             m.put("productCount", rs.getLong("product_count"));
+            m.put("salesCount", rs.getLong("sales_count"));
+            m.put("rating", rs.getObject("rating"));
             return m;
         }, limit);
     }

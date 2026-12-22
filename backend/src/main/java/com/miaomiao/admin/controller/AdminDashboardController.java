@@ -62,6 +62,17 @@ public class AdminDashboardController {
         overview.put("newUsers7d", count("SELECT COUNT(*) FROM sys_user WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)"));
         overview.put("pendingAftersales", count("SELECT COUNT(*) FROM aftersale WHERE status IN ('PENDING','PLATFORM')"));
         overview.put("onSaleProducts", count("SELECT COUNT(*) FROM product_spu WHERE status = 'ON_SALE'"));
+        // 统一财务口径：GMV=已支付实付总额；净GMV=实付-退款；佣金=订单佣金净额；今日仅统计已支付订单
+        overview.put("totalGmv", paid);
+        overview.put("netGmv", netSales);
+        overview.put("todayGmv", dec(jdbc.queryForObject("""
+                SELECT COALESCE(SUM(paid_amount),0) FROM order_main
+                WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                  AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
+                """, BigDecimal.class)));
+        overview.put("totalCommission", dec(jdbc.queryForObject("""
+                SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission
+                """, BigDecimal.class)));
         result.put("overview", overview);
 
         // 近 14 天成交趋势（补齐无成交日期）
@@ -94,6 +105,8 @@ public class AdminDashboardController {
                 JOIN order_main o ON o.id = oi.order_id
                 LEFT JOIN shop s ON s.id = oi.shop_id
                 WHERE o.paid_at IS NOT NULL AND o.status IN %s
+                  AND s.status = 'OPEN'
+                  AND s.shop_name NOT LIKE '%%测试%%' AND s.shop_name NOT LIKE '%%阶段%%'
                 GROUP BY oi.shop_id ORDER BY sales DESC LIMIT 8
                 """.formatted(paidStatuses)));
 
@@ -103,7 +116,11 @@ public class AdminDashboardController {
                        SUM(oi.total_amount - COALESCE(oi.coupon_amount,0)) AS sales
                 FROM order_item oi
                 JOIN order_main o ON o.id = oi.order_id
+                JOIN shop s ON s.id = oi.shop_id
                 WHERE o.paid_at IS NOT NULL AND o.status IN %s
+                  AND s.status = 'OPEN'
+                  AND s.shop_name NOT LIKE '%%测试%%' AND s.shop_name NOT LIKE '%%阶段%%'
+                  AND oi.spu_name NOT LIKE '%%测试%%' AND oi.spu_name NOT LIKE '%%E2E%%'
                 GROUP BY oi.spu_id ORDER BY sales DESC LIMIT 8
                 """.formatted(paidStatuses)));
 
@@ -111,7 +128,7 @@ public class AdminDashboardController {
     }
 
     @GetMapping("/finance-export")
-    @RequirePermission("admin:overview:view")
+    @RequirePermission("admin:finance:manage")
     public ResponseEntity<byte[]> financeExport(@RequestParam(required = false) String month) {
         YearMonth ym;
         try {

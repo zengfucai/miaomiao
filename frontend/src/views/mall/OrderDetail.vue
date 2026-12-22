@@ -1,5 +1,6 @@
 <script setup>
 import { resolveFileUrl } from '../../config'
+import { uploadImageFile } from '../../utils/upload'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -152,6 +153,21 @@ const asItem = ref(null)
 const asSub = ref(null)
 const asSubmitting = ref(false)
 const asForm = reactive({ type: 'REFUND_ONLY', quantity: 1, reason: '', description: '', evidence: '' })
+const asEvidenceUploading = ref(false)
+async function uploadEvidence(options) {
+  asEvidenceUploading.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    asForm.evidence = asForm.evidence ? `${asForm.evidence} ${url}` : url
+    ElMessage.success('凭证图片上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || '凭证上传失败')
+    options.onError?.(e)
+  } finally {
+    asEvidenceUploading.value = false
+  }
+}
 const asTypeOptions = computed(() => {
   const isVirtual = asItem.value?.productType === 'VIRTUAL'
   return isVirtual
@@ -164,9 +180,22 @@ const asMaxQty = computed(() => {
   return Math.max(1, (it.quantity || 1) - (it.refundedQuantity || 0))
 })
 const asRefundPreview = computed(() => {
-  if (!asItem.value) return 0
-  if (asForm.type === 'EXCHANGE') return 0
-  return Number(asItem.value.unitPrice || 0) * Number(asForm.quantity || 1)
+  const it = asItem.value
+  if (!it || asForm.type === 'EXCHANGE') return 0
+  const totalQty = Math.max(1, Number(it.quantity || 1))
+  const refundedQty = Math.min(totalQty, Number(it.refundedQuantity || 0))
+  const remainingQty = Math.max(1, totalQty - refundedQty)
+  const qty = Math.min(Number(asForm.quantity || 1), remainingQty)
+  // 按实付分摊：商品行金额扣除该行优惠券后得到实付，再按「剩余数量」比例分摊，
+  // 最后一件自动结清剩余实付，避免第二次退款因仍除以原始数量而少退。
+  let itemCoupon = Number(it.couponAmount || 0)
+  if (!itemCoupon && asSub.value?.couponAmount && Number(asSub.value.goodsAmount || 0) > 0) {
+    itemCoupon = Number(asSub.value.couponAmount) * (Number(it.totalAmount || 0) / Number(asSub.value.goodsAmount))
+  }
+  const paid = Math.max(0, Number(it.totalAmount || 0) - itemCoupon)
+  const remainingPaid = Math.max(0, paid - Number(it.refundedAmount || 0))
+  const refundable = qty >= remainingQty ? remainingPaid : remainingPaid * (qty / remainingQty)
+  return Math.round(refundable * 100) / 100
 })
 
 const reviewDialog = ref(false)
@@ -764,8 +793,17 @@ onBeforeUnmount(() => {
         <el-form-item label="问题描述（选填）">
           <el-input v-model="asForm.description" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="补充说明问题情况，便于商家核实" />
         </el-form-item>
-        <el-form-item label="凭证说明（选填）">
-          <el-input v-model="asForm.evidence" maxlength="200" placeholder="可描述照片/聊天记录等凭证情况（可补充文字说明，无需上传图片）" />
+        <el-form-item label="凭证与说明（选填）">
+          <div style="display:flex;flex-direction:column;gap:8px;width:100%">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <el-upload :show-file-list="false" :http-request="uploadEvidence" accept="image/*">
+                <el-button size="small" :loading="asEvidenceUploading">上传凭证图片</el-button>
+              </el-upload>
+              <span class="mm-muted" style="font-size:12px">支持 JPG/PNG/WEBP，单张不超过 5MB</span>
+              <img v-if="/^(\/|https?:\/\/)/.test(asForm.evidence.split(' ').pop() || '')" :src="resolveFileUrl(asForm.evidence.split(' ').pop())" style="width:56px;height:56px;object-fit:cover;border-radius:8px" alt="凭证预览" />
+            </div>
+            <el-input v-model="asForm.evidence" maxlength="300" placeholder="可补充照片说明或聊天记录等凭证" />
+          </div>
         </el-form-item>
       </el-form>
       <div class="as-refund-tip">
@@ -773,7 +811,9 @@ onBeforeUnmount(() => {
           换货：商家同意后买家寄回商品，商家确认收货并重新寄出换货商品，不产生退款。
         </template>
         <template v-else>
-          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（单价 × 数量）。{{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后款项将退回您的喵币钱包。' }}
+          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退）。<br />
+          优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：包邮订单退款不扣运费，不满足包邮门槛的按原运费规则处理。<br />
+          {{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后款项将退回您的喵币钱包。' }}
         </template>
       </div>
       <template #footer>

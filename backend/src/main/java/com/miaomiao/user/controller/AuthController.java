@@ -79,18 +79,25 @@ public class AuthController {
                                                   HttpServletRequest request,
                                                   HttpServletResponse response) {
         LoginUser loginUser = userService.login(req);
-        boolean remember = req.getRememberMe() == null || Boolean.TRUE.equals(req.getRememberMe());
+        // 保持登录默认不勾选：只有明确传 true 才签发 30 天会话
+        boolean remember = Boolean.TRUE.equals(req.getRememberMe());
+        request.setAttribute("mm.remember", String.valueOf(remember));
         boolean adminPortal = "admin".equalsIgnoreCase(request.getHeader("X-Portal"));
         HttpSession session = request.getSession(false);
         String sid;
         String type = adminPortal ? "ADMIN" : "MALL";
         if (adminPortal) {
-            // 管理后台使用独立 Cookie 令牌，不动前台/商家共享的 JSESSIONID
+            // 管理后台使用独立 Cookie 令牌；同时写入同一个 HttpSession，
+            // 保证「后台登录后前台也是同一账号」，不再出现前后台两套身份。
             String token = sessionTokenService.issueAdmin(loginUser.getUserId(), remember);
             ResponseCookie cookie = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, token)
                     .path("/").httpOnly(true).sameSite("Lax")
                     .maxAge(remember ? Duration.ofDays(30) : Duration.ofSeconds(-1)).build();
             response.addHeader("Set-Cookie", cookie.toString());
+            HttpSession mallSession = request.getSession(true);
+            request.changeSessionId();
+            mallSession.setAttribute("userId", loginUser.getUserId());
+            mallSession.setMaxInactiveInterval(remember ? 30 * 24 * 3600 : 2 * 3600);
             sid = token;
         } else {
             session = request.getSession(true);
@@ -98,10 +105,6 @@ public class AuthController {
             request.changeSessionId();
             session.setAttribute("userId", loginUser.getUserId());
             session.setMaxInactiveInterval(remember ? 30 * 24 * 3600 : 2 * 3600);
-            ResponseCookie cookie = ResponseCookie.from("JSESSIONID", session.getId())
-                    .path("/").httpOnly(true).sameSite("Lax")
-                    .maxAge(remember ? Duration.ofDays(30) : Duration.ofSeconds(-1)).build();
-            response.addHeader("Set-Cookie", cookie.toString());
             sid = session.getId();
         }
         sessionRegistryService.register(loginUser.getUserId(), sid, type, remember,
@@ -109,6 +112,29 @@ public class AuthController {
         Map<String, Object> vo = toVo(loginUser);
         vo.put("portal", adminPortal ? "admin" : "mall");
         vo.put("rememberMe", remember);
+        return ApiResponse.ok(vo);
+    }
+
+    /**
+     * 已在前台/商家登录的运营、财务、管理员直接进入后台，不再重复输入账号密码。
+     * 只会给确实拥有后台权限的账号签发管理端令牌。
+     */
+    @PostMapping("/admin-elevate")
+    public ApiResponse<Map<String, Object>> adminElevate(HttpServletRequest request, HttpServletResponse response) {
+        LoginUser loginUser = AuthContext.require();
+        boolean allowed = loginUser.getPermissions().stream().anyMatch(p -> p != null && p.startsWith("admin:"));
+        if (!allowed && !loginUser.hasRole("SUPER_ADMIN") && !loginUser.hasRole("ADMIN")
+                && !loginUser.hasRole("OPERATOR") && !loginUser.hasRole("FINANCE")) {
+            throw new BusinessException(403, "该账号没有平台后台权限");
+        }
+        String token = sessionTokenService.issueAdmin(loginUser.getUserId(), false);
+        ResponseCookie cookie = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, token)
+                .path("/").httpOnly(true).sameSite("Lax").maxAge(Duration.ofSeconds(-1)).build();
+        response.addHeader("Set-Cookie", cookie.toString());
+        sessionRegistryService.register(loginUser.getUserId(), token, "ADMIN", false,
+                WebUtils.currentIp(), request.getHeader("User-Agent"));
+        Map<String, Object> vo = toVo(loginUser);
+        vo.put("portal", "admin");
         return ApiResponse.ok(vo);
     }
 
@@ -136,6 +162,14 @@ public class AuthController {
             ResponseCookie clear = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
                     .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
             response.addHeader("Set-Cookie", clear.toString());
+            // 统一会话：后台退出同时结束前台/商家会话，避免「后台退出、前台仍是超管」
+            HttpSession mallSession = request.getSession(false);
+            if (mallSession != null) {
+                mallSession.invalidate();
+            }
+            ResponseCookie clearMall = ResponseCookie.from("JSESSIONID", "")
+                    .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+            response.addHeader("Set-Cookie", clearMall.toString());
         } else {
             HttpSession session = request.getSession(false);
             if (session != null) {

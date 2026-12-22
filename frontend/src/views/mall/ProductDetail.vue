@@ -45,7 +45,7 @@ const favorited = ref(false)
 const favLoading = ref(false)
 
 const regions = [
-  { label: '默认地区', code: '' },
+  { label: '默认地区（全国）', code: 'ALL' },
   { label: '广东', code: 'GUANGDONG' },
   { label: '广西', code: 'GUANGXI' },
   { label: '浙江', code: 'ZHEJIANG' },
@@ -54,7 +54,7 @@ const regions = [
   { label: '北京', code: 'BEIJING' },
   { label: '其他地区', code: 'OTHER' }
 ]
-const regionCode = ref('')
+const regionCode = ref('ALL')
 const freightResult = ref(null)
 const freightLoading = ref(false)
 
@@ -380,7 +380,8 @@ onMounted(load)
           <div class="service-row">
             <span><el-icon><CircleCheck /></el-icon>正品保障</span>
             <span><el-icon><CircleCheck /></el-icon>极速发货</span>
-            <span><el-icon><CircleCheck /></el-icon>7天无理由</span>
+            <span v-if="!isVirtual"><el-icon><CircleCheck /></el-icon>7天无理由</span>
+            <span v-else><el-icon><CircleCheck /></el-icon>虚拟商品 · 发货后不支持退换</span>
             <span><el-icon><CircleCheck /></el-icon>售后无忧</span>
           </div>
 
@@ -440,7 +441,7 @@ onMounted(load)
               @click="handleAddCart"
             >
               <el-icon class="btn-icon"><ShoppingCart /></el-icon>
-              加入购物车
+              {{ currentStock === 0 ? '已售罄' : '加入购物车' }}
             </MmButton>
             <MmButton
               type="danger"
@@ -450,7 +451,7 @@ onMounted(load)
               :disabled="!canAdd"
               @click="handleBuyNow"
             >
-              立即购买
+              {{ currentStock === 0 ? '已售罄' : '立即购买' }}
             </MmButton>
             <div class="action-sub">
               <MmButton type="text" size="sm" :class="{ active: favorited }" class="btn-fav" :loading="favLoading" @click="toggleFavorite">
@@ -474,7 +475,8 @@ onMounted(load)
               <span class="freight-type">{{ guessTemplateType() }}</span>
             </div>
             <div class="freight-rules">
-              <span v-if="freightTemplate.freeEnabled" class="rule-chip free">满 ¥{{ Number(freightTemplate.freeAmount).toFixed(2) }} 包邮</span>
+              <span v-if="String(freightTemplate.name || '').includes('包邮')" class="rule-chip free">全场包邮</span>
+              <span v-else-if="freightTemplate.freeEnabled && freightTemplate.freeAmount != null" class="rule-chip free">满 ¥{{ Number(freightTemplate.freeAmount).toFixed(2) }} 包邮</span>
               <span v-for="(r, idx) in freightTemplate.rules" :key="idx" class="rule-chip">
                 {{ r.regionCodes === 'ALL' ? '默认地区' : r.regionCodes }}：首{{ freightTemplate.chargeType === 'WEIGHT' ? (r.firstUnit >= 1000 ? (r.firstUnit / 1000) + 'kg' : r.firstUnit + 'g') : r.firstUnit + '件' }} ¥{{ Number(r.firstPrice).toFixed(2) }}，
                 续{{ freightTemplate.chargeType === 'WEIGHT' ? (r.additionalUnit >= 1000 ? (r.additionalUnit / 1000) + 'kg' : r.additionalUnit + 'g') : r.additionalUnit + '件' }} ¥{{ Number(r.additionalPrice).toFixed(2) }}
@@ -491,7 +493,7 @@ onMounted(load)
                     {{ Number(freightResult.freight) === 0 ? '包邮' : '¥' + Number(freightResult.freight).toFixed(2) }}
                   </b>
                 </template>
-                <template v-else>请选择规格后试算</template>
+                <template v-else>{{ !regionCode ? '选择地区后试算运费' : (freightLoading ? '计算中…' : '请选择规格后试算') }}</template>
               </span>
             </div>
           </div>

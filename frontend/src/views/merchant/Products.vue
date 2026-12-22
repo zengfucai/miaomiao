@@ -12,6 +12,7 @@ import {
 } from '../../api'
 import { resolveFileUrl } from '../../config'
 import { compressImage } from '../../utils/image'
+import { uploadImageFile } from '../../utils/upload'
 
 const props = defineProps({ id: { type: String, required: true } })
 const shopId = computed(() => Number(props.id))
@@ -260,12 +261,10 @@ async function onMainFilesPicked (event) {
       }
       try {
         const compressed = await compressImage(file)
-        const res = await fileApi.uploadImage(compressed)
-        if (res?.url) {
-          form.images.push(res.url)
-          if (!form.mainImage) form.mainImage = res.url
-          uploaded++
-        }
+        const url = await uploadImageFile(compressed)
+        form.images.push(url)
+        if (!form.mainImage) form.mainImage = url
+        uploaded++
       } catch (err) {
         ElMessage.error(`${file.name || '图片'}：${err?.message || '上传失败'}`)
       }
@@ -294,8 +293,7 @@ async function uploadSkuImage (row, { file }) {
   row._uploading = true
   try {
     const compressed = await compressImage(file)
-    const res = await fileApi.uploadImage(compressed)
-    row.imageUrl = res.url
+    row.imageUrl = await uploadImageFile(compressed)
   } catch (err) {
     ElMessage.error(err?.message || '图片上传失败')
   } finally {

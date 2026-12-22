@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { merchantApi, fileApi } from '../../api'
+import { merchantApi } from '../../api'
+import { uploadImageFile } from '../../utils/upload'
 import { resolveFileUrl } from '../../config'
 import { formatTime } from '../../utils/format'
 import { useUserStore } from '../../stores/user'
@@ -70,7 +71,7 @@ async function load () {
 async function uploadLicense (options) {
   licenseUploading.value = true
   try {
-    const url = await fileApi.uploadImage(options.file)
+    const url = await uploadImageFile(options.file)
     form.licenseImage = url
     formRef.value?.validateField('licenseImage').catch(() => {})
     ElMessage.success('资质图片上传成功')
@@ -84,7 +85,12 @@ async function uploadLicense (options) {
 }
 
 async function submit () {
+  if (submitting.value) return
   await formRef.value.validate()
+  if (!/^(\/|https?:\/\/)/.test(String(form.licenseImage || '')) || String(form.licenseImage).includes('[object')) {
+    ElMessage.error('资质图片地址无效，请重新上传后再提交')
+    return
+  }
   if (!agreed.value) {
     ElMessage.warning('请先阅读并同意《商家入驻协议》')
     return

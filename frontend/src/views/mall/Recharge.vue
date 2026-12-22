@@ -9,6 +9,8 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
 import { formatTime } from '../../utils/format'
+import { uploadImageFile } from '../../utils/upload'
+import { resolveFileUrl } from '../../config'
 
 const route = useRoute()
 const router = useRouter()
@@ -33,7 +35,22 @@ const myOrders = ref([])
 // 「我已转账」弹窗：填写实际转账金额与时间
 const confirmDialog = ref(false)
 const canceling = ref(false)
-const transferForm = ref({ transferAmount: '', transferTime: '', transferRemark: '' })
+const transferForm = ref({ transferAmount: '', transferTime: '', transferRemark: '', transferAccount: '', proofImageUrl: '' })
+const proofUploading = ref(false)
+async function uploadProof(options) {
+  proofUploading.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    transferForm.value.proofImageUrl = url
+    ElMessage.success('转账凭证上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || '凭证上传失败')
+    options.onError?.(e)
+  } finally {
+    proofUploading.value = false
+  }
+}
 
 const channels = [
   { key: 'WECHAT', label: '微信支付', icon: '', tip: '打开微信扫一扫，转账到下方收款码' },
@@ -43,6 +60,7 @@ const channels = [
 const statusMeta = {
   PENDING_TRANSFER: { text: '待转账', type: 'warning' },
   WAITING_REVIEW: { text: '待审核', type: 'primary' },
+  FIRST_APPROVED: { text: '待终审', type: 'warning' },
   APPROVED: { text: '已通过', type: 'success' },
   REJECTED: { text: '已驳回', type: 'danger' },
   CANCELLED: { text: '已取消', type: 'info' }
@@ -159,7 +177,9 @@ function openConfirmDialog () {
   transferForm.value = {
     transferAmount: fmt(currentOrder.value.amount),
     transferTime: nowText(),
-    transferRemark: currentOrder.value.rechargeNo || ''
+    transferRemark: currentOrder.value.rechargeNo || '',
+    transferAccount: '',
+    proofImageUrl: ''
   }
   confirmDialog.value = true
 }
@@ -176,8 +196,18 @@ async function submitConfirmTransfer () {
     return
   }
   const transferRemark = String(transferForm.value.transferRemark ?? '').trim()
+  if (Number(rawAmt) !== Number(currentOrder.value.amount)) {
+    ElMessage.warning(`实际转账金额必须与充值申请金额 ¥${fmt(currentOrder.value.amount)} 一致，否则请重新转账`)
+    return
+  }
   if (transferRemark.length < 4 || transferRemark.length > 100) {
     ElMessage.warning('请填写 4~100 个字符的转账备注/流水号，每笔转账只能核销一次')
+    return
+  }
+  const account = String(transferForm.value.transferAccount || '').trim()
+  if (account.length < 4) { ElMessage.warning('请填写付款账户名或银行卡尾号（至少 4 位）'); return }
+  if (!/^(\/|https?:\/\/)/.test(String(transferForm.value.proofImageUrl || '')) || String(transferForm.value.proofImageUrl).includes('[object')) {
+    ElMessage.warning('请上传转账成功页面截图作为凭证')
     return
   }
   confirming.value = true
@@ -185,7 +215,9 @@ async function submitConfirmTransfer () {
     const order = await walletApi.confirmTransfer(currentOrder.value.id, {
       transferAmount: Number(rawAmt),
       transferTime: transferForm.value.transferTime,
-      transferRemark
+      transferRemark,
+      transferAccount: account,
+      proofImageUrl: transferForm.value.proofImageUrl
     })
     currentOrder.value = order
     confirmDialog.value = false
@@ -510,7 +542,7 @@ onMounted(() => {
           >
             <template #prefix>¥</template>
           </el-input>
-          <div class="form-hint">请按真实转账金额填写；若少转，管理员会按实际到账金额批准，不会自动补足差额</div>
+          <div class="form-hint">必须与收款账户实际到账金额完全一致；只认银行/支付平台到账记录，不认截图和口头说明</div>
         </el-form-item>
         <el-form-item label="实际转账时间（北京时间）" required>
           <el-date-picker
@@ -533,6 +565,18 @@ onMounted(() => {
             placeholder="请填写银行转账备注中的单号或流水号（建议备注充值单号）"
           />
           <div class="form-hint">同一笔转账备注/流水号不能用于两张充值单；请勿重复填写。</div>
+        </el-form-item>
+        <el-form-item label="付款账户 / 银行卡尾号（必填）" required>
+          <el-input v-model="transferForm.transferAccount" size="large" maxlength="60" placeholder="例如：微信昵称+尾号 / 银行卡后四位" />
+        </el-form-item>
+        <el-form-item label="转账凭证截图（必填）" required>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <el-upload :show-file-list="false" :http-request="uploadProof" accept="image/*" :disabled="confirming">
+              <el-button size="small" :loading="proofUploading">上传转账凭证</el-button>
+            </el-upload>
+            <span class="form-hint" style="margin:0">请上传银行/微信/支付宝转账成功页面截图</span>
+            <img v-if="/^(\/|https?:\/\/)/.test(String(transferForm.proofImageUrl || ''))" :src="resolveFileUrl(transferForm.proofImageUrl)" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--mm-border)" alt="凭证预览" />
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>

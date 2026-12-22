@@ -27,6 +27,7 @@ const addresses = ref([])
 const selectedAddressId = ref(null)
 const preview = ref(null)
 const buyerRemark = ref('')
+const deliveryMethod = ref('EXPRESS')
 const dialogVisible = ref(false)
 const myCoupons = ref([])
 const couponsLoading = ref(false)
@@ -223,6 +224,7 @@ async function submitOrder () {
     const payload = {
       addressId: selectedAddressId.value,
       buyerRemark: buyerRemark.value.trim() || undefined,
+      deliveryMethod: deliveryMethod.value,
       userCouponId: selectedCouponId.value || undefined
     }
     if (itemIds.value.length) payload.itemIds = itemIds.value
@@ -471,6 +473,15 @@ onMounted(() => {
             placeholder="给商家留言（选填）"
             class="remark-input"
           />
+
+          <div class="delivery-choice">
+            <div class="dc-label">配送方式</div>
+            <el-radio-group v-model="deliveryMethod">
+              <el-radio value="EXPRESS">普通快递（按运费模板）</el-radio>
+              <el-radio value="EXPRESS_FAST">加急快递（优先发货）</el-radio>
+              <el-radio value="PICKUP">上门自提（免运费，提交后联系商家）</el-radio>
+            </el-radio-group>
+          </div>
 
           <el-button
             type="primary"
@@ -1096,6 +1107,8 @@ onMounted(() => {
   font-weight: 700;
   line-height: 1;
 }
+.delivery-choice { margin-top: 14px; }
+.dc-label { font-size: 13px; color: var(--mm-text-secondary); margin-bottom: 6px; }
 .remark-input {
   margin-top: 12px;
 }

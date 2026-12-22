@@ -9,7 +9,7 @@ const activeTab = ref('settlements')
 const loading = ref(true)
 const exporting = ref('')
 
-const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
+const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' }, FROZEN: { label: '冻结中', type: 'danger' } }
 const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
 const commissionStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, WAIVED: { label: '已冲销', type: 'info' } }
 const ledgerTypes = {
@@ -257,7 +257,7 @@ onMounted(loadAll)
       <div class="page-head">
         <div>
           <h2 class="mm-title">平台财务中心</h2>
-          <div class="mm-muted">佣金规则与快照、商家结算、提现审核、资金流水与平台对账</div>
+          <div class="mm-muted">统一口径：GMV=已支付订单实付总额，净 GMV=实付-退款，佣金按 5% 默认规则净额计算。支付即生成待结算；确认收货/虚拟交付后系统自动结算，无需人工逐单审批；售后纠纷自动冻结，管理员只处理冻结异常单。</div>
         </div>
         <el-button @click="loadAll">刷新数据</el-button>
       </div>
@@ -336,7 +336,7 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column label="操作" width="95">
               <template #default="{ row }">
-                <el-button v-if="row.status === 'PENDING'" link type="primary" @click="settleRow(row)">结算</el-button>
+                <el-button v-if="row.status === 'FROZEN'" link type="primary" @click="settleRow(row)">异常解冻结算</el-button>
                 <span v-else class="mm-muted">-</span>
               </template>
             </el-table-column>

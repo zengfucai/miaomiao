@@ -21,6 +21,16 @@ const form = reactive({
   rules: []
 })
 
+const regionOptions = [
+  { value: 'ALL', label: '默认（全国）' }, { value: 'GUANGDONG', label: '广东' }, { value: 'GUANGXI', label: '广西' },
+  { value: 'ZHEJIANG', label: '浙江' }, { value: 'JIANGSU', label: '江苏' }, { value: 'SHANGHAI', label: '上海' },
+  { value: 'BEIJING', label: '北京' }, { value: 'TIANJIN', label: '天津' }, { value: 'JIANGXI', label: '江西' },
+  { value: 'HUNAN', label: '湖南' }, { value: 'HUBEI', label: '湖北' }, { value: 'FUJIAN', label: '福建' },
+  { value: 'SHANDONG', label: '山东' }, { value: 'HENAN', label: '河南' }, { value: 'SICHUAN', label: '四川' },
+  { value: 'CHONGQING', label: '重庆' }, { value: 'YUNNAN', label: '云南' }, { value: 'SHAANXI', label: '陕西' }
+]
+function regionList (row) { return !row.regionCodes || row.regionCodes === 'ALL' ? ['ALL'] : String(row.regionCodes).split(',') }
+function setRegions (row, vals) { row.regionCodes = (vals || []).includes('ALL') ? 'ALL' : (vals || []).join(',') }
 function emptyRule () {
   return {
     regionCodes: 'ALL',
@@ -82,9 +92,11 @@ async function save () {
     ElMessage.warning('至少一条运费规则')
     return
   }
+  if (form.rules.some((r) => !regionList(r).length)) { ElMessage.warning('每条规则至少要选择一个地区'); return }
   saving.value = true
   try {
     const payload = { ...form, name: form.name.trim() }
+    if (payload.name.includes('包邮')) payload.rules = payload.rules.map((r) => ({ ...r, freeEnabled: true, firstPrice: 0, additionalPrice: 0 }))
     if (!payload.freeEnabled) payload.freeAmount = null
     if (editingId.value) {
       await freightApi.update(shopId.value, editingId.value, payload)
@@ -138,7 +150,7 @@ onMounted(load)
           <template #default="{ row }">
             <div v-for="r in row.rules" :key="r.id" class="rule-line">
               <el-tag size="small" :type="r.regionCodes === 'ALL' ? 'info' : 'warning'">
-                {{ r.regionCodes === 'ALL' ? '默认' : r.regionCodes }}
+                {{ r.regionCodes === 'ALL' ? '默认（全国）' : r.regionCodes.split(',').map(c => regionOptions.find(o => o.value === c)?.label || c).join('、') }}
               </el-tag>
               首 {{ r.firstUnit }} {{ row.chargeType === 'WEIGHT' ? 'g' : '件' }} {{ r.firstPrice }} 元，
               续 {{ r.additionalUnit }} {{ row.chargeType === 'WEIGHT' ? 'g' : '件' }} {{ r.additionalPrice }} 元
@@ -188,7 +200,9 @@ onMounted(load)
         <el-form-item label="地区规则">
           <div style="width: 100%">
             <div v-for="(r, idx) in form.rules" :key="idx" class="rule-edit-row">
-              <el-input v-model="r.regionCodes" placeholder="地区编码，逗号分隔，ALL 表示默认" style="width: 190px" />
+              <el-select :model-value="regionList(r)" multiple collapse-tags collapse-tags-tooltip placeholder="选择地区" style="width: 190px" @change="(v) => setRegions(r, v)">
+                <el-option v-for="opt in regionOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+              </el-select>
               <span>首</span>
               <el-input-number v-model="r.firstUnit" :min="1" size="small" style="width: 80px" />
               <span>单元</span>

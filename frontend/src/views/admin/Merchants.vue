@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi } from '../../api'
+import { resolveFileUrl } from '../../config'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { formatTime } from '../../utils/format'
 
@@ -73,7 +74,10 @@ onMounted(load)
       </el-table-column>
       <el-table-column prop="contactName" label="联系人" width="80" show-overflow-tooltip />
       <el-table-column prop="contactPhone" label="联系电话" width="112" />
-      <el-table-column prop="licenseNo" label="证件号" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="licenseNo" label="证件号" min-width="130" show-overflow-tooltip />
+      <el-table-column label="资质图片" width="90">
+        <template #default="{ row }"><el-image v-if="row.licenseImage" :src="resolveFileUrl(row.licenseImage)" :preview-src-list="[resolveFileUrl(row.licenseImage)]" fit="cover" style="width:40px;height:40px;border-radius:6px" preview-teleported /><span v-else class="mm-muted">未上传</span></template>
+      </el-table-column>
       <el-table-column prop="description" label="说明" min-width="140" show-overflow-tooltip />
       <el-table-column label="状态" width="82">
         <template #default="{ row }">

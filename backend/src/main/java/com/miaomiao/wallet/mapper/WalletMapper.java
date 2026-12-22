@@ -90,13 +90,34 @@ public interface WalletMapper {
     @Update("""
             UPDATE recharge_order SET status = 'WAITING_REVIEW',
                    transfer_amount = #{transferAmount}, transfer_time = #{transferTime},
-                   transfer_remark = #{transferRemark}
+                   transfer_remark = #{transferRemark}, transfer_account = #{transferAccount},
+                   proof_image_url = #{proofImageUrl}
             WHERE id = #{id} AND user_id = #{userId} AND status = 'PENDING_TRANSFER'
             """)
     int confirmTransfer(@Param("id") Long id, @Param("userId") Long userId,
                         @Param("transferAmount") BigDecimal transferAmount,
                         @Param("transferTime") LocalDateTime transferTime,
-                        @Param("transferRemark") String transferRemark);
+                        @Param("transferRemark") String transferRemark,
+                        @Param("transferAccount") String transferAccount,
+                        @Param("proofImageUrl") String proofImageUrl);
+
+    @Update("""
+            UPDATE recharge_order SET status = 'FIRST_APPROVED', first_reviewer = #{reviewer},
+                   first_reviewed_at = #{now}, review_remark = #{remark}
+            WHERE id = #{id} AND status = 'WAITING_REVIEW'
+            """)
+    int firstReview(@Param("id") Long id, @Param("reviewer") Long reviewer,
+                    @Param("now") LocalDateTime now, @Param("remark") String remark);
+
+    @Update("""
+            UPDATE recharge_order SET status = 'APPROVED', reviewer = #{reviewer}, reviewed_at = #{reviewedAt},
+                   approved_amount = #{approvedAmount}, review_remark = #{reviewRemark}
+            WHERE id = #{id} AND status IN ('WAITING_REVIEW','FIRST_APPROVED')
+            """)
+    int finalReview(@Param("id") Long id, @Param("reviewer") Long reviewer,
+                    @Param("reviewedAt") LocalDateTime reviewedAt,
+                    @Param("approvedAmount") BigDecimal approvedAmount,
+                    @Param("reviewRemark") String reviewRemark);
 
     @Select("SELECT * FROM recharge_order WHERE transfer_remark = #{transferRemark} LIMIT 1")
     RechargeOrder findRechargeByTransferRemark(String transferRemark);
@@ -133,7 +154,7 @@ public interface WalletMapper {
             UPDATE recharge_order SET status = #{status}, reviewer = #{reviewer}, reviewed_at = #{reviewedAt},
                    reject_reason = #{rejectReason}, approved_amount = #{approvedAmount},
                    review_remark = #{reviewRemark}
-            WHERE id = #{id} AND status = 'WAITING_REVIEW'
+            WHERE id = #{id} AND status IN ('WAITING_REVIEW','FIRST_APPROVED')
             """)
     int review(@Param("id") Long id, @Param("status") String status,
                @Param("reviewer") Long reviewer, @Param("reviewedAt") LocalDateTime reviewedAt,

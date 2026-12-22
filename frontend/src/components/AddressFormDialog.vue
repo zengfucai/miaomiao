@@ -63,6 +63,7 @@ function close () {
 }
 
 async function submit () {
+  if (saving.value) return
   await formRef.value.validate()
   const province = provinces.find((p) => p.code === form.provinceCode)?.name || '其他地区'
   const payload = {

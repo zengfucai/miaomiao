@@ -11,7 +11,7 @@ const store = useUserStore()
 
 const formRef = ref()
 const loading = ref(false)
-const form = reactive({ username: '', password: '', rememberMe: true })
+const form = reactive({ username: '', password: '', rememberMe: false })
 const rules = {
   username: [{ required: true, message: '请输入商家账号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入登录密码', trigger: 'blur' }]
@@ -100,7 +100,6 @@ async function submit () {
             <h1>欢迎回来</h1>
             <p>登录喵喵购物商家工作台，管理店铺、商品与订单</p>
           </div>
-          <template>
             <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="ma-form" @keyup.enter="submit">
               <el-form-item prop="username">
                 <el-input
@@ -126,7 +125,7 @@ async function submit () {
               <div class="form-assist" style="justify-content: space-between; align-items: center">
                 <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
                   <input v-model="form.rememberMe" type="checkbox" style="accent-color: var(--mm-color-primary)" />
-                  <span class="keep-tip">保持登录 30 天（公共设备请取消勾选）</span>
+                  <span class="keep-tip">保持登录（公共设备请取消勾选）</span>
                 </label>
                 <router-link to="/forgot-password" class="text-btn">忘记密码？</router-link>
               </div>
@@ -140,8 +139,6 @@ async function submit () {
               <span>还没有商家账号？<router-link :to="{ path: '/register', query: { role: 'MERCHANT' } }">免费注册</router-link></span>
               <router-link to="/login" class="back-link">买家登录 &gt;</router-link>
             </div>
-          </template>
-
         </section>
       </div>
     </main>

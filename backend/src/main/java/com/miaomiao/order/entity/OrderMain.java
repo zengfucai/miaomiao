@@ -24,6 +24,7 @@ public class OrderMain {
     private String receiverRegion;
     private String receiverAddress;
     private String buyerRemark;
+    private String deliveryMethod;
     private LocalDateTime payTimeoutAt;
     private LocalDateTime paidAt;
     private LocalDateTime cancelledAt;

@@ -64,7 +64,9 @@ public class WalletController {
                 AuthContext.currentUserId(), id,
                 req == null ? null : req.transferAmount(),
                 req == null ? null : req.transferTime(),
-                req == null ? null : req.transferRemark()));
+                req == null ? null : req.transferRemark(),
+                req == null ? null : req.transferAccount(),
+                req == null ? null : req.proofImageUrl()));
     }
 
     /** 用户取消待转账的充值单 */

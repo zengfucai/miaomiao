@@ -225,7 +225,7 @@ onMounted(() => {
                   <span v-if="s.shopType === 'SELF'" class="self-tag">自营</span>
                 </span>
                 <span class="shop-desc">{{ s.description || s.announcement || '欢迎光临本店' }}</span>
-                <span class="shop-meta">评分 {{ s.rating || '4.9' }} · 已售 {{ s.salesCount || s.productCount }} 件 · {{ s.productCount }} 件在售</span>
+                <span class="shop-meta">评分 {{ s.rating ? Number(s.rating).toFixed(1) : '暂无' }} · 已售 {{ s.salesCount || 0 }} 件 · {{ s.productCount }} 件在售</span>
               </span>
               <span class="shop-arrow" aria-hidden="true">→</span>
             </button>

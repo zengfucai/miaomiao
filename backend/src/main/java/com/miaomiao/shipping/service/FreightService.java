@@ -61,7 +61,7 @@ public class FreightService {
         t.setFreeAmount(t.getFreeEnabled() ? req.getFreeAmount() : null);
         t.setStatus("ACTIVE");
         freightMapper.insertTemplate(t);
-        saveRules(t.getId(), req);
+        saveRules(t.getId(), req, name, t.getChargeType());
         auditService.record("FREIGHT_TEMPLATE_CREATE", "FREIGHT_TEMPLATE", t.getId(),
                 "shopId=" + shopId + ", name=" + name, WebUtils.currentIp());
         return getTemplate(userId, shopId, t.getId());
@@ -82,7 +82,7 @@ public class FreightService {
         t.setFreeAmount(t.getFreeEnabled() ? req.getFreeAmount() : null);
         freightMapper.updateTemplate(t);
         freightMapper.deleteRules(templateId);
-        saveRules(templateId, req);
+        saveRules(templateId, req, name, t.getChargeType());
         auditService.record("FREIGHT_TEMPLATE_UPDATE", "FREIGHT_TEMPLATE", templateId,
                 "shopId=" + shopId + ", name=" + name, WebUtils.currentIp());
         return getTemplate(userId, shopId, templateId);
@@ -115,17 +115,20 @@ public class FreightService {
         return t;
     }
 
-    private void saveRules(Long templateId, FreightTemplateRequest req) {
+    private void saveRules(Long templateId, FreightTemplateRequest req, String templateName, String chargeType) {
+        // 模板名含“包邮”视为全地区无条件包邮，避免“包邮模板首件仍收5元”的自相矛盾
+        boolean nameFree = templateName != null && templateName.contains("包邮");
         int sort = 0;
         for (FreightTemplateRequest.RuleItem item : req.getRules()) {
+            boolean free = nameFree || Boolean.TRUE.equals(item.getFreeEnabled());
             FreightRule rule = new FreightRule();
             rule.setTemplateId(templateId);
             rule.setRegionCodes(normalizeRegions(item.getRegionCodes()));
             rule.setFirstUnit(item.getFirstUnit());
-            rule.setFirstPrice(item.getFirstPrice());
+            rule.setFirstPrice(free ? BigDecimal.ZERO : item.getFirstPrice());
             rule.setAdditionalUnit(item.getAdditionalUnit());
-            rule.setAdditionalPrice(item.getAdditionalPrice());
-            rule.setFreeEnabled(Boolean.TRUE.equals(item.getFreeEnabled()));
+            rule.setAdditionalPrice(free ? BigDecimal.ZERO : item.getAdditionalPrice());
+            rule.setFreeEnabled(free);
             rule.setSort(sort++);
             freightMapper.insertRule(rule);
         }

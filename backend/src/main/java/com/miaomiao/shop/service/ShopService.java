@@ -63,6 +63,10 @@ public class ShopService {
             existing.setReused(true);
             return existing;
         }
+        Shop sameName = shopMapper.findByShopName(shopName);
+        if (sameName != null) {
+            throw new BusinessException(409, "店铺名称「" + shopName + "」已被使用，请更换店名");
+        }
 
         Shop shop = new Shop();
         shop.setMerchantId(merchant.getId());
@@ -313,6 +317,23 @@ public class ShopService {
     // ------------------------------------------------------------------
     // 平台端：店铺管理 / 审核
     // ------------------------------------------------------------------
+
+    /** 管理员代建/绑定店铺：选择已通过入驻的商家并创建待审核店铺，管理员可直接审核 */
+    @Transactional
+    public Shop adminCreateShop(Long adminId, Long merchantId, String shopName, String logoUrl) {
+        if (merchantId == null) throw new BusinessException("请选择商家");
+        String name = shopName == null ? "" : shopName.trim();
+        if (name.length() < 2 || name.length() > 100) throw new BusinessException("请填写 2~100 个字符的店铺名称");
+        Merchant merchant = merchantMapper.findById(merchantId);
+        if (merchant == null) throw new BusinessException(404, "商家不存在");
+        CreateShopRequest req = new CreateShopRequest();
+        req.setShopName(name);
+        req.setLogoUrl(logoUrl);
+        Shop created = createShop(merchant.getUserId(), req);
+        auditService.record("ADMIN_SHOP_CREATE", "SHOP", created.getId(),
+                "merchantId=" + merchantId + ", shopName=" + name + ", adminId=" + adminId, WebUtils.currentIp());
+        return created;
+    }
 
     public PageResult<Shop> adminSearchShops(String status, String keyword, int page, int size) {
         int safePage = Math.max(page, 1);

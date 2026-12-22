@@ -70,9 +70,7 @@ public class UserService {
         walletMapper.ensureWallet(user.getId());
 
         grantRole(user.getId(), ROLE_BUYER, "MEMBER");
-        if (ROLE_MERCHANT.equals(roleType)) {
-            grantRole(user.getId(), ROLE_MERCHANT, "MEMBER");
-        }
+        // 商家身份不随注册自动授予：仅提交入驻申请，审核通过后才授予 MERCHANT 角色
         // 新账号欢迎通知，便于用户第一时间找到消息中心
         jdbcTemplate.update("""
                 INSERT INTO notification(user_id, type, title, content, biz_type, biz_id)

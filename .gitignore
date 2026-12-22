@@ -40,3 +40,7 @@ frontend/.env.*.local
 compose-config.log
 docker-*-build.log
 
+
+# 运行期上传文件与临时打包
+local-uploads/
+*.tar.gz

@@ -97,6 +97,12 @@ public class MerchantService {
         if (!"PENDING".equals(app.getStatus())) {
             throw new BusinessException("该申请已处理，不能重复审核");
         }
+        if (app.getLicenseNo() == null || app.getLicenseNo().isBlank()) {
+            throw new BusinessException("该申请缺少营业执照/证件编号，不能审核通过；请驳回并让商家补充");
+        }
+        if (app.getLicenseImage() == null || app.getLicenseImage().isBlank()) {
+            throw new BusinessException("该申请缺少资质照片，不能审核通过；请驳回并让商家补充");
+        }
         if (merchantMapper.findByUserId(app.getUserId()) != null) {
             throw new BusinessException("该用户已有商家主体，无法重复创建");
         }

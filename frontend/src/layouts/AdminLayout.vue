@@ -39,7 +39,7 @@ const allGroups = [
     title: '总览',
     items: [
       { label: '数据总览', path: '/admin', permission: 'admin:overview:view', icon: DataAnalysis },
-      { label: '运营中心', path: '/admin/operation', permission: 'admin:product:manage', icon: Operation }
+      { label: '运营中心', path: '/admin/operation', permission: 'admin:operation:manage', icon: Operation }
     ]
   },
   {

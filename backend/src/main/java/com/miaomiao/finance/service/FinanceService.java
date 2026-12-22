@@ -181,10 +181,14 @@ public class FinanceService {
             oc.setStatus("PENDING");
             mapper.insertCommission(oc);
         }
-        // 纯虚拟商品支付后即完成交付，直接生成待结算单
+        // 支付成功即为每个子订单生成待结算单；虚拟商品自动交付后由系统自动结算，无需管理员逐单审批
         for (Long subId : subIds) {
-            if (allVirtual(subId)) {
-                createOrRefreshSettlement(subId, "虚拟商品支付交付后自动生成待结算单");
+            MerchantSettlement s = createOrRefreshSettlement(subId, "支付成功生成待结算单");
+            if (s != null && allVirtual(subId) && "PENDING".equals(s.getStatus()) && hasOpenAftersale(subId)) {
+                s = freezeExistingSettlement(s, "售后纠纷处理中，结算自动冻结");
+            }
+            if (s != null && allVirtual(subId) && "PENDING".equals(s.getStatus())) {
+                settleInternal(s.getId(), 0L, "虚拟商品自动交付，系统自动结算");
             }
         }
     }
@@ -210,7 +214,60 @@ public class FinanceService {
 
     @Transactional
     public void onSubOrderCompleted(Long subId, String operatorType, Long operatorId) {
-        createOrRefreshSettlement(subId, "订单完成自动生成结算单");
+        MerchantSettlement s = createOrRefreshSettlement(subId, "买家确认收货，自动生成结算单");
+        if (s == null) return;
+        if (hasOpenAftersale(subId)) {
+            freezeExistingSettlement(s, "存在售后纠纷，结算自动冻结，待平台异常处理");
+            return;
+        }
+        if ("PENDING".equals(s.getStatus()) && subIsCompleted(subId)) {
+            settleInternal(s.getId(), 0L, "确认收货后系统自动结算（已扣佣金）");
+        }
+    }
+
+    /** 售后申请时冻结待结算单，管理员只处理异常冻结单 */
+    @Transactional
+    public void freezeSettlementForSub(Long subId, String reason) {
+        MerchantSettlement s = mapper.findSettlementBySub(subId);
+        if (s != null && "PENDING".equals(s.getStatus())) {
+            freezeExistingSettlement(s, reason == null ? "售后退款处理中，结算自动冻结" : reason);
+        }
+    }
+
+    private MerchantSettlement freezeExistingSettlement(MerchantSettlement s, String reason) {
+        MerchantSettlement locked = mapper.lockSettlement(s.getId());
+        if (locked != null && "PENDING".equals(locked.getStatus())) {
+            mapper.updateSettlementAmounts(locked.getId(), nz(locked.getGoodsAmount()), nz(locked.getFreightAmount()),
+                    nz(locked.getRefundedAmount()), nz(locked.getCommissionAmount()), nz(locked.getSettleAmount()),
+                    "FROZEN", reason);
+        }
+        return mapper.findSettlementBySub(s.getSubOrderId());
+    }
+
+    /** 售后关闭/驳回后解冻；若订单已完成且无其它售后，自动结算 */
+    @Transactional
+    public void onAfterSaleClosed(Long subId) {
+        MerchantSettlement s = mapper.findSettlementBySub(subId);
+        if (s == null) return;
+        if ("FROZEN".equals(s.getStatus()) && !hasOpenAftersale(subId)) {
+            MerchantSettlement refreshed = createOrRefreshSettlement(subId, "售后已关闭，结算解冻");
+            if (refreshed != null && subIsCompleted(subId) && "PENDING".equals(refreshed.getStatus())) {
+                settleInternal(refreshed.getId(), 0L, "售后关闭后系统自动结算");
+            }
+        }
+    }
+
+    private boolean hasOpenAftersale(Long subId) {
+        Integer cnt = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM aftersale WHERE sub_order_id = ?
+                  AND status NOT IN ('REFUNDED','CLOSED','CANCELLED','EXCHANGED','REJECTED_FINAL')
+                """, Integer.class, subId);
+        return cnt != null && cnt > 0;
+    }
+
+    private boolean subIsCompleted(Long subId) {
+        String st = jdbcTemplate.queryForObject("SELECT status FROM order_sub WHERE id = ?", String.class, subId);
+        return "COMPLETED".equals(st);
     }
 
     private MerchantSettlement createOrRefreshSettlement(Long subId, String remark) {
@@ -226,9 +283,9 @@ public class FinanceService {
         String status = String.valueOf(sub.get("status"));
         MerchantSettlement existing = mapper.findSettlementBySub(subId);
         boolean virtual = allVirtual(subId);
-        boolean canSettle = "COMPLETED".equals(status)
-                || (virtual && Set.of("PAID", "SHIPPED", "COMPLETED").contains(status));
-        if (!canSettle) {
+        // 支付成功即生成待结算；取消/全部退款才关闭
+        boolean canCreate = Set.of("PAID", "SHIPPED", "COMPLETED").contains(status);
+        if (!canCreate) {
             if (existing != null && "PENDING".equals(existing.getStatus())
                     && Set.of("REFUNDED", "CANCELLED").contains(status)) {
                 mapper.updateSettlementAmounts(existing.getId(), nz(existing.getGoodsAmount()), nz(existing.getFreightAmount()),
@@ -263,7 +320,7 @@ public class FinanceService {
             mapper.insertSettlement(s);
             return mapper.findSettlementBySub(subId);
         }
-        if ("PENDING".equals(existing.getStatus())) {
+        if ("PENDING".equals(existing.getStatus()) || "FROZEN".equals(existing.getStatus())) {
             mapper.updateSettlementAmounts(existing.getId(), goods, freight, refunded, commission, settleAmount,
                     "PENDING", remark == null ? existing.getRemark() : remark);
         }
@@ -282,10 +339,30 @@ public class FinanceService {
     public Map<String, Object> settle(Long adminId, Long settlementId) {
         MerchantSettlement s = mapper.lockSettlement(settlementId);
         if (s == null) throw new BusinessException(404, "结算单不存在");
-        if (!"PENDING".equals(s.getStatus())) {
+        if (!"PENDING".equals(s.getStatus()) && !"FROZEN".equals(s.getStatus())) {
             throw new BusinessException("该结算单当前状态为「" + settlementStatusText(s.getStatus()) + "」，不可重复结算");
         }
-        if (mapper.markSettlementSettled(settlementId, adminId, LocalDateTime.now()) != 1) {
+        String subStatus = jdbcTemplate.queryForObject("SELECT status FROM order_sub WHERE id = ?", String.class, s.getSubOrderId());
+        boolean virtual = allVirtual(s.getSubOrderId());
+        boolean canSettle = "COMPLETED".equals(subStatus)
+                || (virtual && Set.of("PAID", "SHIPPED", "COMPLETED").contains(subStatus));
+        if (!canSettle) {
+            throw new BusinessException("订单未发货/未确认收货，禁止结算（当前子订单状态：" + subStatus + "）");
+        }
+        if (hasOpenAftersale(s.getSubOrderId())) {
+            throw new BusinessException("该订单存在进行中的售后纠纷，结算已冻结，请先处理售后异常单");
+        }
+        settleInternal(settlementId, adminId, "管理员处理异常结算单");
+        return findSettlementView(settlementId);
+    }
+
+    private void settleInternal(Long settlementId, Long operatorId, String settleRemark) {
+        MerchantSettlement s = mapper.lockSettlement(settlementId);
+        if (s == null) throw new BusinessException(404, "结算单不存在");
+        if (!"PENDING".equals(s.getStatus()) && !"FROZEN".equals(s.getStatus())) {
+            return;
+        }
+        if (mapper.markSettlementSettled(settlementId, operatorId, LocalDateTime.now()) != 1) {
             throw new BusinessException(409, "结算单状态已变更，请刷新重试");
         }
         BigDecimal amount = nz(s.getSettleAmount());
@@ -299,10 +376,9 @@ public class FinanceService {
         BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn());
         mapper.updateAccount(account.getId(), available, frozen, totalIncome, totalWithdrawn);
         insertLedger(s.getShopId(), "SETTLEMENT_INCOME", amount, amount, ZERO, available, frozen,
-                "SETTLEMENT", s.getId(), s.getSettlementNo(), "PLATFORM", adminId,
-                "订单结算入账：" + s.getSubOrderNo());
+                "SETTLEMENT", s.getId(), s.getSettlementNo(), operatorId == 0L ? "SYSTEM" : "PLATFORM", operatorId,
+                (settleRemark == null ? "订单自动结算入账：" : settleRemark + "：") + s.getSubOrderNo());
         mapper.markCommissionStatusBySub(s.getSubOrderId(), "SETTLED");
-        return findSettlementView(settlementId);
     }
 
     private Map<String, Object> findSettlementView(Long id) {
@@ -362,7 +438,7 @@ public class FinanceService {
                 .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
         BigDecimal oldSettle = nz(locked.getSettleAmount());
 
-        if ("PENDING".equals(locked.getStatus())) {
+        if ("PENDING".equals(locked.getStatus()) || "FROZEN".equals(locked.getStatus())) {
             mapper.updateSettlementAmounts(locked.getId(), goods, freight, refunded, commissionNet, newSettle,
                     cancel ? "CANCELLED" : "PENDING",
                     cancel ? "子订单全部退款，结算单关闭" : locked.getRemark());
@@ -697,6 +773,11 @@ public class FinanceService {
         m.put("totalWithdrawn", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PAID'"));
         m.put("totalAvailableBalance", queryDecimal("SELECT COALESCE(SUM(available_balance),0) FROM merchant_account"));
         m.put("totalFrozenBalance", queryDecimal("SELECT COALESCE(SUM(frozen_balance),0) FROM merchant_account"));
+        // 统一口径：GMV=已支付订单实付总额；净GMV=实付-已退款；佣金=订单佣金净额（与佣金列表/对账同一公式）
+        m.put("totalGmv", queryDecimal("SELECT COALESCE(SUM(paid_amount),0) FROM order_main WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
+        m.put("netGmv", queryDecimal("SELECT COALESCE(SUM(paid_amount - refunded_amount),0) FROM order_main WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
+        m.put("todayGmv", queryDecimal("SELECT COALESCE(SUM(paid_amount),0) FROM order_main WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
+        m.put("todayOrders", queryLong("SELECT COUNT(*) FROM order_main WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
         return m;
     }
 
@@ -951,6 +1032,7 @@ public class FinanceService {
             case "PENDING" -> "待结算";
             case "SETTLED" -> "已结算";
             case "CANCELLED" -> "已取消";
+            case "FROZEN" -> "冻结中";
             default -> s;
         };
     }

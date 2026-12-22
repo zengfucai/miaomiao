@@ -20,6 +20,13 @@ public class RechargeOrder {
     private String transferRemark;
     /** 管理员实际批准到账金额 */
     private BigDecimal approvedAmount;
+    /** 转账凭证图片 */
+    private String proofImageUrl;
+    /** 付款账户/尾号 */
+    private String transferAccount;
+    /** 大额充值首审管理员与首审时间（双人复核） */
+    private Long firstReviewer;
+    private LocalDateTime firstReviewedAt;
     /** 审核备注 */
     private String reviewRemark;
     /** 驳回原因（用户可见） */
