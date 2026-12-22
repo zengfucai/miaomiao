@@ -28,4 +28,10 @@ public class RegisterRequest {
 
     /** BUYER-买家（默认） MERCHANT-商家 */
     private String roleType = "BUYER";
+
+    /** 是否勾选用户协议 */
+    private Boolean agreed;
+
+    private String captchaId;
+    private String captchaAnswer;
 }

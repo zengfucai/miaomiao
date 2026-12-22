@@ -7,7 +7,9 @@ import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.order.service.OrderService;
 import com.miaomiao.payment.service.PaymentService;
 import com.miaomiao.security.AuthContext;
+import com.miaomiao.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -21,6 +23,8 @@ public class OrderController {
     private final PaymentService paymentService;
     private final FulfillmentService fulfillmentService;
     private final AftersaleService aftersaleService;
+    private final UserService userService;
+    private final JdbcTemplate jdbcTemplate;
 
     /** 结算预览：按收货地址/地区计算各店铺货款与运费 */
     @PostMapping("/preview")
@@ -44,7 +48,20 @@ public class OrderController {
 
     @GetMapping("/{id}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable Long id) {
-        return ApiResponse.ok(orderService.getDetail(AuthContext.currentUserId(), id));
+        Map<String, Object> detail = orderService.getDetail(AuthContext.currentUserId(), id);
+        try {
+            Map<String, Object> inv = jdbcTemplate.queryForMap(
+                    "SELECT invoice_title AS title, invoice_tax_no AS taxNo, invoice_email AS email, invoice_applied_at AS appliedAt FROM order_main WHERE id = ?", id);
+            detail.put("invoice", inv);
+        } catch (Exception ignored) {
+        }
+        return ApiResponse.ok(detail);
+    }
+
+    @PostMapping("/{id}/invoice")
+    public ApiResponse<Void> applyInvoice(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        userService.applyInvoice(AuthContext.currentUserId(), id, body);
+        return ApiResponse.ok();
     }
 
     @PostMapping("/{id}/cancel")

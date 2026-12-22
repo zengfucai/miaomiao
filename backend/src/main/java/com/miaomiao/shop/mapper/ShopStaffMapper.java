@@ -9,8 +9,8 @@ import java.util.List;
 public interface ShopStaffMapper {
 
     @Insert("""
-            INSERT INTO shop_staff(shop_id, user_id, role_id, title, status, invited_by)
-            VALUES(#{shopId}, #{userId}, #{roleId}, #{title}, #{status}, #{invitedBy})
+            INSERT INTO shop_staff(shop_id, user_id, role_id, extra_role_ids, title, status, invited_by)
+            VALUES(#{shopId}, #{userId}, #{roleId}, #{extraRoleIds}, #{title}, #{status}, #{invitedBy})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(ShopStaff staff);
@@ -22,25 +22,27 @@ public interface ShopStaffMapper {
     ShopStaff findById(Long id);
 
     @Select("""
-            SELECT ss.*, u.username, u.nickname, r.code AS role_code, r.name AS role_name
+            SELECT ss.*, u.username, u.nickname, r.code AS role_code, r.name AS role_name,
+                   (SELECT GROUP_CONCAT(r2.name ORDER BY r2.id SEPARATOR '、') FROM sys_role r2
+                    WHERE r2.id = ss.role_id OR FIND_IN_SET(r2.id, IFNULL(ss.extra_role_ids, ''))) AS role_names
             FROM shop_staff ss
             JOIN sys_user u ON u.id = ss.user_id
             JOIN sys_role r ON r.id = ss.role_id
             WHERE ss.shop_id = #{shopId}
-            ORDER BY FIELD(ss.status, 'ACTIVE', 'REMOVED'), ss.id
+            ORDER BY FIELD(ss.status, 'INVITED', 'ACTIVE', 'REMOVED'), ss.id
             """)
     List<ShopStaff> listByShop(Long shopId);
 
     @Update("""
             UPDATE shop_staff
-            SET role_id = #{roleId}, title = #{title}, status = #{status}
+            SET role_id = #{roleId}, extra_role_ids = #{extraRoleIds}, title = #{title}, status = #{status}
             WHERE id = #{id}
             """)
     int update(ShopStaff staff);
 
     @Select("""
             SELECT COUNT(*) FROM shop_staff ss
-            JOIN sys_role_permission rp ON rp.role_id = ss.role_id
+            JOIN sys_role_permission rp ON (rp.role_id = ss.role_id OR FIND_IN_SET(rp.role_id, IFNULL(ss.extra_role_ids, '')))
             JOIN sys_permission p ON p.id = rp.permission_id
             WHERE ss.shop_id = #{shopId} AND ss.user_id = #{userId}
               AND ss.status = 'ACTIVE' AND p.code = #{permission}
@@ -48,6 +50,9 @@ public interface ShopStaffMapper {
     int countShopPermission(@Param("shopId") Long shopId,
                             @Param("userId") Long userId,
                             @Param("permission") String permission);
+
+    @Select("SELECT ss.*, s.shop_name, u.username, u.nickname, r.code AS role_code, r.name AS role_name FROM shop_staff ss JOIN shop s ON s.id = ss.shop_id JOIN sys_user u ON u.id = ss.user_id JOIN sys_role r ON r.id = ss.role_id WHERE ss.user_id = #{userId} AND ss.status = 'INVITED' ORDER BY ss.id DESC")
+    List<ShopStaff> listInvitationsByUser(Long userId);
 
     @Select("SELECT COUNT(*) FROM shop_staff WHERE user_id = #{userId} AND status = 'ACTIVE'")
     int countActiveByUser(Long userId);

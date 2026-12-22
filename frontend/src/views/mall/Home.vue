@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Grid, Goods, PriceTag, ArrowRight, Shop } from '@element-plus/icons-vue'
@@ -26,12 +26,12 @@ const categories = computed(() => {
   const roots = home.value?.categories || []
   return roots.map((c) => ({ ...c, children: c.children || [] }))
 })
-const hotProducts = computed(() => (home.value?.hotProducts || []).filter((p) => !String(p.name || '').includes('测试')))
+const hotProducts = computed(() => (home.value?.hotProducts || []))
 const newProducts = computed(() => {
   const hotIds = new Set(hotProducts.value.map((p) => p.id))
-  return (home.value?.newProducts || []).filter((p) => !hotIds.has(p.id) && !String(p.name || '').includes('测试'))
+  return (home.value?.newProducts || []).filter((p) => !hotIds.has(p.id))
 })
-const shops = computed(() => (home.value?.shops || []).filter((s) => !String(s.shopName || '').includes('测试')))
+const shops = computed(() => (home.value?.shops || []))
 
 function search (kw) {
   const q = (kw ?? keyword.value).trim()

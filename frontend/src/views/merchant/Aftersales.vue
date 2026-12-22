@@ -87,7 +87,7 @@ function doSearch () { page.value = 1; load() }
 async function approve (row) {
   await ElMessageBox.confirm(
     row.type === 'REFUND_ONLY'
-      ? `同意仅退款将立即模拟原路退回 ¥${Number(row.refundAmount).toFixed(2)}，确定同意吗？`
+      ? `同意仅退款将立即把 ¥${Number(row.refundAmount).toFixed(2)}，确定同意吗？`
       : `同意后买家可填写退货物流寄回商品，确定同意「${typeMeta[row.type]?.text}」吗？`,
     '同意售后',
     { type: 'warning', confirmButtonText: '确认同意', cancelButtonText: '取消' }
@@ -278,7 +278,7 @@ onMounted(load)
           </el-form-item>
         </template>
         <div v-else class="refund-tip">
-          确认收货后将立即模拟原路退回 <b>¥{{ Number(returnRow?.refundAmount || 0).toFixed(2) }}</b>，并将退回商品回补可售库存。
+          确认收货后将立即把 <b>¥{{ Number(returnRow?.refundAmount || 0).toFixed(2) }}</b>，并将退回商品回补可售库存。
         </div>
         <el-form-item label="商家备注（选填）" style="margin-top: 12px">
           <el-input v-model="returnForm.remark" maxlength="200" placeholder="如：已验货无误" />
@@ -313,7 +313,7 @@ onMounted(load)
             <div v-for="r in detailRow.refunds" :key="r.id" class="refund-row">
               <span>{{ r.refundNo }}</span>
               <b>¥{{ Number(r.amount).toFixed(2) }}</b>
-              <el-tag size="small" type="success" effect="plain">模拟原路退回 · 成功</el-tag>
+              <el-tag size="small" type="success" effect="plain">已退回买家喵币钱包</el-tag>
             </div>
           </div>
         </template>

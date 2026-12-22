@@ -539,8 +539,8 @@ public class ProductService {
         spu.setBrandId(req.getBrandId());
         spu.setName(name);
         spu.setSubtitle(blankToNull(req.getSubtitle()));
-        spu.setMainImage(blankToNull(req.getMainImage()));
-        spu.setImages(toJson(req.getImages() == null ? List.of() : req.getImages()));
+        String mainImage = blankToNull(req.getMainImage()); if (mainImage == null && req.getImages() != null && !req.getImages().isEmpty()) { mainImage = blankToNull(req.getImages().get(0)); } if (mainImage == null) { throw new BusinessException("请至少上传一张商品主图"); } spu.setMainImage(mainImage);
+        spu.setImages(toJson(req.getImages() == null || req.getImages().isEmpty() ? List.of(mainImage) : req.getImages()));
         spu.setDescription(req.getDescription());
         spu.setProductType(type);
         spu.setSpecDefs(toJson(req.getSpecDefs() == null ? List.of() : req.getSpecDefs()));

@@ -68,7 +68,7 @@ public interface RoleMapper {
 
     @Select("""
             SELECT DISTINCT p.code FROM shop_staff ss
-            JOIN sys_role_permission rp ON rp.role_id = ss.role_id
+            JOIN sys_role_permission rp ON (rp.role_id = ss.role_id OR FIND_IN_SET(rp.role_id, IFNULL(ss.extra_role_ids, '')))
             JOIN sys_permission p ON p.id = rp.permission_id
             WHERE ss.user_id = #{userId} AND ss.status = 'ACTIVE'
             """)

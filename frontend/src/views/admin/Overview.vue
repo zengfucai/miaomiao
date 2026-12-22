@@ -194,8 +194,7 @@ onMounted(async () => {
       <div class="identity">
         <el-tag v-for="r in store.roles" :key="r" type="primary" effect="light">{{ roleNames[r] || r }}</el-tag>
       </div>
-      <div class="mm-muted perms">已授予 {{ store.permissions.length }} 项后台权限</div>
-    </div>
+          </div>
     </template>
   </div>
 </template>
@@ -245,7 +244,6 @@ onMounted(async () => {
 .stat-value { font-size: 26px; font-weight: 700; line-height: 1.2; }
 .sub-title { margin: 0 0 12px; font-size: 16px; }
 .identity { display: flex; gap: 8px; flex-wrap: wrap; }
-.perms { margin-top: 10px; font-size: 13px; }
 @media (max-width: 768px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .kpi-card { padding: 14px; border-radius: 14px; }

@@ -306,7 +306,9 @@ async function uploadSkuImage (row, { file }) {
 async function saveProduct () {
   if (!form.categoryId) return ElMessage.warning('请选择分类')
   if (!form.name.trim()) return ElMessage.warning('请填写商品名称')
+  if (!(form.mainImage || form.images[0])) return ElMessage.warning('请至少上传一张商品主图')
   if (!form.skus.length) return ElMessage.warning('至少一个 SKU')
+  if (form.skus.some((s) => !Number.isFinite(Number(s.price)) || Number(s.price) < 0)) return ElMessage.warning('请填写正确的销售价')
   if (form.productType === 'PHYSICAL' && !form.freightTemplateId) {
     return ElMessage.warning('实体商品必须选择运费模板（可先到「运费模板」页面创建）')
   }
@@ -331,7 +333,12 @@ async function saveProduct () {
     freightTemplateId: form.productType === 'PHYSICAL' ? form.freightTemplateId : null,
     weightGrams: form.weightGrams || 0,
     shipAddress: form.shipAddress,
-    skus: form.skus.map(skuPayload)
+    skus: form.skus.map((s) => {
+      const item = skuPayload(s)
+      item.price = Number(Number(item.price || 0).toFixed(2))
+      item.originalPrice = item.originalPrice == null ? null : Number(Number(item.originalPrice).toFixed(2))
+      return item
+    })
   }
   saving.value = true
   try {

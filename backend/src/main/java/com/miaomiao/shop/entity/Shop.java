@@ -22,4 +22,7 @@ public class Shop {
     private LocalDateTime reviewedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    /** 幂等创建复用标记（非数据库字段） */
+    private Boolean reused;
 }

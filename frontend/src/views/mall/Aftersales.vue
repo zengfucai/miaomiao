@@ -267,7 +267,7 @@ onMounted(load)
           <div v-if="detailRow.refunds && detailRow.refunds.length" class="refund-list">
             <div v-for="r in detailRow.refunds" :key="r.id" class="refund-row">
               <span>{{ r.refundNo }}</span><b>¥{{ Number(r.amount).toFixed(2) }}</b>
-              <el-tag size="small" type="success" effect="plain">已原路退回（模拟）</el-tag>
+              <el-tag size="small" type="success" effect="plain">已退回喵币钱包</el-tag>
             </div>
           </div>
         </template>

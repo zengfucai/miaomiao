@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Wallet, List, Bell, Star, ChatDotRound, Ticket, Location, Tools } from '@element-plus/icons-vue'
-import { userApi, walletApi, operationApi } from '../../api'
+import { userApi, walletApi, operationApi, authApi, shopApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { roleLabel, formatTime } from '../../utils/format'
@@ -18,6 +18,13 @@ const pwdRef = ref()
 const savingProfile = ref(false)
 const savingPwd = ref(false)
 const profileLoading = ref(true)
+const settings = reactive({ orderEnabled: true, promoEnabled: true, systemEnabled: true })
+const savingSettings = ref(false)
+const sessions = ref([])
+const loginRecords = ref([])
+const invitations = ref([])
+const cancelPwd = ref('')
+const cancelling = ref(false)
 
 const couponEnabled = ref(false)
 const walletLoading = ref(true)
@@ -112,7 +119,73 @@ async function handleLogout () {
   router.push('/login')
 }
 
+
+async function loadExtras () {
+  userApi.notificationSettings().then((d) => Object.assign(settings, d || {})).catch(() => {})
+  authApi.sessions().then((d) => { sessions.value = Array.isArray(d) ? d : [] }).catch(() => {})
+  authApi.loginRecords().then((d) => { loginRecords.value = Array.isArray(d) ? d : [] }).catch(() => {})
+  shopApi.myInvitations().then((d) => { invitations.value = Array.isArray(d) ? d : [] }).catch(() => {})
+}
+async function saveSettings () {
+  savingSettings.value = true
+  try {
+    const d = await userApi.saveNotificationSettings({ ...settings })
+    Object.assign(settings, d || {})
+    ElMessage.success('通知设置已保存')
+  } catch (e) {
+    ElMessage.error(e?.message || '保存失败')
+  } finally {
+    savingSettings.value = false
+  }
+}
+async function kickDevice (row) {
+  try {
+    await ElMessageBox.confirm('确定将该设备下线吗？该设备需重新登录。', '下线设备', { type: 'warning' })
+  } catch (e) { return }
+  await authApi.kickSession(row.sid)
+  ElMessage.success('设备已下线')
+  if (row.current) { store.clear(); router.replace('/login') } else { loadExtras() }
+}
+async function kickOthers () {
+  try {
+    await ElMessageBox.confirm('确定下线除当前设备外的所有设备吗？', '下线其他设备', { type: 'warning' })
+  } catch (e) { return }
+  await authApi.kickOthers()
+  ElMessage.success('其他设备已下线')
+  loadExtras()
+}
+async function acceptInvite (row) {
+  await shopApi.acceptInvitation(row.id)
+  ElMessage.success('已接受邀请，可在商家中心切换该店铺')
+  await store.fetchShops()
+  loadExtras()
+}
+async function rejectInvite (row) {
+  await shopApi.rejectInvitation(row.id)
+  ElMessage.success('已拒绝邀请')
+  loadExtras()
+}
+async function cancelAccount () {
+  if (!cancelPwd.value) { ElMessage.warning('请输入登录密码确认注销'); return }
+  try {
+    await ElMessageBox.confirm('注销后账号将无法登录，且不可自助恢复。钱包余额需为 0 且无未完成订单。确定继续吗？', '注销账号', { type: 'error' })
+  } catch (e) { return }
+  cancelling.value = true
+  try {
+    await userApi.cancelAccount(cancelPwd.value)
+    store.clear()
+    cartStore.clearLocal()
+    ElMessage.success('账号已注销')
+    router.replace('/login')
+  } catch (e) {
+    ElMessage.error(e?.message || '注销失败')
+  } finally {
+    cancelling.value = false
+  }
+}
 onMounted(async () => {
+  loadExtras()
+
   loadWallet()
   operationApi.availableCoupons().then((c) => { couponEnabled.value = Array.isArray(c) && c.length > 0 }).catch(() => {})
   try {
@@ -136,6 +209,7 @@ onMounted(async () => {
         <div class="avatar">{{ (store.user?.nickname || store.user?.username || '喵').slice(0, 1) }}</div>
         <div class="uname">{{ store.user?.nickname || store.user?.username }}</div>
         <div class="username">@{{ store.user?.username }}</div>
+        <div class="username">绑定手机：{{ store.user?.phoneMasked || '未绑定' }}</div>
         <div class="tags" v-if="store.roles?.length">
           <el-tag v-for="r in store.roles" :key="r" size="small" effect="plain">{{ roleLabel(r) }}</el-tag>
         </div>
@@ -199,6 +273,60 @@ onMounted(async () => {
           </el-form>
         </div>
 
+        <!-- 店铺邀请 -->
+        <div v-if="invitations.length" class="block-card">
+          <h2 class="block-title">店铺邀请</h2>
+          <div v-for="inv in invitations" :key="inv.id" class="inv-row">
+            <div>
+              <b>{{ inv.shopName || ('店铺 #' + inv.shopId) }}</b>
+              <div class="mm-muted">邀请你担任：{{ inv.roleNames || inv.roleName }} · 邀请时间 {{ formatTime(inv.createdAt) }}</div>
+            </div>
+            <div class="inv-actions">
+              <el-button type="primary" size="small" @click="acceptInvite(inv)">接受邀请</el-button>
+              <el-button size="small" @click="rejectInvite(inv)">拒绝</el-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 通知设置 -->
+        <div class="block-card">
+          <h2 class="block-title">消息通知设置</h2>
+          <div class="setting-row"><div><b>订单与售后通知</b><div class="mm-muted">发货、签收、退款等交易消息</div></div><el-switch v-model="settings.orderEnabled" @change="saveSettings" /></div>
+          <div class="setting-row"><div><b>活动与优惠通知</b><div class="mm-muted">促销活动、优惠券到期提醒</div></div><el-switch v-model="settings.promoEnabled" @change="saveSettings" /></div>
+          <div class="setting-row"><div><b>系统公告</b><div class="mm-muted">平台服务与安全提醒</div></div><el-switch v-model="settings.systemEnabled" @change="saveSettings" /></div>
+        </div>
+
+        <!-- 设备管理与登录记录 -->
+        <div class="block-card">
+          <h2 class="block-title">设备管理</h2>
+          <div class="mm-muted" style="margin-bottom: 10px">发现陌生设备登录时，可立即将其下线。设备记录保留近 30 天。</div>
+          <el-button size="small" @click="kickOthers">下线其他所有设备</el-button>
+          <div v-for="d in sessions" :key="d.sid" class="device-row">
+            <div>
+              <b>{{ d.device || '未知设备' }} <el-tag v-if="d.current" size="small" type="success">当前设备</el-tag></b>
+              <div class="mm-muted">IP：{{ d.ip || '-' }} · 登录时间：{{ formatTime(d.loginAt) }}</div>
+            </div>
+            <el-button v-if="!d.current" size="small" link type="danger" @click="kickDevice(d)">下线</el-button>
+          </div>
+          <el-divider content-position="left">最近登录记录</el-divider>
+          <div v-for="r in loginRecords.slice(0, 8)" :key="r.id" class="device-row">
+            <div>
+              <b>{{ r.success ? '登录成功' : '登录失败' }}</b>
+              <div class="mm-muted">{{ r.ip || '-' }} · {{ formatTime(r.createdAt) }} {{ r.failReason ? '· ' + r.failReason : '' }}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 账号注销 -->
+        <div class="block-card">
+          <h2 class="block-title">账号注销</h2>
+          <div class="mm-muted" style="margin-bottom: 10px">注销前请确认钱包余额为 0、无未完成订单，且账号未入驻商家。注销后不可自助恢复。</div>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap">
+            <el-input v-model="cancelPwd" type="password" show-password placeholder="输入登录密码确认注销" style="max-width: 280px" />
+            <el-button type="danger" :loading="cancelling" @click="cancelAccount">永久注销账号</el-button>
+          </div>
+        </div>
+
         <!-- 修改密码 -->
         <div class="block-card">
           <h2 class="block-title">修改密码</h2>
@@ -225,6 +353,10 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.inv-row, .device-row, .setting-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px dashed #eee; }
+.setting-row:last-child, .device-row:last-child, .inv-row:last-child { border-bottom: none; }
+.inv-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
 .account-page {
   padding-top: var(--mm-space-4);
 }

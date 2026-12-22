@@ -68,8 +68,12 @@ async function createShop () {
   await formRef.value.validate()
   creating.value = true
   try {
-    await merchantApi.createShop(form)
-    ElMessage.success('店铺已提交审核')
+    const res = await merchantApi.createShop(form)
+    if (res?.reused) {
+      ElMessage.info('已存在同名店铺，已为你打开原店铺申请，无需重复创建')
+    } else {
+      ElMessage.success('店铺已提交审核') 
+    }
     dialogVisible.value = false
     await load()
     await store.fetchShops()

@@ -83,4 +83,22 @@ public class ShopController {
         shopService.removeStaff(AuthContext.currentUserId(), shopId, staffId);
         return ApiResponse.ok();
     }
+    // ---------------- 当前用户：店铺邀请确认 ----------------
+
+    @GetMapping("/me/shop-invitations")
+    public ApiResponse<List<Map<String, Object>>> myInvitations() {
+        return ApiResponse.ok(shopService.myInvitations(AuthContext.currentUserId()));
+    }
+
+    @PostMapping("/me/shop-invitations/{staffId}/accept")
+    public ApiResponse<Void> acceptInvitation(@PathVariable Long staffId) {
+        shopService.respondInvitation(AuthContext.currentUserId(), staffId, true);
+        return ApiResponse.ok();
+    }
+
+    @PostMapping("/me/shop-invitations/{staffId}/reject")
+    public ApiResponse<Void> rejectInvitation(@PathVariable Long staffId) {
+        shopService.respondInvitation(AuthContext.currentUserId(), staffId, false);
+        return ApiResponse.ok();
+    }
 }

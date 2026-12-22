@@ -8,6 +8,7 @@ const routes = [
   { path: '/merchant/login', name: 'merchantLogin', component: () => import('../views/mall/MerchantLogin.vue'), meta: { public: true, portal: 'merchant' } },
   { path: '/admin/login', name: 'adminLogin', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'admin' } },
   { path: '/forgot-password', name: 'forgotPassword', component: () => import('../views/mall/ForgotPassword.vue'), meta: { public: true } },
+  { path: '/403', name: 'forbidden', component: () => import('../views/mall/Forbidden.vue'), meta: { public: true } },
   {
     path: '/',
     component: () => import('../layouts/MallLayout.vue'),
@@ -66,9 +67,9 @@ const routes = [
       { path: 'wallet-users', name: 'adminWalletUsers', component: () => import('../views/admin/WalletUsers.vue'), meta: { permission: 'admin:wallet:adjust' } },
       
       { path: 'finance', name: 'adminFinance', component: () => import('../views/admin/Finance.vue'), meta: { permission: 'admin:finance:manage' } },
-      { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:overview:view' } },
-      { path: 'risk', name: 'adminRisk', component: () => import('../views/admin/Risk.vue'), meta: { permission: 'admin:overview:view' } },
-      { path: 'orders', name: 'adminOrders', component: () => import('../views/admin/Orders.vue'), meta: { permission: 'admin:overview:view' } },
+      { path: 'operation', name: 'adminOperation', component: () => import('../views/admin/Operation.vue'), meta: { permission: 'admin:product:manage' } },
+      { path: 'risk', name: 'adminRisk', component: () => import('../views/admin/Risk.vue'), meta: { permission: 'admin:system:manage' } },
+      { path: 'orders', name: 'adminOrders', component: () => import('../views/admin/Orders.vue'), meta: { permission: 'admin:order:manage' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },
       { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
     ]
@@ -112,7 +113,7 @@ router.beforeEach(async (to) => {
   const required = to.meta.requiresPermission || to.meta.permission
   if (required && !store.hasPermission(required)) {
     if (to.matched.some((r) => r.meta.requiresPermission)) {
-      if (store.hasPermission('admin:overview:view')) return { path: '/admin' }
+      if (store.hasPermission('admin:overview:view')) return { path: '/403', query: { from: to.fullPath } }
       return { path: '/admin/login' }
     }
     return { path: '/' }

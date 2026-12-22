@@ -94,6 +94,7 @@ public interface ProductMapper {
             FROM product_spu s
             LEFT JOIN shop sh ON sh.id = s.shop_id
             LEFT JOIN product_category c ON c.id = s.category_id
+            JOIN shop sh0 ON sh0.id = s.shop_id AND sh0.status = 'OPEN'
             WHERE s.status = 'ON_SALE'
             AND EXISTS (SELECT 1 FROM product_sku k0 WHERE k0.spu_id = s.id AND k0.status = 'ACTIVE')
             <if test="categoryId != null">
@@ -134,7 +135,8 @@ public interface ProductMapper {
 
     @Select("""
             <script>
-            SELECT COUNT(*) FROM product_spu s WHERE s.status = 'ON_SALE'
+            SELECT COUNT(*) FROM product_spu s JOIN shop sh0 ON sh0.id = s.shop_id AND sh0.status = 'OPEN'
+            WHERE s.status = 'ON_SALE'
             AND EXISTS (SELECT 1 FROM product_sku k0 WHERE k0.spu_id = s.id AND k0.status = 'ACTIVE')
             <if test="categoryId != null">
                 AND (s.category_id = #{categoryId} OR s.category_id IN (SELECT id FROM product_category WHERE parent_id = #{categoryId}))

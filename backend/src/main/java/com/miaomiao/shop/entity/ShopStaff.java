@@ -11,6 +11,8 @@ public class ShopStaff {
     private Long shopId;
     private Long userId;
     private Long roleId;
+    /** 附加角色ID，英文逗号分隔，支持一人多角色 */
+    private String extraRoleIds;
     private String title;
     private String status;
     private Long invitedBy;
@@ -22,4 +24,6 @@ public class ShopStaff {
     private String nickname;
     private String roleCode;
     private String roleName;
+    private String roleNames;
+    private String shopName;
 }

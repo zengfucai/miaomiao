@@ -134,7 +134,7 @@ async function load () {
     if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
     if (seq !== loadSeq) return
     const raw = data.list || []
-    const filtered = raw.filter((p) => !String(p.name || '').includes('测试'))
+    const filtered = raw
     list.value = filtered
     total.value = Math.max(0, Number(data.total || 0) - (raw.length - filtered.length))
   } catch (e) {

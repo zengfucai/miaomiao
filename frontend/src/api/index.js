@@ -12,6 +12,24 @@ export const authApi = {
   },
   me () {
     return http.get('/auth/me', { silent: true })
+  },
+  captcha () {
+    return http.get('/auth/captcha')
+  },
+  forgotPassword (data) {
+    return http.post('/auth/forgot-password', data)
+  },
+  sessions () {
+    return http.get('/auth/sessions')
+  },
+  kickSession (sid) {
+    return http.delete('/auth/sessions/' + encodeURIComponent(sid))
+  },
+  kickOthers () {
+    return http.post('/auth/sessions/kick-others')
+  },
+  loginRecords () {
+    return http.get('/auth/login-records')
   }
 }
 
@@ -29,6 +47,15 @@ export const userApi = {
   },
   changePassword (data) {
     return http.put('/user/password', data)
+  },
+  cancelAccount (password) {
+    return http.post('/user/cancel', { password })
+  },
+  notificationSettings () {
+    return http.get('/user/notification-settings')
+  },
+  saveNotificationSettings (data) {
+    return http.put('/user/notification-settings', data)
   }
 }
 
@@ -74,6 +101,15 @@ export const shopApi = {
   },
   removeStaff (shopId, staffId) {
     return http.delete(`/shops/${shopId}/staff/${staffId}`)
+  },
+  myInvitations () {
+    return http.get('/me/shop-invitations')
+  },
+  acceptInvitation (staffId) {
+    return http.post(`/me/shop-invitations/${staffId}/accept`)
+  },
+  rejectInvitation (staffId) {
+    return http.post(`/me/shop-invitations/${staffId}/reject`)
   }
 }
 
@@ -403,6 +439,9 @@ export const orderApi = {
   },
   applyAftersale (id, data) {
     return http.post(`/orders/${id}/aftersales`, data)
+  },
+  applyInvoice (id, data) {
+    return http.post(`/orders/${id}/invoice`, data)
   }
 }
 

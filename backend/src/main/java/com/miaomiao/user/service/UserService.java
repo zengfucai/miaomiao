@@ -100,8 +100,9 @@ public class UserService {
             throw new BusinessException("用户名或密码错误");
         }
         if (!"NORMAL".equals(user.getStatus())) {
-            saveLoginLog(user.getId(), username, ip, ua, false, "账号已被禁用");
-            throw new BusinessException("账号已被禁用，请联系平台");
+            String reason = "CANCELLED".equals(user.getStatus()) ? "账号已注销" : "账号已被禁用";
+            saveLoginLog(user.getId(), username, ip, ua, false, reason);
+            throw new BusinessException("CANCELLED".equals(user.getStatus()) ? "账号已注销，如需恢复请联系平台" : "账号已被禁用，请联系平台");
         }
         loginRateLimiter.clear(username);
         saveLoginLog(user.getId(), username, ip, ua, true, null);
@@ -315,6 +316,129 @@ public class UserService {
         }
         auditService.record("ROLE_PERMISSION_UPDATE", "ROLE", roleId,
                 "permissionIds=" + permissionIds, WebUtils.currentIp());
+    }
+
+    /** 自助找回密码：用户名 + 绑定手机号双重核验后重置 */
+    @Transactional
+    public void forgotPassword(String username, String phone, String newPassword) {
+        if (newPassword == null || !newPassword.matches("^(?=.*[A-Za-z])(?=.*\\d).{8,32}$")) {
+            throw new BusinessException("新密码需为8-32位且同时包含字母和数字");
+        }
+        SysUser user = userMapper.findByUsername(username == null ? "" : username.trim());
+        if (user == null || phone == null || user.getPhone() == null || !user.getPhone().equals(phone.trim())) {
+            throw new BusinessException("用户名与绑定手机号不匹配，无法找回");
+        }
+        if (!"NORMAL".equals(user.getStatus())) {
+            throw new BusinessException("账号当前不可用，请联系平台客服");
+        }
+        userMapper.updatePassword(user.getId(), passwordEncoder.encode(newPassword));
+        saveLoginLog(user.getId(), user.getUsername(), WebUtils.currentIp(), WebUtils.currentUserAgent(), true, "自助重置密码");
+        auditService.record("USER_PASSWORD_FORGOT", "USER", user.getId(), "用户通过绑定手机号自助重置密码", WebUtils.currentIp());
+    }
+
+    public List<SysLoginLog> loginLogsByUser(Long userId) {
+        return loginLogMapper.findByUserId(userId, 20);
+    }
+
+    /** 账号注销：校验密码、余额与未完结订单，注销后不可登录 */
+    @Transactional
+    public void cancelAccount(Long userId, String password) {
+        SysUser user = userMapper.findById(userId);
+        if (user == null) {
+            throw new BusinessException("用户不存在");
+        }
+        if (password == null || !passwordEncoder.matches(password, user.getPassword())) {
+            throw new BusinessException("登录密码不正确");
+        }
+        if (roleMapper.countUserRole(userId, ROLE_SUPER_ADMIN) > 0) {
+            throw new BusinessException("超级管理员账号不能自助注销");
+        }
+        Integer merchantCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM merchant WHERE user_id = ?", Integer.class, userId);
+        if (merchantCount != null && merchantCount > 0) {
+            throw new BusinessException("当前账号已入驻商家，请先处理店铺与结算后再注销");
+        }
+        Integer activeOrders = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_main WHERE user_id = ? AND status NOT IN ('COMPLETED','CANCELLED','CLOSED','REFUNDED','CANCELLED_BY_TIMEOUT')",
+                Integer.class, userId);
+        if (activeOrders != null && activeOrders > 0) {
+            throw new BusinessException("您还有未完成的订单，请处理完成后再注销");
+        }
+        java.math.BigDecimal balance = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(balance, 0) FROM user_wallet WHERE user_id = ?", java.math.BigDecimal.class, userId);
+        if (balance != null && balance.compareTo(java.math.BigDecimal.ZERO) > 0) {
+            throw new BusinessException("钱包仍有余额，请消费完毕后再注销");
+        }
+        userMapper.updateStatus(userId, "CANCELLED");
+        auditService.record("USER_CANCEL_SELF", "USER", userId, "用户自助注销账号", WebUtils.currentIp());
+    }
+
+    public Map<String, Object> notificationSettings(Long userId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT order_enabled, promo_enabled, system_enabled FROM user_notification_setting WHERE user_id = ?", userId);
+        Map<String, Object> m = new LinkedHashMap<>();
+        if (rows.isEmpty()) {
+            m.put("orderEnabled", true);
+            m.put("promoEnabled", true);
+            m.put("systemEnabled", true);
+        } else {
+            Map<String, Object> r = rows.get(0);
+            m.put("orderEnabled", flagValue(r.get("order_enabled")));
+            m.put("promoEnabled", flagValue(r.get("promo_enabled")));
+            m.put("systemEnabled", flagValue(r.get("system_enabled")));
+        }
+        return m;
+    }
+
+    public void saveNotificationSettings(Long userId, Map<String, Object> body) {
+        boolean order = toBool(body == null ? null : body.get("orderEnabled"), true);
+        boolean promo = toBool(body == null ? null : body.get("promoEnabled"), true);
+        boolean system = toBool(body == null ? null : body.get("systemEnabled"), true);
+        jdbcTemplate.update("""
+                INSERT INTO user_notification_setting(user_id, order_enabled, promo_enabled, system_enabled)
+                VALUES(?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE order_enabled = VALUES(order_enabled),
+                    promo_enabled = VALUES(promo_enabled), system_enabled = VALUES(system_enabled)
+                """, userId, order ? 1 : 0, promo ? 1 : 0, system ? 1 : 0);
+    }
+
+    private boolean flagValue(Object v) {
+        if (v == null) return true;
+        if (v instanceof Boolean b) return b;
+        if (v instanceof Number n) return n.intValue() == 1;
+        String s = String.valueOf(v);
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    private boolean toBool(Object v, boolean def) {
+        if (v == null) return def;
+        if (v instanceof Boolean b) return b;
+        if (v instanceof Number n) return n.intValue() == 1;
+        String s = String.valueOf(v);
+        if ("true".equalsIgnoreCase(s) || "1".equals(s)) return true;
+        if ("false".equalsIgnoreCase(s) || "0".equals(s)) return false;
+        return def;
+    }
+
+    public void applyInvoice(Long userId, Long orderId, Map<String, Object> body) {
+        String title = body == null || body.get("title") == null ? "" : body.get("title").toString().trim();
+        String email = body == null || body.get("email") == null ? "" : body.get("email").toString().trim();
+        String taxNo = body == null || body.get("taxNo") == null ? "" : body.get("taxNo").toString().trim();
+        if (title.isEmpty()) throw new BusinessException("请填写发票抬头");
+        if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw new BusinessException("请填写正确的接收邮箱");
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, user_id, status FROM order_main WHERE id = ?", orderId);
+        if (rows.isEmpty() || !userId.equals(((Number) rows.get(0).get("user_id")).longValue())) {
+            throw new BusinessException("订单不存在");
+        }
+        String status = String.valueOf(rows.get(0).get("status"));
+        if (List.of("PENDING_PAYMENT", "CANCELLED", "CLOSED").contains(status)) {
+            throw new BusinessException("当前订单状态暂不能开票");
+        }
+        jdbcTemplate.update("""
+                UPDATE order_main SET invoice_title = ?, invoice_tax_no = ?, invoice_email = ?, invoice_applied_at = NOW()
+                WHERE id = ? AND user_id = ?
+                """, title, taxNo.isEmpty() ? null : taxNo, email, orderId, userId);
+        auditService.record("ORDER_INVOICE_APPLY", "ORDER", orderId, "title=" + title, WebUtils.currentIp());
     }
 
     public List<SysLoginLog> recentLoginLogs() {

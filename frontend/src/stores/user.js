@@ -23,6 +23,7 @@ export const useUserStore = defineStore('user', {
         username: data.username,
         nickname: data.nickname,
         phone: data.phone,
+        phoneMasked: data.phoneMasked,
         email: data.email,
         createdAt: data.createdAt
       }

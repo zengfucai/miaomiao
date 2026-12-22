@@ -19,7 +19,7 @@ const staffList = ref([])
 const roles = ref([])
 const staffError = ref('')
 const inviteVisible = ref(false)
-const inviteForm = reactive({ username: '', roleCode: '', title: '' })
+const inviteForm = reactive({ username: '', roleCodes: [], title: '' })
 const inviteSubmitting = ref(false)
 
 const statusMap = {
@@ -82,7 +82,7 @@ async function saveShop () {
 
 async function openInvite () {
   inviteForm.username = ''
-  inviteForm.roleCode = ''
+  inviteForm.roleCodes = []
   inviteForm.title = ''
   inviteVisible.value = true
 }
@@ -92,14 +92,14 @@ async function submitInvite () {
     ElMessage.warning('请输入用户名')
     return
   }
-  if (!inviteForm.roleCode) {
-    ElMessage.warning('请选择角色')
+  if (!inviteForm.roleCodes.length) {
+    ElMessage.warning('请至少选择一个角色')
     return
   }
   inviteSubmitting.value = true
   try {
-    await shopApi.invite(shopId.value, inviteForm)
-    ElMessage.success('员工已加入店铺')
+    await shopApi.invite(shopId.value, { username: inviteForm.username.trim(), roleCodes: inviteForm.roleCodes, roleCode: inviteForm.roleCodes[0], title: inviteForm.title })
+    ElMessage.success('邀请已发送，对方在个人中心确认后生效')
     inviteVisible.value = false
     await loadStaff()
   } finally {
@@ -201,8 +201,9 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="角色（权限组）" min-width="160">
           <template #default="{ row }">
+            <el-tag v-if="row.roleCode !== 'SHOP_OWNER' && row.status === 'INVITED'" type="warning">待确认</el-tag>
             <el-select
-              v-if="has('shop:staff:manage') && row.roleCode !== 'SHOP_OWNER'"
+              v-else-if="has('shop:staff:manage') && row.roleCode !== 'SHOP_OWNER' && row.status === 'ACTIVE'"
               :model-value="row.roleCode"
               size="small"
               @change="(val) => changeStaffRole(row, val)"
@@ -214,8 +215,8 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">
-              {{ row.status === 'ACTIVE' ? '在职' : '已移除' }}
+            <el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'INVITED' ? 'warning' : 'info'">
+              {{ row.status === 'ACTIVE' ? '在职' : row.status === 'INVITED' ? '待对方确认' : '已移除' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -235,7 +236,7 @@ onMounted(load)
           <el-input v-model="inviteForm.username" placeholder="对方在喵喵购物的注册用户名" />
         </el-form-item>
         <el-form-item label="角色">
-          <el-select v-model="inviteForm.roleCode" placeholder="选择权限组" style="width: 100%">
+          <el-select v-model="inviteForm.roleCodes" multiple collapse-tags collapse-tags-tooltip placeholder="可同时选择多个角色" style="width: 100%">
             <el-option
               v-for="r in roles.filter((x) => x.code !== 'SHOP_OWNER')"
               :key="r.code"

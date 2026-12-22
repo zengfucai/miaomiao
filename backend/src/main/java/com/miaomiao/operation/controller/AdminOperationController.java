@@ -13,7 +13,7 @@ import java.util.Map;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/admin/operation")
-@RequirePermission("admin:overview:view")
+@RequirePermission("admin:product:manage")
 public class AdminOperationController {
 
     private final OperationService operationService;

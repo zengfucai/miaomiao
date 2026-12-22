@@ -22,6 +22,7 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final UserService userService;
     private final SessionTokenService sessionTokenService;
+    private final SessionRegistryService sessionRegistryService;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -44,6 +45,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         boolean adminPortal = request.getRequestURI().startsWith("/api/admin")
                 || "admin".equalsIgnoreCase(request.getHeader("X-Portal"));
         Long userId = null;
+        String sid = null;
         if (adminPortal) {
             String token = null;
             Cookie[] cookies = request.getCookies();
@@ -56,12 +58,22 @@ public class AuthInterceptor implements HandlerInterceptor {
             if (userId == null) {
                 throw new UnauthorizedException("请先登录管理员账号");
             }
+            sid = token;
+            if (sessionRegistryService.isKicked(userId, sid)) {
+                sessionTokenService.revokeAdmin(token);
+                throw new UnauthorizedException("该设备已被下线，请重新登录");
+            }
         } else {
             Object userIdObj = session == null ? null : session.getAttribute("userId");
             if (userIdObj == null) {
                 throw new UnauthorizedException("请先登录");
             }
             userId = Long.valueOf(userIdObj.toString());
+            sid = session.getId();
+            if (sessionRegistryService.isKicked(userId, sid)) {
+                session.invalidate();
+                throw new UnauthorizedException("该设备已被下线，请重新登录");
+            }
         }
         LoginUser loginUser = userService.buildLoginUser(userId);
         if (loginUser == null) {
@@ -69,6 +81,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new UnauthorizedException("账号不存在或已被禁用");
         }
         AuthContext.set(loginUser);
+        // 兼容旧会话：首次认证时补登记设备，便于后续设备管理
+        sessionRegistryService.touchCurrent(request, userId, sid, adminPortal ? "ADMIN" : "MALL");
 
         RequirePermission required = handlerMethod.getMethodAnnotation(RequirePermission.class);
         if (required == null) {

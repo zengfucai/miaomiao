@@ -39,6 +39,8 @@ public class MerchantService {
             throw new BusinessException("您已有一条待审核的入驻申请，请耐心等待");
         }
 
+        if (req.getLicenseNo() == null || req.getLicenseNo().isBlank()) { throw new BusinessException("请填写营业执照/证件编号"); }
+        if (req.getLicenseImage() == null || req.getLicenseImage().isBlank()) { throw new BusinessException("请上传营业执照/证件照片"); }
         MerchantApplication app = new MerchantApplication();
         app.setUserId(userId);
         app.setMerchantName(req.getMerchantName().trim());

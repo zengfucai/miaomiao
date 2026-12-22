@@ -211,7 +211,7 @@ onMounted(load)
           <div v-if="detailRow.refunds && detailRow.refunds.length" class="refund-list">
             <div v-for="r in detailRow.refunds" :key="r.id" class="refund-row">
               <span>{{ r.refundNo }}</span><b>¥{{ Number(r.amount).toFixed(2) }}</b>
-              <el-tag size="small" type="success" effect="plain">模拟原路退回 · 成功</el-tag>
+              <el-tag size="small" type="success" effect="plain">已退回买家喵币钱包</el-tag>
             </div>
           </div>
         </template>
@@ -224,7 +224,7 @@ onMounted(load)
         <div class="mm-muted" style="margin-top: 4px">买家原因：{{ resolveRow.reason }}</div>
         <div class="resolve-hint">
           {{ resolveForm.result === 'APPROVE'
-            ? (resolveRow.type === 'EXCHANGE' ? '支持换货：售后单将进入「待买家退货」，买家寄回后由商家确认并重新寄出换货商品。' : '支持退款：将立即模拟原路退回上述金额，并将对应数量回补可售库存（若子订单全部退款则订单变为已退款）。')
+            ? (resolveRow.type === 'EXCHANGE' ? '支持换货：售后单将进入「待买家退货」，买家寄回后由商家确认并重新寄出换货商品。' : '支持退款：将立即把上述金额退回买家喵币钱包，并将对应数量回补可售库存（若子订单全部退款则订单变为已退款）。')
             : '驳回买家：售后单将关闭（CLOSED），不再退款。' }}
         </div>
       </div>

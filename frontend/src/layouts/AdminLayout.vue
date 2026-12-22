@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
@@ -39,7 +39,7 @@ const allGroups = [
     title: '总览',
     items: [
       { label: '数据总览', path: '/admin', permission: 'admin:overview:view', icon: DataAnalysis },
-      { label: '运营中心', path: '/admin/operation', permission: 'admin:overview:view', icon: Operation }
+      { label: '运营中心', path: '/admin/operation', permission: 'admin:product:manage', icon: Operation }
     ]
   },
   {
@@ -56,7 +56,7 @@ const allGroups = [
   {
     title: '交易与资金',
     items: [
-      { label: '订单管理', path: '/admin/orders', permission: 'admin:overview:view', icon: List },
+      { label: '订单管理', path: '/admin/orders', permission: 'admin:order:manage', icon: List },
       { label: '售后介入处理', path: '/admin/aftersales', permission: 'admin:aftersale:manage', icon: Warning },
       { label: '喵币充值审核', path: '/admin/wallet-recharges', permission: 'admin:finance:manage', icon: Ticket },
       { label: '喵币账户管理', path: '/admin/wallet-users', permission: 'admin:wallet:adjust', icon: Coin },
@@ -67,7 +67,7 @@ const allGroups = [
     title: '系统',
     items: [
       { label: '角色权限', path: '/admin/roles', permission: 'admin:role:manage', icon: Key },
-      { label: '风控与运维', path: '/admin/risk', permission: 'admin:overview:view', icon: Monitor },
+      { label: '风控与运维', path: '/admin/risk', permission: 'admin:system:manage', icon: Monitor },
       { label: '操作日志', path: '/admin/audit-logs', permission: 'admin:audit:view', icon: Document }
     ]
   }

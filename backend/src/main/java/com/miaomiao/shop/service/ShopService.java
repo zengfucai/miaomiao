@@ -47,6 +47,7 @@ public class ShopService {
     private final UserMapper userMapper;
     private final FreightMapper freightMapper;
     private final AuditService auditService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     // ------------------------------------------------------------------
     // 商家：创建 / 查看店铺
@@ -55,10 +56,17 @@ public class ShopService {
     @Transactional
     public Shop createShop(Long userId, CreateShopRequest req) {
         Merchant merchant = merchantService.requireMerchant(userId);
+        String shopName = req.getShopName().trim();
+        // 幂等防重：同一商家重复提交同名店铺（如超时重试）时返回已创建店铺，不再插入新记录
+        Shop existing = shopMapper.findByMerchantAndName(merchant.getId(), shopName);
+        if (existing != null) {
+            existing.setReused(true);
+            return existing;
+        }
 
         Shop shop = new Shop();
         shop.setMerchantId(merchant.getId());
-        shop.setShopName(req.getShopName().trim());
+        shop.setShopName(shopName);
         shop.setLogoUrl(blankToNull(req.getLogoUrl()));
         shop.setBannerUrl(blankToNull(req.getBannerUrl()));
         shop.setAnnouncement(blankToNull(req.getAnnouncement()));
@@ -166,10 +174,29 @@ public class ShopService {
         if (!"OPEN".equals(shop.getStatus()) && !"PENDING".equals(shop.getStatus())) {
             throw new BusinessException("当前店铺状态不允许邀请员工");
         }
-        SysRole role = shopAccess.requireShopRole(req.getRoleCode());
-        if (ROLE_SHOP_OWNER.equals(role.getCode())) {
-            throw new BusinessException("店铺负责人角色不可通过邀请分配");
+        List<String> codes = new ArrayList<>();
+        if (req.getRoleCodes() != null && !req.getRoleCodes().isEmpty()) {
+            codes.addAll(req.getRoleCodes());
+        } else if (req.getRoleCode() != null && !req.getRoleCode().isBlank()) {
+            codes.add(req.getRoleCode());
         }
+        List<String> distinctCodes = codes.stream().filter(c -> c != null && !c.isBlank())
+                .map(String::trim).distinct().toList();
+        if (distinctCodes.isEmpty()) {
+            throw new BusinessException("请至少选择一个店铺角色");
+        }
+        List<SysRole> roles = new ArrayList<>();
+        for (String code : distinctCodes) {
+            SysRole r = shopAccess.requireShopRole(code);
+            if (ROLE_SHOP_OWNER.equals(r.getCode())) {
+                throw new BusinessException("店铺负责人角色不可通过邀请分配");
+            }
+            roles.add(r);
+        }
+        SysRole primary = roles.get(0);
+        String extraIds = roles.size() > 1 ? roles.subList(1, roles.size()).stream()
+                .map(r -> String.valueOf(r.getId())).reduce((a, b) -> a + "," + b).orElse(null) : null;
+
         SysUser target = userMapper.findByUsername(req.getUsername().trim());
         if (target == null) {
             throw new BusinessException("被邀请的用户不存在");
@@ -187,26 +214,55 @@ public class ShopService {
         if (existing != null && "ACTIVE".equals(existing.getStatus())) {
             throw new BusinessException("该用户已是本店员工");
         }
+        boolean reinvite = existing != null && "INVITED".equals(existing.getStatus());
         if (existing != null) {
-            existing.setRoleId(role.getId());
+            existing.setRoleId(primary.getId());
+            existing.setExtraRoleIds(extraIds);
             existing.setTitle(blankToNull(req.getTitle()));
-            existing.setStatus("ACTIVE");
+            existing.setStatus("INVITED");
             shopStaffMapper.update(existing);
         } else {
             existing = new ShopStaff();
             existing.setShopId(shopId);
             existing.setUserId(target.getId());
-            existing.setRoleId(role.getId());
+            existing.setRoleId(primary.getId());
+            existing.setExtraRoleIds(extraIds);
             existing.setTitle(blankToNull(req.getTitle()));
-            existing.setStatus("ACTIVE");
+            existing.setStatus("INVITED");
             existing.setInvitedBy(operatorId);
             shopStaffMapper.insert(existing);
         }
+        // 通知被邀请人前往「个人中心 - 店铺邀请」确认
+        jdbcTemplate.update("""
+                INSERT INTO notification(user_id, type, title, content, biz_type, biz_id)
+                VALUES(?, 'SYSTEM', '收到店铺员工邀请', ?, 'SHOP_INVITE', ?)
+                """, target.getId(), "店铺「" + shop.getShopName() + "」邀请您加入，请前往个人中心确认。", existing.getId());
         auditService.record("SHOP_STAFF_INVITE", "SHOP", shopId,
-                "userId=" + target.getId() + ", role=" + role.getCode(), WebUtils.currentIp());
+                "userId=" + target.getId() + ", roles=" + distinctCodes + ", status=INVITED", WebUtils.currentIp());
         return shopStaffMapper.findByShopAndUser(shopId, target.getId());
     }
 
+    /** 当前用户收到的待确认店铺邀请 */
+    public List<Map<String, Object>> myInvitations(Long userId) {
+        return shopStaffMapper.listInvitationsByUser(userId).stream().map(staff -> {
+            Map<String, Object> item = toStaffItem(staff);
+            item.put("shopId", staff.getShopId());
+            item.put("shopName", staff.getShopName());
+            return item;
+        }).toList();
+    }
+
+    @Transactional
+    public void respondInvitation(Long userId, Long staffId, boolean accept) {
+        ShopStaff staff = shopStaffMapper.findById(staffId);
+        if (staff == null || !userId.equals(staff.getUserId()) || !"INVITED".equals(staff.getStatus())) {
+            throw new BusinessException("邀请不存在或已处理");
+        }
+        staff.setStatus(accept ? "ACTIVE" : "REMOVED");
+        shopStaffMapper.update(staff);
+        auditService.record(accept ? "SHOP_STAFF_ACCEPT" : "SHOP_STAFF_REJECT", "SHOP", staff.getShopId(),
+                "staffId=" + staffId + ", userId=" + userId, WebUtils.currentIp());
+    }
     public List<Map<String, Object>> listStaff(Long userId, Long shopId) {
         shopAccess.requireShopPermission(userId, shopId, "shop:staff:manage");
         return shopStaffMapper.listByShop(shopId).stream().map(this::toStaffItem).toList();
@@ -237,6 +293,9 @@ public class ShopService {
             staff.setTitle(blankToNull(req.getTitle()));
         }
         if (req.getStatus() != null && !req.getStatus().isBlank()) {
+            if ("INVITED".equals(staff.getStatus()) && "ACTIVE".equals(req.getStatus())) {
+                throw new BusinessException("员工邀请需由被邀请人确认后才能生效");
+            }
             staff.setStatus(req.getStatus());
         }
         shopStaffMapper.update(staff);
@@ -347,6 +406,7 @@ public class ShopService {
         item.put("nickname", staff.getNickname());
         item.put("roleCode", staff.getRoleCode());
         item.put("roleName", staff.getRoleName());
+        item.put("roleNames", staff.getRoleNames() == null || staff.getRoleNames().isBlank() ? staff.getRoleName() : staff.getRoleNames());
         item.put("title", staff.getTitle());
         item.put("status", staff.getStatus());
         item.put("createdAt", staff.getCreatedAt());

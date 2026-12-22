@@ -1,4 +1,4 @@
-﻿import axios from 'axios'
+import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { appConfig } from '../config'
 
@@ -48,7 +48,8 @@ http.interceptors.response.use(
   },
   (error) => {
     const status = error.response?.status
-    const message = error.response?.data?.message || error.message || '网络请求失败'
+    const rawMsg = error.response?.data?.message || error.message || ''
+    const message = (!error.response && /timeout/i.test(rawMsg)) ? '请求超时，请检查网络后重试' : (rawMsg || '网络请求失败')
     const isLoginRequest = String(error.config?.url || '').includes('/auth/login')
     if (status === 401 && !isLoginRequest) {
       // 登录失效：同一时刻多个并发接口只提示一次，并触发一次统一重登引导

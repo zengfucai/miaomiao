@@ -8,8 +8,11 @@ import { operationApi, orderApi, walletApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
+import { useUserStore } from '../../stores/user'
+import { formatTime } from '../../utils/format'
 
 const route = useRoute()
+const store = useUserStore()
 const router = useRouter()
 
 const loading = ref(true)
@@ -39,9 +42,6 @@ async function loadWallet () {
   }
 }
 
-function notOpenMethod (name) {
-  ElMessage.warning('该支付方式暂未开放，请选择喵币支付')
-}
 
 async function payWallet () {
   if (paying.value) return
@@ -89,12 +89,36 @@ async function guideRechargeWallet () {
     router.push({ path: '/wallet/recharge', query: { redirect: `/orders/${order.value.id}` } })
   } catch (e) {}
 }
+const invoiceVisible = ref(false)
+const invoiceSubmitting = ref(false)
+const invoiceForm = reactive({ title: '', taxNo: '', email: '' })
+function openInvoice () {
+  invoiceForm.title = store.user?.nickname || store.user?.username || ''
+  invoiceForm.taxNo = ''
+  invoiceForm.email = store.user?.email || ''
+  invoiceVisible.value = true
+}
+async function submitInvoice () {
+  if (!invoiceForm.title.trim()) { ElMessage.warning('请填写发票抬头'); return }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(invoiceForm.email.trim())) { ElMessage.warning('请填写正确的接收邮箱'); return }
+  invoiceSubmitting.value = true
+  try {
+    await orderApi.applyInvoice(order.value.id, { ...invoiceForm })
+    ElMessage.success('发票申请已提交')
+    invoiceVisible.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.message || '申请失败')
+  } finally {
+    invoiceSubmitting.value = false
+  }
+}
 const statusMeta = {
   PENDING_PAYMENT: { text: '待支付', type: 'warning', icon: '待', desc: '请在倒计时结束前完成支付，超时订单将自动取消' },
   PAID: { text: '已支付 · 待发货', type: 'success', icon: '付', desc: '支付成功！商家正在备货，发货后可在此查看包裹物流与预计送达进度' },
   SHIPPED: { text: '已发货', type: 'primary', icon: '运', desc: '商家已发货，请注意查收包裹；收到货后请及时确认收货，超时将自动确认' },
   COMPLETED: { text: '已完成', type: 'success', icon: '成', desc: '订单已完成，感谢您的支持！如有问题可在商品上申请售后' },
-  REFUNDED: { text: '已退款', type: 'info', icon: '退', desc: '订单已全部退款，款项已模拟原路退回' },
+  REFUNDED: { text: '已退款', type: 'info', icon: '退', desc: '订单已全部退款，款项已退回喵币钱包' },
   CANCELLED: { text: '已取消', type: 'info', icon: '消', desc: '订单已取消，占用的库存已释放' }
 }
 
@@ -459,22 +483,6 @@ onBeforeUnmount(() => {
               {{ paying ? '支付中...' : '立即支付' }}
             </MmButton>
           </div>
-          <div class="pay-method not-open" @click="notOpenMethod('WECHAT')">
-            <div class="pm-icon"></div>
-            <div class="pm-info">
-              <div class="pm-name">微信支付 <span class="pm-tag-soon">暂未开放</span></div>
-              <div class="pm-desc">第三方支付接口暂未接入，敬请期待</div>
-            </div>
-            <el-button plain round @click.stop="notOpenMethod('WECHAT')">暂未开放</el-button>
-          </div>
-          <div class="pay-method not-open" @click="notOpenMethod('ALIPAY')">
-            <div class="pm-icon"></div>
-            <div class="pm-info">
-              <div class="pm-name">支付宝支付 <span class="pm-tag-soon">暂未开放</span></div>
-              <div class="pm-desc">第三方支付接口暂未接入，敬请期待</div>
-            </div>
-            <el-button plain round @click.stop="notOpenMethod('ALIPAY')">暂未开放</el-button>
-          </div>
         </div>
         <div class="pay-footer">
           <el-button text type="danger" :loading="cancelling" @click="cancelOrder">取消订单</el-button>
@@ -661,6 +669,16 @@ onBeforeUnmount(() => {
               <div v-if="order.paidAt"><span>支付时间</span><span>{{ order.paidAt.replace('T', ' ') }}</span></div>
               <div v-if="order.paymentMethod"><span>支付方式</span><span>{{ order.paymentMethodText }}</span></div>
             </div>
+            <div v-if="order.invoice && order.invoice.title" class="invoice-box">
+              <div class="inv-title">电子发票已申请</div>
+              <div class="meta-lines">
+                <div><span>发票抬头</span><span>{{ order.invoice.title }}</span></div>
+                <div v-if="order.invoice.taxNo"><span>税号</span><span>{{ order.invoice.taxNo }}</span></div>
+                <div><span>接收邮箱</span><span>{{ order.invoice.email }}</span></div>
+                <div><span>申请时间</span><span>{{ formatTime(order.invoice.appliedAt) }}</span></div>
+              </div>
+            </div>
+            <el-button v-else-if="['PAID','SHIPPED','COMPLETED'].includes(order.status)" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
           </div>
 
           <div class="mm-card" v-if="order.payments && order.payments.length">
@@ -688,7 +706,7 @@ onBeforeUnmount(() => {
                 <span class="rf-no">{{ r.refundNo }}</span>
                 <span class="rf-amount">¥{{ Number(r.amount).toFixed(2) }}</span>
               </div>
-              <div class="rf-line"><span>退款方式</span><span>模拟原路退回 · 即时到账</span></div>
+              <div class="rf-line"><span>退款方式</span><span>退回喵币钱包 · 即时到账</span></div>
               <div v-if="r.remark" class="rf-line"><span>说明</span><span>{{ r.remark }}</span></div>
               <div class="rf-time">{{ r.createdAt?.replace('T', ' ') }}</div>
             </div>
@@ -696,6 +714,26 @@ onBeforeUnmount(() => {
         </aside>
       </div>
     </template>
+
+    <!-- 申请发票弹窗 -->
+    <el-dialog v-model="invoiceVisible" title="申请电子发票" width="460px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="发票抬头" required>
+          <el-input v-model="invoiceForm.title" maxlength="100" placeholder="个人姓名或企业名称" />
+        </el-form-item>
+        <el-form-item label="纳税人识别号（企业抬头选填）">
+          <el-input v-model="invoiceForm.taxNo" maxlength="30" placeholder="企业报销建议填写" />
+        </el-form-item>
+        <el-form-item label="接收邮箱" required>
+          <el-input v-model="invoiceForm.email" maxlength="100" placeholder="电子发票将发送至该邮箱" />
+        </el-form-item>
+      </el-form>
+      <div class="mm-muted">发票金额按订单实付金额开具，申请后可在本页面查看申请记录。</div>
+      <template #footer>
+        <el-button @click="invoiceVisible = false">取消</el-button>
+        <el-button type="primary" :loading="invoiceSubmitting" @click="submitInvoice">提交申请</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 申请售后弹窗 -->
     <el-dialog v-model="asDialog" title=" 申请售后" width="520px" append-to-body>
@@ -727,7 +765,7 @@ onBeforeUnmount(() => {
           <el-input v-model="asForm.description" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="补充说明问题情况，便于商家核实" />
         </el-form-item>
         <el-form-item label="凭证说明（选填）">
-          <el-input v-model="asForm.evidence" maxlength="200" placeholder="可描述照片/聊天记录等凭证情况（演示环境无需上传图片）" />
+          <el-input v-model="asForm.evidence" maxlength="200" placeholder="可描述照片/聊天记录等凭证情况（可补充文字说明，无需上传图片）" />
         </el-form-item>
       </el-form>
       <div class="as-refund-tip">
@@ -735,7 +773,7 @@ onBeforeUnmount(() => {
           换货：商家同意后买家寄回商品，商家确认收货并重新寄出换货商品，不产生退款。
         </template>
         <template v-else>
-          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（单价 × 数量）。{{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后立即模拟原路退回。' }}
+          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（单价 × 数量）。{{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后款项将退回您的喵币钱包。' }}
         </template>
       </div>
       <template #footer>
@@ -774,6 +812,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.invoice-box { margin-top: 14px; padding: 12px; border-radius: 10px; background: #fff7f2; border: 1px solid #ffe3d4; }
+.inv-title { font-weight: 700; margin-bottom: 6px; color: #ff6b35; }
+
 .order-steps { display: flex; align-items: center; gap: 12px; padding: 16px 22px; margin-bottom: 14px; }
 .os-step { display: flex; align-items: center; gap: 8px; color: var(--mm-text-3); font-size: 14px; }
 .os-step b { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--mm-bg-subtle); color: var(--mm-text-3); }

@@ -17,7 +17,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/orders")
 @RequiredArgsConstructor
-@RequirePermission("admin:overview:view")
+@RequirePermission("admin:order:manage")
 public class AdminOrderController {
 
     private final JdbcTemplate jdbc;

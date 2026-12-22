@@ -11,8 +11,7 @@ const store = useUserStore()
 
 const formRef = ref()
 const loading = ref(false)
-const mode = ref('password')
-const form = reactive({ username: '', password: '' })
+const form = reactive({ username: '', password: '', rememberMe: true })
 const rules = {
   username: [{ required: true, message: '请输入商家账号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入登录密码', trigger: 'blur' }]
@@ -26,13 +25,6 @@ function safeRedirect () {
   return target
 }
 
-function handleForgot () {
-  ElMessage.info('请联系平台管理员重置密码')
-}
-
-function handleSms () {
-  mode.value = 'sms'
-}
 
 async function submit () {
   if (loading.value) return
@@ -108,30 +100,7 @@ async function submit () {
             <h1>欢迎回来</h1>
             <p>登录喵喵购物商家工作台，管理店铺、商品与订单</p>
           </div>
-          <div class="login-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              class="login-tab"
-              :class="{ active: mode === 'password' }"
-              :aria-selected="mode === 'password'"
-              @click="mode = 'password'"
-            >
-              密码登录
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="login-tab"
-              :class="{ active: mode === 'sms' }"
-              :aria-selected="mode === 'sms'"
-              @click="handleSms"
-            >
-              短信登录
-            </button>
-          </div>
-
-          <template v-if="mode === 'password'">
+          <template>
             <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="ma-form" @keyup.enter="submit">
               <el-form-item prop="username">
                 <el-input
@@ -154,9 +123,12 @@ async function submit () {
                 />
               </el-form-item>
 
-              <div class="form-assist">
-                <span class="keep-tip"><i />登录状态保持 30 天</span>
-                <button type="button" class="text-btn" @click="handleForgot">忘记密码？</button>
+              <div class="form-assist" style="justify-content: space-between; align-items: center">
+                <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+                  <input v-model="form.rememberMe" type="checkbox" style="accent-color: var(--mm-color-primary)" />
+                  <span class="keep-tip">保持登录 30 天（公共设备请取消勾选）</span>
+                </label>
+                <router-link to="/forgot-password" class="text-btn">忘记密码？</router-link>
               </div>
 
               <el-button type="primary" size="large" class="ma-submit" :loading="loading" :disabled="loading" @click="submit">
@@ -170,12 +142,6 @@ async function submit () {
             </div>
           </template>
 
-          <div v-else class="sms-panel">
-            <div class="sms-icon" aria-hidden="true">信</div>
-            <div class="sms-title">短信验证码登录暂未开放</div>
-            <p>当前商家端支持账号密码登录，后续接入短信服务后会在这里开放手机号验证码登录。</p>
-            <el-button type="primary" size="large" class="ma-submit" @click="mode = 'password'">返回密码登录</el-button>
-          </div>
         </section>
       </div>
     </main>

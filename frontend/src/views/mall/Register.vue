@@ -1,10 +1,12 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { authApi } from '../../api'
+import { useUserStore } from '../../stores/user'
 
 const router = useRouter()
+const store = useUserStore()
 const route = useRoute()
 const formRef = ref()
 const loading = ref(false)
@@ -15,8 +17,22 @@ const form = reactive({
   confirmPassword: '',
   nickname: '',
   phone: '',
-  email: ''
+  email: '',
+  captchaAnswer: '',
+  agreed: false
 })
+const captchaId = ref('')
+const captchaQuestion = ref('')
+async function loadCaptcha () {
+  try {
+    const data = await authApi.captcha()
+    captchaId.value = data.captchaId
+    captchaQuestion.value = data.question
+  } catch (e) {
+    captchaQuestion.value = '验证码加载失败，请点击刷新'
+  }
+}
+onMounted(loadCaptcha)
 
 const rules = {
   username: [
@@ -41,7 +57,8 @@ const rules = {
     }
   ],
   phone: [{ pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确', trigger: 'blur' }],
-  email: [{ type: 'email', message: '邮箱格式不正确', trigger: 'blur' }]
+  email: [{ type: 'email', message: '邮箱格式不正确', trigger: 'blur' }],
+  captchaAnswer: [{ required: true, message: '请输入验证码', trigger: 'blur' }]
 }
 
 const isMerchantReg = computed(() => form.roleType === 'MERCHANT')
@@ -53,6 +70,10 @@ async function submit () {
   } catch (e) {
     return
   }
+  if (!form.agreed) {
+    ElMessage.warning('请先阅读并同意用户注册协议与隐私政策')
+    return
+  }
   loading.value = true
   try {
     await authApi.register({
@@ -61,15 +82,18 @@ async function submit () {
       nickname: form.nickname,
       phone: form.phone,
       email: form.email,
-      roleType: form.roleType
+      roleType: form.roleType,
+      captchaId: captchaId.value,
+      captchaAnswer: form.captchaAnswer,
+      agreed: form.agreed
     })
-    ElMessage.success(isMerchantReg.value ? '商家账号注册成功，请登录' : '注册成功，请登录')
+    await store.login({ username: form.username, password: form.password, rememberMe: true })
+    if (isMerchantReg.value) await store.fetchMerchant()
+    ElMessage.success('注册成功，已为您自动登录')
     const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') && !route.query.redirect.startsWith('//') ? route.query.redirect : undefined
-    router.push({
-      path: isMerchantReg.value ? '/merchant/login' : '/login',
-      query: redirect ? { redirect } : {}
-    })
+    router.replace(redirect || (isMerchantReg.value ? '/merchant/apply' : '/'))
   } catch (e) {
+    loadCaptcha()
     ElMessage.error(e?.message || '注册失败，请稍后再试')
   } finally {
     loading.value = false
@@ -141,6 +165,18 @@ async function submit () {
           <el-form-item label="邮箱" prop="email">
             <el-input v-model="form.email" placeholder="选填" size="large" />
           </el-form-item>
+          <el-form-item label="验证码" prop="captchaAnswer">
+            <div class="captcha-row" style="display: flex; gap: 10px; width: 100%; align-items: center">
+              <el-input v-model="form.captchaAnswer" placeholder="请输入计算结果" size="large" maxlength="4" />
+              <button type="button" class="captcha-box" title="点击刷新验证码" @click="loadCaptcha">{{ captchaQuestion || '加载中…' }}</button>
+            </div>
+          </el-form-item>
+          <el-form-item>
+            <label style="display: inline-flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 1.5">
+              <input v-model="form.agreed" type="checkbox" style="margin-top: 3px; accent-color: var(--mm-color-primary)" />
+              <span>我已阅读并同意<a href="/agreement" target="_blank" style="color: var(--mm-color-primary)">《用户注册协议》</a>与<a href="/privacy" target="_blank" style="color: var(--mm-color-primary)">《隐私政策》</a></span>
+            </label>
+          </el-form-item>
           <el-button type="primary" size="large" class="submit" :loading="loading" :disabled="loading" @click="submit">
             {{ loading ? '注册中...' : '注 册' }}
           </el-button>
@@ -155,6 +191,7 @@ async function submit () {
 </template>
 
 <style scoped>
+.captcha-box { min-width: 130px; height: 40px; border: 1px solid var(--mm-border); border-radius: var(--mm-radius-sm); background: var(--mm-bg-page); font-weight: 700; font-size: 16px; cursor: pointer; color: var(--mm-text-1); }
 .auth-page {
   min-height: 100vh;
   display: flex;

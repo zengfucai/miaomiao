@@ -18,7 +18,7 @@ public class AdminRiskController {
     private final JdbcTemplate jdbc;
 
     @GetMapping("/overview")
-    @RequirePermission("admin:overview:view")
+    @RequirePermission("admin:system:manage")
     public ApiResponse<Map<String, Object>> overview() {
         List<Map<String, Object>> alerts = new ArrayList<>();
 

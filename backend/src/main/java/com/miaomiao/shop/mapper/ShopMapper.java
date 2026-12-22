@@ -20,6 +20,9 @@ public interface ShopMapper {
     @Select("SELECT s.*, m.merchant_name FROM shop s JOIN merchant m ON m.id = s.merchant_id WHERE s.id = #{id}")
     Shop findById(Long id);
 
+    @Select("SELECT * FROM shop WHERE merchant_id = #{merchantId} AND shop_name = #{shopName} ORDER BY id LIMIT 1")
+    Shop findByMerchantAndName(@Param("merchantId") Long merchantId, @Param("shopName") String shopName);
+
     @Select("""
             SELECT s.*, m.merchant_name
             FROM shop s JOIN merchant m ON m.id = s.merchant_id

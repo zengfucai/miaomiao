@@ -32,12 +32,10 @@ const myCoupons = ref([])
 const couponsLoading = ref(false)
 const selectedCouponId = ref(null)
 
-// 支付方式：喵币支付已开放，微信/支付宝暂未开放
+// 支付方式：当前开放喵币支付
 const payMethod = ref('WALLET')
 const payMethods = [
-  { key: 'WALLET', name: '喵币支付', icon: '币', desc: '1 喵币 = 1 元，余额直接抵扣' },
-  { key: 'WECHAT', name: '微信支付', icon: '微', desc: '暂未开放', disabled: true },
-  { key: 'ALIPAY', name: '支付宝支付', icon: '支', desc: '暂未开放', disabled: true }
+  { key: 'WALLET', name: '喵币支付', icon: '币', desc: '1 喵币 = 1 元，余额直接抵扣' }
 ]
 const walletBalance = ref(0)
 const walletLoading = ref(false)
@@ -115,10 +113,7 @@ async function fetchWallet () {
 }
 
 function selectPayMethod (m) {
-  if (m.key !== 'WALLET') {
-    ElMessage.warning('该支付方式暂未开放，请选择喵币支付')
-    return
-  }
+  if (m.key !== 'WALLET') return
   payMethod.value = 'WALLET'
 }
 
@@ -218,10 +213,6 @@ async function submitOrder () {
   }
   if (!shops.value.length) {
     ElMessage.warning('没有可结算的商品')
-    return
-  }
-  if (payMethod.value !== 'WALLET') {
-    ElMessage.warning('该支付方式暂未开放，请选择喵币支付')
     return
   }
   if (!walletLoaded.value) {

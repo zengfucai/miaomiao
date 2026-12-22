@@ -1,4 +1,4 @@
-﻿import { createApp } from 'vue'
+import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
@@ -32,8 +32,9 @@ setUnauthorizedHandler(() => {
   const store = useUserStore(pinia)
   store.clear()
   const path = window.location.pathname
-  const isLoginPage = path === '/login' || path === '/admin/login' || path === '/merchant/login'
-  if (isLoginPage) return
+  const isLoginPage = path === '/login' || path === '/admin/login' || path === '/merchant/login' || path === '/forgot-password' || path === '/register'
+  const isPublicBrowse = path === '/' || path === '/403' || path.startsWith('/products') || path.startsWith('/shops/')
+  if (isLoginPage || isPublicBrowse) return
   redirecting = true
   const full = window.location.pathname + window.location.search
   const target = path.startsWith('/admin')

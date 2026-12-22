@@ -41,7 +41,9 @@ const rules = {
   contactPhone: [
     { required: true, message: '请输入联系电话', trigger: 'blur' },
     { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确', trigger: 'blur' }
-  ]
+  ],
+  licenseNo: [{ required: true, message: '请填写营业执照号或身份证号', trigger: 'blur' }],
+  licenseImage: [{ required: true, message: '请上传营业执照或身份证照片', trigger: 'change' }]
 }
 
 const statusMap = {
@@ -70,6 +72,7 @@ async function uploadLicense (options) {
   try {
     const url = await fileApi.uploadImage(options.file)
     form.licenseImage = url
+    formRef.value?.validateField('licenseImage').catch(() => {})
     ElMessage.success('资质图片上传成功')
     options.onSuccess?.(url)
   } catch (e) {
@@ -162,10 +165,10 @@ onMounted(load)
           <el-form-item label="联系电话" prop="contactPhone">
             <el-input v-model="form.contactPhone" maxlength="11" placeholder="11位手机号" />
           </el-form-item>
-          <el-form-item label="证件号">
-            <el-input v-model="form.licenseNo" placeholder="营业执照号 / 身份证号（选填）" maxlength="64" />
+          <el-form-item label="证件号" prop="licenseNo">
+            <el-input v-model="form.licenseNo" placeholder="营业执照号 / 身份证号（必填）" maxlength="64" />
           </el-form-item>
-          <el-form-item label="资质上传">
+          <el-form-item label="资质上传" prop="licenseImage">
             <div class="license-upload">
               <el-upload :show-file-list="false" :http-request="uploadLicense" accept="image/*">
                 <el-button :loading="licenseUploading">上传营业执照 / 身份证</el-button>

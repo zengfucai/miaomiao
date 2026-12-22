@@ -10,7 +10,7 @@ const store = useUserStore()
 
 const formRef = ref()
 const loading = ref(false)
-const form = reactive({ username: '', password: '' })
+const form = reactive({ username: '', password: '', rememberMe: true })
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
@@ -154,8 +154,12 @@ async function submit () {
           </el-button>
         </el-form>
 
-        <div class="keep-tip" style="justify-content: space-between">
-          <span style="display: inline-flex; align-items: center; gap: 6px"><span class="keep-dot" />登录状态将保持 30 天</span>
+        <div class="keep-tip" style="justify-content: space-between; align-items: center">
+          <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+            <input v-model="form.rememberMe" type="checkbox" style="accent-color: var(--mm-color-primary)" />
+            <span>保持登录 30 天</span>
+            <span class="mm-muted" style="font-size: 12px">（公共设备请取消勾选）</span>
+          </label>
           <router-link to="/forgot-password" class="link">忘记密码？</router-link>
         </div>
 
