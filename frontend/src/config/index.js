@@ -35,7 +35,7 @@ export const appConfig = {
   /** 站点部署基础路径，例如子目录部署时的 /mall/ */
   publicBasePath: normalizeBase(env.VITE_APP_BASE_PATH, '/') || '/',
   /** 请求超时时间（毫秒） */
-  apiTimeout: Number(env.VITE_API_TIMEOUT || 15000)
+  apiTimeout: Number(env.VITE_API_TIMEOUT || 30000)
 }
 
 /** 拼接 API 请求地址（一般由 axios baseURL 处理，特殊场景可直接使用） */
