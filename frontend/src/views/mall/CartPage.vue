@@ -211,7 +211,7 @@ onMounted(() => loadCart())
             <router-link :to="`/shops/${shop.shopId}`" class="group-shop-name">
               <span class="shop-icon" aria-hidden="true">🏪</span>{{ shop.shopName }}
             </router-link>
-            <span class="group-count">{{ shop.items.length }} 件商品</span>
+            <span class="group-count">{{ shop.items.reduce((s, i) => s + (Number(i.quantity) || 0), 0) }} 件商品</span>
           </div>
 
           <div class="cart-items">
@@ -323,7 +323,7 @@ onMounted(() => loadCart())
             :disabled="!cart.selectedItemCount"
             @click="checkout"
           >
-            去结算{{ cart.selectedItemCount ? `(${cart.selectedItemCount})` : '' }}
+            去结算{{ cart.selectedQuantity ? `(${cart.selectedQuantity})` : '' }}
           </MmButton>
         </div>
       </div>
