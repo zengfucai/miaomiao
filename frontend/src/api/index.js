@@ -198,6 +198,12 @@ export const adminApi = {
   auditLogs (params) {
     return http.get('/admin/audit-logs', { params })
   },
+  auditAlerts () {
+    return http.get('/admin/audit-logs/alerts')
+  },
+  exportAuditLogs (params) {
+    return http.get('/admin/audit-logs/export', { params, responseType: 'blob' })
+  },
   loginLogs () {
     return http.get('/admin/login-logs')
   }

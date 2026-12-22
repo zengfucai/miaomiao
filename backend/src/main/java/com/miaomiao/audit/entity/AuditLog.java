@@ -14,6 +14,8 @@ public class AuditLog {
     private String targetType;
     private String targetId;
     private String detail;
+    private String beforeValue;
+    private String afterValue;
     private String ip;
     private LocalDateTime createdAt;
 }

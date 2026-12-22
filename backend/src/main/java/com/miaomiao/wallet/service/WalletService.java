@@ -477,7 +477,8 @@ public class WalletService {
 
         auditService.record("WALLET_ADJUST", "USER", userId,
                 "direction=" + dir + ", amount=" + fmt(amt) + ", balanceAfter=" + fmt(balanceAfter)
-                        + ", reason=" + r + ", relatedNo=" + relatedNo, WebUtils.currentIp());
+                        + ", reason=" + r + ", relatedNo=" + relatedNo, WebUtils.currentIp(),
+                "balance=" + fmt(balanceBefore), "balance=" + fmt(balanceAfter));
         notify(userId, "WALLET", "喵币账户变动通知",
                 "管理员已为您" + ("ADD".equals(dir) ? "增加" : "扣减") + " ¥" + fmt(amt)
                         + " 喵币，原因：" + r + "，当前余额 ¥" + fmt(balanceAfter), null);

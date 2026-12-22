@@ -10,7 +10,7 @@ const store = useUserStore()
 
 const formRef = ref()
 const loading = ref(false)
-const form = reactive({ username: '', password: '', rememberMe: false })
+const form = reactive({ username: '', password: '', rememberMe: false, rememberDays: 30 })
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
@@ -61,7 +61,7 @@ async function submit () {
     const currentPortal = portal.value
 
     if (currentPortal === 'admin') {
-      if (!store.hasPermission('admin:overview:view')) {
+      if (!store.isPlatformUser) {
         await store.logout()
         ElMessage.error('该账号没有平台后台权限，请使用管理员账号登录')
         return
@@ -88,7 +88,7 @@ async function submit () {
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
     if (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) {
       router.push(redirect)
-    } else if (store.hasPermission('admin:overview:view')) {
+    } else if (store.isPlatformUser) {
       router.push('/admin')
     } else if (store.isMerchant) {
       router.push('/merchant/shops')
@@ -157,9 +157,14 @@ async function submit () {
         <div class="keep-tip" style="justify-content: space-between; align-items: center">
           <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
             <input v-model="form.rememberMe" type="checkbox" style="accent-color: var(--mm-color-primary)" />
-            <span>保持登录 30 天</span>
+            <span>保持登录</span>
             <span class="mm-muted" style="font-size: 12px">（公共设备请取消勾选）</span>
           </label>
+          <el-select v-if="form.rememberMe" v-model="form.rememberDays" size="small" style="width: 96px">
+            <el-option :value="7" label="7 天" />
+            <el-option :value="30" label="30 天" />
+            <el-option :value="90" label="90 天" />
+          </el-select>
           <router-link to="/forgot-password" class="link">忘记密码？</router-link>
         </div>
 

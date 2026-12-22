@@ -9,8 +9,10 @@ import java.util.List;
 public interface AuditLogMapper {
 
     @Insert("""
-            INSERT INTO audit_log(operator_id, operator_name, action, target_type, target_id, detail, ip)
-            VALUES(#{operatorId}, #{operatorName}, #{action}, #{targetType}, #{targetId}, #{detail}, #{ip})
+            INSERT INTO audit_log(operator_id, operator_name, action, target_type, target_id, detail,
+                                  before_value, after_value, ip)
+            VALUES(#{operatorId}, #{operatorName}, #{action}, #{targetType}, #{targetId}, #{detail},
+                   #{beforeValue}, #{afterValue}, #{ip})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(AuditLog log);
@@ -41,4 +43,16 @@ public interface AuditLogMapper {
             </script>
             """)
     long countSearch(@Param("action") String action, @Param("operatorId") Long operatorId);
+
+    @Select("""
+            SELECT action, COUNT(*) AS count
+            FROM audit_log
+            WHERE created_at >= #{since}
+              AND action IN ('ORDER_FORCE_REFUND', 'WALLET_ADJUST', 'USER_STATUS_UPDATE',
+                             'USER_ROLE_ASSIGN', 'ROLE_PERMISSION_UPDATE', 'PRODUCT_FREEZE',
+                             'RECHARGE_APPROVE', 'RECHARGE_REJECT')
+            GROUP BY action
+            ORDER BY count DESC
+            """)
+    List<java.util.Map<String, Object>> riskCounts(@Param("since") java.time.LocalDateTime since);
 }

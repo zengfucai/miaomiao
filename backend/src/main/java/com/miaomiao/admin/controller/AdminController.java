@@ -19,9 +19,13 @@ import com.miaomiao.user.mapper.UserMapper;
 import com.miaomiao.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -218,6 +222,23 @@ public class AdminController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(auditService.search(action, null, page, size));
+    }
+
+    @GetMapping("/audit-logs/export")
+    @RequirePermission("admin:audit:view")
+    public ResponseEntity<byte[]> exportAuditLogs(@RequestParam(required = false) String action) {
+        byte[] content = auditService.exportCsv(action).getBytes(StandardCharsets.UTF_8);
+        String filename = "audit-logs-" + java.time.LocalDate.now() + ".csv";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(content);
+    }
+
+    @GetMapping("/audit-logs/alerts")
+    @RequirePermission("admin:audit:view")
+    public ApiResponse<List<Map<String, Object>>> auditAlerts() {
+        return ApiResponse.ok(auditService.alerts());
     }
 
     @GetMapping("/login-logs")

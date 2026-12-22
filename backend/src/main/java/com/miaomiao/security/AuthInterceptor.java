@@ -55,23 +55,41 @@ public class AuthInterceptor implements HandlerInterceptor {
                 }
             }
             userId = sessionTokenService.resolveAdmin(token);
+            if (userId == null && token == null && session != null) {
+                Object userIdObj = session.getAttribute("userId");
+                if (userIdObj != null) {
+                    userId = Long.valueOf(userIdObj.toString());
+                    sid = session.getId();
+                }
+            } else if (userId != null) {
+                sid = token;
+            }
             if (userId == null) {
                 throw new UnauthorizedException("请先登录管理员账号");
             }
-            sid = token;
             if (sessionRegistryService.isKicked(userId, sid)) {
                 sessionTokenService.revokeAdmin(token);
                 throw new UnauthorizedException("该设备已被下线，请重新登录");
             }
         } else {
-            Object userIdObj = session == null ? null : session.getAttribute("userId");
-            if (userIdObj == null) {
-                throw new UnauthorizedException("请先登录");
+            String mallToken = readCookie(request, SessionTokenService.MALL_COOKIE);
+            Long tokenUserId = sessionTokenService.resolveMall(mallToken);
+            if (tokenUserId != null) {
+                userId = tokenUserId;
+                sid = mallToken;
+            } else if (mallToken == null) {
+                Object userIdObj = session == null ? null : session.getAttribute("userId");
+                if (userIdObj != null) {
+                    userId = Long.valueOf(userIdObj.toString());
+                    sid = session.getId();
+                }
             }
-            userId = Long.valueOf(userIdObj.toString());
-            sid = session.getId();
+            if (userId == null) {
+                throw new UnauthorizedException("登录已失效，请重新登录");
+            }
             if (sessionRegistryService.isKicked(userId, sid)) {
-                session.invalidate();
+                if (mallToken != null) sessionTokenService.revokeMall(mallToken);
+                if (session != null) session.invalidate();
                 throw new UnauthorizedException("该设备已被下线，请重新登录");
             }
         }
@@ -79,6 +97,9 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (loginUser == null) {
             if (!adminPortal && session != null) session.invalidate();
             throw new UnauthorizedException("账号不存在或已被禁用");
+        }
+        if (adminPortal && !isPlatformUser(loginUser)) {
+            throw new ForbiddenException("该账号没有平台后台权限");
         }
         AuthContext.set(loginUser);
         // 兼容旧会话：首次认证时补登记设备，便于后续设备管理
@@ -98,6 +119,25 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new ForbiddenException("删除数据仅超级管理员可执行");
         }
         return true;
+    }
+
+    private String readCookie(HttpServletRequest request, String name) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) return null;
+        for (Cookie c : cookies) {
+            if (name.equals(c.getName())) return c.getValue();
+        }
+        return null;
+    }
+
+    private boolean isPlatformUser(LoginUser user) {
+        if (user == null) return false;
+        if (user.hasRole("SUPER_ADMIN") || user.hasRole("ADMIN")
+                || user.hasRole("OPERATOR") || user.hasRole("FINANCE")) {
+            return true;
+        }
+        return user.getPermissions() != null
+                && user.getPermissions().stream().anyMatch(p -> p != null && p.startsWith("admin:"));
     }
 
     @Override

@@ -84,7 +84,7 @@ onMounted(async () => {
         <h2 class="mm-title">平台数据看板</h2>
         <div class="mm-muted">交易、用户与店铺经营概况</div>
       </div>
-      <el-button v-if="dash" :loading="exporting" type="primary" plain round @click="exportFinance">导出本月对账 CSV</el-button>
+      <el-button v-if="dash && store.hasPermission('admin:finance:manage')" :loading="exporting" type="primary" plain round @click="exportFinance">导出本月对账 CSV</el-button>
     </div>
 
     <div v-if="loading" class="mm-card"><MmSkeleton type="list" :count="5" /></div>

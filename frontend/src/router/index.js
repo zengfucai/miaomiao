@@ -5,6 +5,30 @@ import { authApi } from '../api'
 
 let adminElevated = false
 
+const adminLanding = [
+  ['/admin', 'admin:overview:view'],
+  ['/admin/operation', 'admin:operation:manage'],
+  ['/admin/orders', 'admin:order:manage'],
+  ['/admin/aftersales', 'admin:aftersale:manage'],
+  ['/admin/finance', 'admin:finance:manage'],
+  ['/admin/wallet-recharges', 'admin:finance:manage'],
+  ['/admin/wallet-users', 'admin:wallet:adjust'],
+  ['/admin/users', 'admin:user:manage'],
+  ['/admin/merchants', 'admin:merchant:review'],
+  ['/admin/shops', 'admin:shop:manage'],
+  ['/admin/products', 'admin:product:review'],
+  ['/admin/categories', 'admin:category:manage'],
+  ['/admin/brands', 'admin:brand:manage'],
+  ['/admin/roles', 'admin:role:manage'],
+  ['/admin/audit-logs', 'admin:audit:view'],
+  ['/admin/risk', 'admin:system:manage']
+]
+
+function firstAdminPath (store) {
+  const hit = adminLanding.find(([, permission]) => store.hasPermission(permission))
+  return hit ? hit[0] : ''
+}
+
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/mall/Login.vue'), meta: { public: true, portal: 'mall' } },
   { path: '/register', name: 'register', component: () => import('../views/mall/Register.vue'), meta: { public: true, portal: 'mall' } },
@@ -56,9 +80,9 @@ const routes = [
   {
     path: '/admin',
     component: () => import('../layouts/AdminLayout.vue'),
-    meta: { requiresPermission: 'admin:overview:view' },
+    meta: {},
     children: [
-      { path: '', name: 'adminOverview', component: () => import('../views/admin/Overview.vue') },
+      { path: '', name: 'adminOverview', component: () => import('../views/admin/Overview.vue'), meta: { permission: 'admin:overview:view' } },
       { path: 'users', name: 'adminUsers', component: () => import('../views/admin/Users.vue'), meta: { permission: 'admin:user:manage' } },
       { path: 'merchants', name: 'adminMerchants', component: () => import('../views/admin/Merchants.vue'), meta: { permission: 'admin:merchant:review' } },
       { path: 'shops', name: 'adminShops', component: () => import('../views/admin/Shops.vue'), meta: { permission: 'admin:shop:manage' } },
@@ -89,6 +113,10 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const store = useUserStore()
   await store.fetchMe()
+  if (to.path === '/admin' && store.isPlatformUser && !store.hasPermission('admin:overview:view')) {
+    const target = firstAdminPath(store)
+    if (target && target !== '/admin') return target
+  }
 
   if (to.meta.public) {
     return true
@@ -120,15 +148,29 @@ router.beforeEach(async (to) => {
       adminElevated = true
     } catch (e) { /* ignore */ }
   }
-  const required = to.meta.requiresPermission || to.meta.permission
-  if (required && !store.hasPermission(required)) {
-    if (to.matched.some((r) => r.meta.requiresPermission)) {
-      if (store.hasPermission('admin:overview:view')) return { path: '/403', query: { from: to.fullPath } }
+  const requiredList = to.matched.flatMap((r) => [r.meta.requiresPermission, r.meta.permission]).filter(Boolean)
+  const missing = requiredList.find((p) => !store.hasPermission(p))
+  if (missing) {
+    if (to.path.startsWith('/admin') || requiredList.length) {
+      if (store.isPlatformUser) return { path: '/403', query: { from: to.fullPath } }
       return { path: '/admin/login' }
     }
     return { path: '/' }
   }
   return true
+})
+
+// 角色直达：运营/财务等没有总览权限的账号进入后台时落到自己第一个有权限的页面
+router.beforeEach((to) => {
+  const store = useUserStore()
+  if (to.path === '/admin/login' && store.isPlatformUser) {
+    const target = firstAdminPath(store)
+    if (target) return target
+  }
+  if (to.path === '/admin' && store.isPlatformUser && !store.hasPermission('admin:overview:view')) {
+    const target = firstAdminPath(store)
+    if (target && target !== '/admin') return target
+  }
 })
 
 export default router

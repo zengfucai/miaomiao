@@ -27,7 +27,6 @@ public class SessionRegistryService {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
 
-    private static final Duration REMEMBER_TTL = Duration.ofDays(30);
     private static final Duration SHORT_TTL = Duration.ofHours(2);
     private static final Duration KICK_TTL = Duration.ofDays(31);
 
@@ -40,17 +39,24 @@ public class SessionRegistryService {
     }
 
     public void register(Long userId, String sid, String type, boolean remember, String ip, String userAgent) {
+        register(userId, sid, type, remember, 30, ip, userAgent);
+    }
+
+    public void register(Long userId, String sid, String type, boolean remember, int rememberDays,
+                         String ip, String userAgent) {
         try {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("sid", sid);
             data.put("type", type);
             data.put("remember", remember);
+            data.put("rememberDays", remember ? rememberDays : 0);
             data.put("ip", ip);
             data.put("userAgent", userAgent);
             data.put("device", deviceLabel(userAgent));
             data.put("loginAt", LocalDateTime.now().toString());
-            redis.opsForValue().set(sessionKey(userId, sid), objectMapper.writeValueAsString(data),
-                    remember ? REMEMBER_TTL : SHORT_TTL);
+            int days = Math.max(1, Math.min(rememberDays <= 0 ? 30 : rememberDays, 365));
+            Duration ttl = remember ? Duration.ofDays(days) : SHORT_TTL;
+            redis.opsForValue().set(sessionKey(userId, sid), objectMapper.writeValueAsString(data), ttl);
         } catch (Exception ignored) {
             // 设备登记失败不影响正常登录
         }

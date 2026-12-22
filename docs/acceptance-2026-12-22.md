@@ -5,7 +5,7 @@
 ## 一、环境
 
 - 后端：Spring Boot 3.5.x / Java 17 / `SPRING_PROFILES_ACTIVE=dev`，`http://localhost:8080`
-- 前端：Vue 3 + Vite，`http://localhost:5173`
+- 前端：Vue 3 + Vite，`http://localhost:5173`（本轮本机 5173 被占用，实际使用 `http://127.0.0.1:5174`）
 - MySQL 8：`127.0.0.1:3306/miaomiao`
 - Redis 7：Docker 容器 `redis-dev`，`127.0.0.1:6379`
 - 上传目录：`local-uploads`（`MM_UPLOAD_DIR`）
@@ -38,17 +38,26 @@
 | 19 | 结算发票 | 结算页勾选“开具电子发票”，填抬头/税号/邮箱提交 | 通过。订单 303 落库 `invoice_title/invoice_tax_no/invoice_email`；抬头为空会前端拦截；测试后订单已取消 |
 | 19 | 商家批量/库存 | 商家商品列表选择商品、查看库存、批量按钮 | 通过。列表返回真实 `stockAvailable`（119/100）；勾选后批量上架/下架可用；库存 ≤5 显示红色标签与预警 |
 | 19 | 装修可视化 | 后台“首页装修”编辑卡片、实时预览、保存、撤销；商城首页验证 | 通过。原 JSON 文本框已替换为可视化行编辑；保存后首页卡片副标题即时更新；撤销恢复上次保存；首页卡片只允许站内链接，异常链接回退 `/products` |
+| 13 | 会话统一/退出 | 前台不勾保持登录登录 → 查 `Set-Cookie`；勾选 7 天再登录；只带 `MM_MALL_TOKEN` 访问 `/api/auth/me`；后台登录后只带 `JSESSIONID` 访问 `/api/auth/me` 与 `/api/admin/audit-logs`；后台退出后回商城查身份；退出/踢设备后拿旧 token 再访问 | 通过。不勾选只下发无 `Max-Age` 的 `JSESSIONID` 并清空 `MM_MALL_TOKEN`；勾 7 天时 `MM_MALL_TOKEN` 为 `Max-Age=604800`，`JSESSIONID` 仍为会话级；只带长期 token 可恢复登录；后台登录后商城同账号，后台退出后商城立即变游客；旧 token 在退出/踢设备后返回 401 |
+| 13 | 保持登录时长/设备下线 | 登录页勾选后选择 7/30/90 天；设备管理列表查看 token 类型/时长/当前设备；A 设备踢 B 设备后 B 再访问 `/api/auth/me` | 通过。登录请求按所选天数落库；设备列表显示 `MALL/ADMIN`、`rememberDays`、`current`；A 踢 B 后 B 的 `/api/auth/me` 返回 401，旧 `JSESSIONID` 不能续命 |
+| 13 | 角色直达/后台登录回跳 | 把测试账号临时设为 `PLATFORM_OPERATOR` / `PLATFORM_FINANCE`，从前台登录后进入后台；直接打开 `/admin/login` | 通过。带平台权限的账号前台下登录直达 `/admin`，不再重复输入；已登录访问 `/admin/login` 自动回后台首页；验证后已把测试账号平台角色恢复为空 |
+| 13 | 退出清除本机记录 | 打开 `/account` 检查“退出时清除本机登录记录”，退出后查看购物车/本地偏好 | 通过。复选框正常渲染；勾选退出清购物车并按 `localStorage.mm.clearOnLogout` 记忆选择 |
+| 9 | 权限 UI 越界（补充） | 运营直接输入 `/admin/risk`、`/admin/wallet-users`；财务直接输入 `/admin/wallet-users`；运营总览查看看板按钮；财务查看菜单 | 通过。父路由权限覆盖子路由的问题已修，守卫遍历 `to.matched` 全部权限；运营访问运维/钱包用户页跳 `/403`，财务访问钱包用户页跳 `/403`；运营总览不再显示“导出本月对账 CSV”，财务导出按钮正常且无调账入口 |
+| 18 | 审计前后值/导出/告警 | 管理员禁用再启用测试用户；打开审计日志；点击导出 CSV；调用 `/api/admin/audit-logs/alerts` | 通过。用户状态写入 `before_value=status=NORMAL/after=DISABLED` 及反向记录；CSV 45,919 字节下载成功；近 24 小时告警返回修改用户状态 20 次、分配角色 3 次、调钱包 2 次等；用户状态、平台角色、钱包调账、商品审核已补前后值 |
+| 18 | 隐私（补充） | 用户列表手机号/邮箱；聊天 history；订单接口返回字段 | 部分通过。手机号/邮箱已脱敏，聊天不再返回 `peerId/username`；订单列表不返回收货人，订单详情仍对买家/商家/管理员返回完整 `receiver`，按角色最小可见未逐页收紧 |
 
 ## 四、尚未完成/未实测（不得视为已修复）
 
-- P1-13 保持登录 Cookie 仍为 30 天，`rememberMe=false` 降级会话 Cookie 未实测生效；单设备下线未做。
+- P1-13 本地已通过；生产环境跨域/反向代理下的 Cookie 行为需上线后复验。
 - P1-14 骨架屏/空态/错误态未逐页统一；生产静态 TTFB 与商品接口仍偏慢；Element Plus chunk 仍 812KB。
 - P1-15 搜索联想/纠错、服务保障筛选、搜店后端分页未做；品牌数据为空。
 - P1-17 老商家/低风险商品自动审核未实现，仍全部人工审核。
-- P1-18 审计日志前后值、导出、异常告警未做；订单地址/电话的角色最小可见未逐页收紧。
+- P1-18 审计前后值/导出/告警已通过；订单地址/电话按角色最小可见未逐页收紧，订单状态变更仍只有 detail、无前后值。
 - P1-19 详情图集放大、领券入口、配送时效、评价筛选、购物车失效/凑单、物流轨迹/催发货、运营装修版本回滚、售后 tab 高亮等仍未系统补齐。
 - 售后对**已结算且已提现**订单的冻结：当前退款会冲销结算并把商家余额打成负数（P0 实测 -43.90），不会在申请瞬间冻结已打款资金；待结算单会冻结。
 ## 五、构建
 
 - `cd backend && mvn -q -DskipTests compile`：通过
-- `cd frontend && npm run build`：通过；入口 `index` 约 37.6KB，Element Plus 812KB 独立 chunk
+- `cd frontend && npm run build`：通过；入口 `index-BjoZigu7.js` 38.88KB，Element Plus 812KB 独立 chunk
+
+> 本轮 P1-13/P1-18 修改尚未在改动后重跑 P0 全链路（商家入驻→发货→收货→退款→结算→提现→对账）；上线前按清单回归。

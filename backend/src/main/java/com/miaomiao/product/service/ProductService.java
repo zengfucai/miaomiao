@@ -341,7 +341,8 @@ public class ProductService {
             productMapper.insertReview(reviewRecord(spuId, "REJECT", reason.trim()));
         }
         auditService.record("PRODUCT_REVIEW", "PRODUCT", spuId,
-                "approve=" + approve + ", reason=" + reason, WebUtils.currentIp());
+                "approve=" + approve + ", reason=" + reason, WebUtils.currentIp(),
+                "status=" + spu.getStatus(), "status=" + (approve ? "APPROVED" : "REJECTED"));
         return productMapper.findSpuById(spuId);
     }
 

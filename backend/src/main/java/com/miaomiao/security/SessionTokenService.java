@@ -17,30 +17,47 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SessionTokenService {
 
     public static final String ADMIN_COOKIE = "MM_ADMIN_TOKEN";
-    private static final Duration REMEMBER_TTL = Duration.ofDays(30);
+    public static final String MALL_COOKIE = "MM_MALL_TOKEN";
     private static final Duration SHORT_TTL = Duration.ofHours(2);
 
-    private record AdminSession(Long userId, Instant expiresAt) {}
+    private record TokenSession(Long userId, Instant expiresAt) {}
 
-    private final Map<String, AdminSession> adminTokens = new ConcurrentHashMap<>();
+    private final Map<String, TokenSession> adminTokens = new ConcurrentHashMap<>();
+    private final Map<String, TokenSession> mallTokens = new ConcurrentHashMap<>();
 
     public String issueAdmin(Long userId, boolean remember) {
+        return issueAdmin(userId, remember, 30);
+    }
+
+    public String issueAdmin(Long userId, boolean remember, int rememberDays) {
         String token = UUID.randomUUID().toString().replace("-", "");
-        Duration ttl = remember ? REMEMBER_TTL : SHORT_TTL;
-        adminTokens.put(token, new AdminSession(userId, Instant.now().plus(ttl)));
+        int days = Math.max(1, Math.min(rememberDays <= 0 ? 30 : rememberDays, 365));
+        Duration ttl = remember ? Duration.ofDays(days) : SHORT_TTL;
+        adminTokens.put(token, new TokenSession(userId, Instant.now().plus(ttl)));
         return token;
     }
 
-    public String issueAdmin(Long userId) {
-        return issueAdmin(userId, true);
+    public String issueMall(Long userId, int rememberDays) {
+        String token = UUID.randomUUID().toString().replace("-", "");
+        int days = Math.max(1, Math.min(rememberDays <= 0 ? 30 : rememberDays, 365));
+        mallTokens.put(token, new TokenSession(userId, Instant.now().plus(Duration.ofDays(days))));
+        return token;
     }
 
     public Long resolveAdmin(String token) {
+        return resolve(adminTokens, token);
+    }
+
+    public Long resolveMall(String token) {
+        return resolve(mallTokens, token);
+    }
+
+    private Long resolve(Map<String, TokenSession> tokens, String token) {
         if (token == null) return null;
-        AdminSession s = adminTokens.get(token);
+        TokenSession s = tokens.get(token);
         if (s == null) return null;
         if (s.expiresAt().isBefore(Instant.now())) {
-            adminTokens.remove(token);
+            tokens.remove(token);
             return null;
         }
         return s.userId();
@@ -50,8 +67,13 @@ public class SessionTokenService {
         if (token != null) adminTokens.remove(token);
     }
 
+    public void revokeMall(String token) {
+        if (token != null) mallTokens.remove(token);
+    }
+
     public void revokeUserTokens(Long userId) {
         if (userId == null) return;
         adminTokens.entrySet().removeIf(e -> userId.equals(e.getValue().userId()));
+        mallTokens.entrySet().removeIf(e -> userId.equals(e.getValue().userId()));
     }
 }

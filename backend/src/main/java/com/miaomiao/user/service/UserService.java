@@ -234,7 +234,7 @@ public class UserService {
         }
         userMapper.updateStatus(targetUserId, status);
         auditService.record("USER_STATUS_UPDATE", "USER", targetUserId,
-                "status=" + status, WebUtils.currentIp());
+                "status=" + status, WebUtils.currentIp(), "status=" + target.getStatus(), "status=" + status);
     }
 
     public void assignPlatformRoles(Long operatorId, Long targetUserId, List<String> roleCodes) {
@@ -262,12 +262,16 @@ public class UserService {
             throw new BusinessException("不能取消自己的超级管理员角色");
         }
 
+        String beforeRoles = roleMapper.findUserRoles(targetUserId).stream()
+                .filter(r -> "PLATFORM".equals(r.getScope()))
+                .map(SysRole::getCode).sorted().toList().toString();
         roleMapper.deleteUserRoles(targetUserId, "PLATFORM");
         for (String code : wanted) {
             roleMapper.insertUserRole(targetUserId, roleMap.get(code).getId(), "PLATFORM");
         }
         auditService.record("USER_ROLE_ASSIGN", "USER", targetUserId,
-                "platformRoles=" + wanted, WebUtils.currentIp());
+                "platformRoles=" + wanted, WebUtils.currentIp(),
+                "platformRoles=" + beforeRoles, "platformRoles=" + wanted);
     }
 
     /** 超级管理员重置用户密码（不需要旧密码），记录操作日志但不记录明文密码 */

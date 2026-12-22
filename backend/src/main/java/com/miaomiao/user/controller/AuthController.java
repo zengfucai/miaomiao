@@ -79,35 +79,49 @@ public class AuthController {
                                                   HttpServletRequest request,
                                                   HttpServletResponse response) {
         LoginUser loginUser = userService.login(req);
-        // 保持登录默认不勾选：只有明确传 true 才签发 30 天会话
+        // 保持登录默认不勾选：只有明确传 true 才签发长期会话
         boolean remember = Boolean.TRUE.equals(req.getRememberMe());
+        int rememberDays = normalizeRememberDays(req.getRememberDays());
         request.setAttribute("mm.remember", String.valueOf(remember));
+        request.setAttribute("mm.rememberDays", String.valueOf(rememberDays));
         boolean adminPortal = "admin".equalsIgnoreCase(request.getHeader("X-Portal"));
-        HttpSession session = request.getSession(false);
-        String sid;
         String type = adminPortal ? "ADMIN" : "MALL";
+        String sid = "";
         if (adminPortal) {
-            // 管理后台使用独立 Cookie 令牌；同时写入同一个 HttpSession，
+            // 管理后台仍是独立 Cookie 令牌；同时写入同一个 HttpSession，
             // 保证「后台登录后前台也是同一账号」，不再出现前后台两套身份。
-            String token = sessionTokenService.issueAdmin(loginUser.getUserId(), remember);
+            String token = sessionTokenService.issueAdmin(loginUser.getUserId(), remember, rememberDays);
             ResponseCookie cookie = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, token)
                     .path("/").httpOnly(true).sameSite("Lax")
-                    .maxAge(remember ? Duration.ofDays(30) : Duration.ofSeconds(-1)).build();
+                    .maxAge(remember ? Duration.ofDays(rememberDays) : Duration.ofSeconds(-1)).build();
             response.addHeader("Set-Cookie", cookie.toString());
-            HttpSession mallSession = request.getSession(true);
-            request.changeSessionId();
-            mallSession.setAttribute("userId", loginUser.getUserId());
-            mallSession.setMaxInactiveInterval(remember ? 30 * 24 * 3600 : 2 * 3600);
             sid = token;
-        } else {
-            session = request.getSession(true);
-            // 防会话固定攻击：登录成功后更换 session id
-            request.changeSessionId();
-            session.setAttribute("userId", loginUser.getUserId());
-            session.setMaxInactiveInterval(remember ? 30 * 24 * 3600 : 2 * 3600);
-            sid = session.getId();
         }
-        sessionRegistryService.register(loginUser.getUserId(), sid, type, remember,
+        HttpSession session = request.getSession(true);
+        // 防会话固定攻击：登录成功后更换 session id
+        request.changeSessionId();
+        session = request.getSession(false);
+        session.setAttribute("userId", loginUser.getUserId());
+        session.setAttribute("mm.remember", remember);
+        session.setAttribute("mm.rememberDays", rememberDays);
+        session.setMaxInactiveInterval(remember ? rememberDays * 24 * 3600 : 2 * 3600);
+        String mallToken = null;
+        if (remember) {
+            // 长期登录用独立令牌，JSESSIONID 始终是浏览器会话级 Cookie
+            mallToken = sessionTokenService.issueMall(loginUser.getUserId(), rememberDays);
+            ResponseCookie mallCookie = ResponseCookie.from(SessionTokenService.MALL_COOKIE, mallToken)
+                    .path("/").httpOnly(true).sameSite("Lax")
+                    .maxAge(Duration.ofDays(rememberDays)).build();
+            response.addHeader("Set-Cookie", mallCookie.toString());
+        } else {
+            ResponseCookie clearMall = ResponseCookie.from(SessionTokenService.MALL_COOKIE, "")
+                    .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+            response.addHeader("Set-Cookie", clearMall.toString());
+        }
+        if (!adminPortal) {
+            sid = remember ? mallToken : session.getId();
+        }
+        sessionRegistryService.register(loginUser.getUserId(), sid, type, remember, rememberDays,
                 WebUtils.currentIp(), request.getHeader("User-Agent"));
         Map<String, Object> vo = toVo(loginUser);
         vo.put("portal", adminPortal ? "admin" : "mall");
@@ -127,11 +141,25 @@ public class AuthController {
                 && !loginUser.hasRole("OPERATOR") && !loginUser.hasRole("FINANCE")) {
             throw new BusinessException(403, "该账号没有平台后台权限");
         }
-        String token = sessionTokenService.issueAdmin(loginUser.getUserId(), false);
+        String token;
+        HttpSession session = request.getSession(false);
+        boolean remember = false;
+        int rememberDays = 30;
+        if (session != null) {
+            Object r = session.getAttribute("mm.remember");
+            remember = r != null && Boolean.parseBoolean(String.valueOf(r));
+            Object d = session.getAttribute("mm.rememberDays");
+            if (d != null) {
+                try { rememberDays = normalizeRememberDays(Integer.parseInt(String.valueOf(d))); }
+                catch (NumberFormatException ignored) { rememberDays = 30; }
+            }
+        }
+        token = sessionTokenService.issueAdmin(loginUser.getUserId(), remember, rememberDays);
         ResponseCookie cookie = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, token)
-                .path("/").httpOnly(true).sameSite("Lax").maxAge(Duration.ofSeconds(-1)).build();
+                .path("/").httpOnly(true).sameSite("Lax")
+                .maxAge(remember ? Duration.ofDays(rememberDays) : Duration.ofSeconds(-1)).build();
         response.addHeader("Set-Cookie", cookie.toString());
-        sessionRegistryService.register(loginUser.getUserId(), token, "ADMIN", false,
+        sessionRegistryService.register(loginUser.getUserId(), token, "ADMIN", remember, rememberDays,
                 WebUtils.currentIp(), request.getHeader("User-Agent"));
         Map<String, Object> vo = toVo(loginUser);
         vo.put("portal", "admin");
@@ -151,33 +179,35 @@ public class AuthController {
     @PublicApi
     @PostMapping("/logout")
     public ApiResponse<Void> logout(HttpServletRequest request, HttpServletResponse response) {
-        boolean adminPortal = "admin".equalsIgnoreCase(request.getHeader("X-Portal"));
-        if (adminPortal) {
-            String token = readAdminToken(request);
-            if (token != null) {
-                Long userId = sessionTokenService.resolveAdmin(token);
-                if (userId != null) sessionRegistryService.kick(userId, token);
-                sessionTokenService.revokeAdmin(token);
-            }
-            ResponseCookie clear = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
-                    .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
-            response.addHeader("Set-Cookie", clear.toString());
-            // 统一会话：后台退出同时结束前台/商家会话，避免「后台退出、前台仍是超管」
-            HttpSession mallSession = request.getSession(false);
-            if (mallSession != null) {
-                mallSession.invalidate();
-            }
-            ResponseCookie clearMall = ResponseCookie.from("JSESSIONID", "")
-                    .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
-            response.addHeader("Set-Cookie", clearMall.toString());
-        } else {
-            HttpSession session = request.getSession(false);
-            if (session != null) {
-                Object uid = session.getAttribute("userId");
-                if (uid != null) sessionRegistryService.kick(Long.valueOf(uid.toString()), session.getId());
-                session.invalidate();
-            }
+        // 统一退出：无论从商城、商家还是后台退出，都清掉同一浏览器的管理端令牌与会话，
+        // 避免「后台退出后前台仍是超级管理员」。
+        String token = readAdminToken(request);
+        if (token != null) {
+            Long tokenUserId = sessionTokenService.resolveAdmin(token);
+            if (tokenUserId != null) sessionRegistryService.kick(tokenUserId, token);
+            sessionTokenService.revokeAdmin(token);
         }
+        String mallToken = readCookie(request, SessionTokenService.MALL_COOKIE);
+        if (mallToken != null) {
+            Long mallUserId = sessionTokenService.resolveMall(mallToken);
+            if (mallUserId != null) sessionRegistryService.kick(mallUserId, mallToken);
+            sessionTokenService.revokeMall(mallToken);
+        }
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            Object uid = session.getAttribute("userId");
+            if (uid != null) sessionRegistryService.kick(Long.valueOf(uid.toString()), session.getId());
+            session.invalidate();
+        }
+        ResponseCookie clearAdmin = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
+                .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+        response.addHeader("Set-Cookie", clearAdmin.toString());
+        ResponseCookie clearMallToken = ResponseCookie.from(SessionTokenService.MALL_COOKIE, "")
+                .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+        response.addHeader("Set-Cookie", clearMallToken.toString());
+        ResponseCookie clearMall = ResponseCookie.from("JSESSIONID", "")
+                .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+        response.addHeader("Set-Cookie", clearMall.toString());
         return ApiResponse.ok();
     }
 
@@ -207,12 +237,16 @@ public class AuthController {
         Long userId = AuthContext.currentUserId();
         sessionRegistryService.kick(userId, sid);
         sessionTokenService.revokeAdmin(sid);
+        sessionTokenService.revokeMall(sid);
         if (currentSid(request).equals(sid)) {
             HttpSession session = request.getSession(false);
             if (session != null) session.invalidate();
             ResponseCookie clear = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
                     .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
             response.addHeader("Set-Cookie", clear.toString());
+            ResponseCookie clearMallToken = ResponseCookie.from(SessionTokenService.MALL_COOKIE, "")
+                    .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+            response.addHeader("Set-Cookie", clearMallToken.toString());
         }
         return ApiResponse.ok();
     }
@@ -230,10 +264,14 @@ public class AuthController {
     }
 
     private String readAdminToken(HttpServletRequest request) {
+        return readCookie(request, SessionTokenService.ADMIN_COOKIE);
+    }
+
+    private String readCookie(HttpServletRequest request, String name) {
         Cookie[] cookies = request.getCookies();
         if (cookies != null) {
             for (Cookie c : cookies) {
-                if (SessionTokenService.ADMIN_COOKIE.equals(c.getName())) return c.getValue();
+                if (name.equals(c.getName())) return c.getValue();
             }
         }
         return null;
@@ -244,10 +282,18 @@ public class AuthController {
                 || request.getRequestURI().startsWith("/api/admin");
         if (adminPortal) {
             String token = readAdminToken(request);
-            return token == null ? "" : token;
+            if (token != null) return token;
+        } else {
+            String mallToken = readCookie(request, SessionTokenService.MALL_COOKIE);
+            if (mallToken != null && sessionTokenService.resolveMall(mallToken) != null) return mallToken;
         }
         HttpSession session = request.getSession(false);
         return session == null ? "" : session.getId();
+    }
+
+    private int normalizeRememberDays(Integer days) {
+        if (days == null) return 30;
+        return Math.max(1, Math.min(days, 365));
     }
 
     private String maskPhone(String phone) {

@@ -25,6 +25,7 @@ const loginRecords = ref([])
 const invitations = ref([])
 const cancelPwd = ref('')
 const cancelling = ref(false)
+const clearLocalOnLogout = ref(true)
 
 const couponEnabled = ref(false)
 const walletLoading = ref(true)
@@ -114,7 +115,8 @@ async function handleLogout () {
     return
   }
   await store.logout()
-  cartStore.clearLocal()
+  if (clearLocalOnLogout.value) cartStore.clearLocal()
+  localStorage.setItem('mm.clearOnLogout', clearLocalOnLogout.value ? '1' : '0')
   ElMessage.success('已退出登录')
   router.push('/login')
 }
@@ -184,6 +186,7 @@ async function cancelAccount () {
   }
 }
 onMounted(async () => {
+  clearLocalOnLogout.value = localStorage.getItem('mm.clearOnLogout') !== '0'
   loadExtras()
 
   loadWallet()
@@ -230,6 +233,7 @@ onMounted(async () => {
           <MmButton v-if="store.isMerchant" block @click="router.push('/merchant/shops')">进入商家工作台</MmButton>
           <MmButton v-if="store.isPlatformUser" block @click="goAdminPortal">进入平台后台</MmButton>
           <MmButton v-if="!store.isMerchant && !store.isPlatformUser" block @click="router.push('/merchant/apply')">商家入驻</MmButton>
+          <el-checkbox v-model="clearLocalOnLogout" style="margin: 6px 0">退出时清除本机登录记录</el-checkbox>
           <MmButton type="default" block @click="handleLogout">退出登录</MmButton>
         </div>
       </div>
