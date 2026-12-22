@@ -175,14 +175,14 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="账号状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'danger'" size="small">{{ row.status === 'ACTIVE' ? '正常' : '已禁用' }}</el-tag>
+            <el-tag :type="['NORMAL', 'ACTIVE'].includes(row.status) ? 'success' : 'danger'" size="small">{{ ['NORMAL', 'ACTIVE'].includes(row.status) ? '正常' : '已禁用' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="喵币余额" width="150" align="right">
           <template #default="{ row }"><b class="balance">¥{{ fmt(row.balance) }}</b></template>
         </el-table-column>
         <el-table-column label="注册时间" width="170">
-          <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
+          <template #default="{ row }">{{ fmtTime(row.createdAt || row.created_at) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
