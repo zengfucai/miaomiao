@@ -469,6 +469,8 @@ onUnmounted(() => {
   flex: 1 1 auto;
   max-width: 560px;
   min-width: 260px;
+  position: relative;
+  z-index: 90;
 }
 
 .search-box {
@@ -601,6 +603,8 @@ onUnmounted(() => {
 
 /* ---------------- PC 导航条 ---------------- */
 .nav-bar {
+  position: relative;
+  z-index: 1;
   border-top: 1px solid var(--mm-border);
   background: var(--mm-bg-card);
 }
