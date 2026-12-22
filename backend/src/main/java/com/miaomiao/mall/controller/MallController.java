@@ -35,6 +35,9 @@ public class MallController {
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private static final String HOME_CACHE_KEY = "mall:home:v1";
+    private static final Set<String> BANNER_LINKS = Set.of(
+            "/", "/products", "/products?sort=sales", "/products?sort=new",
+            "/coupons", "/wallet", "/orders", "/aftersales", "/account");
 
     @PublicApi
     @GetMapping("/home")
@@ -53,6 +56,7 @@ public class MallController {
         result.put("bannerTitle", cfg.getOrDefault("home.banner_title", "好物与好店，都在喵喵购物"));
         result.put("bannerSubtitle", cfg.getOrDefault("home.banner_subtitle", ""));
         result.put("notice", cfg.getOrDefault("home.notice", ""));
+        result.put("bannerCards", parseBannerCards(cfg.getOrDefault("home.banners", "[]")));
         // 首页与商品列表页共用同一热搜数据源，只展示能匹配在售有库存商品的词
         List<String> hotKeywords = personalService.hotKeywords(12).stream()
                 .map(m -> String.valueOf(m.get("keyword"))).toList();
@@ -160,6 +164,32 @@ public class MallController {
             m.put("rating", rs.getObject("rating"));
             return m;
         }, limit);
+    }
+
+    /** 运营装修：只下发站内可跳转的 Banner，异常链接回退到全部商品，避免 404 */
+    private List<Map<String, Object>> parseBannerCards(String raw) {
+        List<Map<String, Object>> cards = new ArrayList<>();
+        try {
+            List<Map<String, Object>> parsed = objectMapper.readValue(raw, new TypeReference<>() {});
+            for (Map<String, Object> item : parsed) {
+                String title = item.get("title") == null ? "" : String.valueOf(item.get("title")).trim();
+                if (title.isEmpty()) continue;
+                if (cards.size() >= 6) break;
+                Map<String, Object> card = new LinkedHashMap<>();
+                card.put("title", title.length() > 30 ? title.substring(0, 30) : title);
+                String subtitle = item.get("subtitle") == null ? "" : String.valueOf(item.get("subtitle")).trim();
+                card.put("subtitle", subtitle.length() > 60 ? subtitle.substring(0, 60) : subtitle);
+                String link = item.get("link") == null ? "/products" : String.valueOf(item.get("link")).trim();
+                if (!BANNER_LINKS.contains(link)) link = "/products";
+                card.put("link", link);
+                String color = item.get("color") == null ? "#ff7a45" : String.valueOf(item.get("color")).trim();
+                card.put("color", color.matches("^#[0-9a-fA-F]{6}$") ? color : "#ff7a45");
+                cards.add(card);
+            }
+        } catch (Exception ignored) {
+            return List.of();
+        }
+        return cards;
     }
 
     private Map<String, String> loadConfig() {

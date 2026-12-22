@@ -32,6 +32,43 @@ const loading = ref(false)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ status: '', keyword: '', page: 1, size: 10 })
+const selectedRows = ref([])
+const batchLoading = ref(false)
+const lowStockCount = computed(() => list.value.filter((r) => stockLeft(r) <= 5).length)
+
+function stockLeft (row) {
+  const skus = Array.isArray(row?.skus) ? row.skus : []
+  if (!skus.length) return Number(row?.stockAvailable ?? row?.stock ?? 0)
+  return skus.reduce((sum, s) => sum + Number(s.stockAvailable ?? s.stock ?? 0), 0)
+}
+function onSelectionChange (rows) { selectedRows.value = rows }
+function selectableForPublish (row) { return row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status) }
+async function batchPublish () {
+  const rows = selectedRows.value.filter(selectableForPublish)
+  if (!rows.length) return ElMessage.warning('请选择已审核通过、待上架的商品')
+  await ElMessageBox.confirm(`确定批量上架 ${rows.length} 个商品吗？`, '批量上架', { type: 'warning' })
+  batchLoading.value = true
+  try {
+    for (const row of rows) await sellerProductApi.publish(shopId.value, row.id)
+    ElMessage.success(`已上架 ${rows.length} 个商品`)
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.message || '批量上架失败，请重试')
+  } finally { batchLoading.value = false }
+}
+async function batchOffSale () {
+  const rows = selectedRows.value.filter((row) => row.status === 'ON_SALE')
+  if (!rows.length) return ElMessage.warning('请选择在售商品')
+  await ElMessageBox.confirm(`确定批量下架 ${rows.length} 个商品吗？下架后买家将无法购买。`, '批量下架', { type: 'warning' })
+  batchLoading.value = true
+  try {
+    for (const row of rows) await sellerProductApi.offSale(shopId.value, row.id)
+    ElMessage.success(`已下架 ${rows.length} 个商品`)
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.message || '批量下架失败，请重试')
+  } finally { batchLoading.value = false }
+}
 const categories = ref([])
 const brands = ref([])
 const freightTemplates = ref([])
@@ -518,9 +555,20 @@ onMounted(async () => {
           @keyup.enter="() => { query.page = 1; load() }"
         />
         <el-button @click="() => { query.page = 1; load() }">搜索</el-button>
+        <el-button type="success" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchPublish">批量上架</el-button>
+        <el-button type="warning" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchOffSale">批量下架</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" size="small">
+      <el-alert
+        v-if="lowStockCount"
+        class="stock-alert"
+        type="warning"
+        :closable="false"
+        :title="`库存预警：本页有 ${lowStockCount} 个商品库存 ≤ 5，请及时补货`"
+      />
+
+      <el-table v-loading="loading" :data="list" size="small" @selection-change="onSelectionChange">
+        <el-table-column type="selection" width="42" />
         <el-table-column label="商品" min-width="220">
           <template #default="{ row }">
             <div class="name">{{ row.name }}</div>
@@ -534,6 +582,7 @@ onMounted(async () => {
             <div v-for="s in row.skus" :key="s.id" class="sku-line">
               {{ s.skuCode }}：￥{{ s.price }}
               <el-tag v-if="s.status === 'DISABLED'" size="small" type="info">停用</el-tag>
+              <el-tag v-if="Number(s.stockAvailable ?? s.stock ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.stock ?? 0) }}</el-tag>
             </div>
           </template>
         </el-table-column>
@@ -886,6 +935,7 @@ onMounted(async () => {
   margin-top: 4px;
 }
 
+.stock-alert { margin-bottom: 10px; }
 .pager {
   display: flex;
   justify-content: flex-end;

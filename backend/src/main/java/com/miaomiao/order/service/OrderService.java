@@ -180,6 +180,17 @@ public class OrderService {
         order.setReceiverAddress(fullAddress);
         order.setBuyerRemark(buyerRemark);
         order.setDeliveryMethod(deliveryMethod);
+        String invoiceTitle = body.get("invoiceTitle") == null ? null : body.get("invoiceTitle").toString().trim();
+        String invoiceTaxNo = body.get("invoiceTaxNo") == null ? null : body.get("invoiceTaxNo").toString().trim();
+        String invoiceEmail = body.get("invoiceEmail") == null ? null : body.get("invoiceEmail").toString().trim();
+        if (invoiceTitle != null && invoiceTitle.length() > 150) throw new BusinessException("发票抬头不能超过 150 字");
+        if (invoiceTaxNo != null && invoiceTaxNo.length() > 50) throw new BusinessException("税号不能超过 50 字");
+        if (invoiceEmail != null && !invoiceEmail.isEmpty() && !invoiceEmail.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new BusinessException("发票接收邮箱格式不正确");
+        }
+        order.setInvoiceTitle(invoiceTitle == null || invoiceTitle.isEmpty() ? null : invoiceTitle);
+        order.setInvoiceTaxNo(invoiceTaxNo == null || invoiceTaxNo.isEmpty() ? null : invoiceTaxNo);
+        order.setInvoiceEmail(invoiceEmail == null || invoiceEmail.isEmpty() ? null : invoiceEmail);
         order.setPayTimeoutAt(payTimeoutAt);
         orderMainMapper.insert(order);
 

@@ -28,6 +28,10 @@ const selectedAddressId = ref(null)
 const preview = ref(null)
 const buyerRemark = ref('')
 const deliveryMethod = ref('EXPRESS')
+const invoiceEnabled = ref(false)
+const invoiceTitle = ref('')
+const invoiceTaxNo = ref('')
+const invoiceEmail = ref('')
 const dialogVisible = ref(false)
 const myCoupons = ref([])
 const couponsLoading = ref(false)
@@ -216,6 +220,14 @@ async function submitOrder () {
     ElMessage.warning('没有可结算的商品')
     return
   }
+  if (invoiceEnabled.value && !invoiceTitle.value.trim()) {
+    ElMessage.warning('请填写发票抬头，或取消开具发票')
+    return
+  }
+  if (invoiceEmail.value.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(invoiceEmail.value.trim())) {
+    ElMessage.warning('发票接收邮箱格式不正确')
+    return
+  }
   if (!walletLoaded.value) {
     await fetchWallet()
   }
@@ -225,7 +237,10 @@ async function submitOrder () {
       addressId: selectedAddressId.value,
       buyerRemark: buyerRemark.value.trim() || undefined,
       deliveryMethod: deliveryMethod.value,
-      userCouponId: selectedCouponId.value || undefined
+      userCouponId: selectedCouponId.value || undefined,
+      invoiceTitle: invoiceEnabled.value ? invoiceTitle.value.trim() : undefined,
+      invoiceTaxNo: invoiceEnabled.value ? (invoiceTaxNo.value.trim() || undefined) : undefined,
+      invoiceEmail: invoiceEnabled.value ? (invoiceEmail.value.trim() || undefined) : undefined
     }
     if (itemIds.value.length) payload.itemIds = itemIds.value
     const order = await orderApi.create(payload)
@@ -483,6 +498,18 @@ onMounted(() => {
             </el-radio-group>
           </div>
 
+          <div class="delivery-choice invoice-choice">
+            <div class="dc-label">
+              <el-checkbox v-model="invoiceEnabled">开具电子发票</el-checkbox>
+            </div>
+            <div v-if="invoiceEnabled" class="invoice-fields">
+              <el-input v-model="invoiceTitle" maxlength="150" placeholder="发票抬头（个人/公司名称）" />
+              <el-input v-model="invoiceTaxNo" maxlength="50" placeholder="税号（企业抬头选填）" />
+              <el-input v-model="invoiceEmail" maxlength="100" placeholder="接收邮箱（选填，默认订单页可补填）" />
+              <div class="mm-muted invoice-tip">发票金额按订单实付金额开具，提交后可在订单详情查看。</div>
+            </div>
+          </div>
+
           <el-button
             type="primary"
             size="large"
@@ -516,6 +543,9 @@ onMounted(() => {
 
 <style scoped>
 /* 优惠券 */
+.invoice-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.invoice-tip { font-size: 12px; }
+
 .coupon-saved {
   font-size: 12px;
   font-weight: 600;

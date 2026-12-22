@@ -51,8 +51,11 @@ public interface ShopStaffMapper {
                             @Param("userId") Long userId,
                             @Param("permission") String permission);
 
-    @Select("SELECT ss.*, s.shop_name, u.username, u.nickname, r.code AS role_code, r.name AS role_name FROM shop_staff ss JOIN shop s ON s.id = ss.shop_id JOIN sys_user u ON u.id = ss.user_id JOIN sys_role r ON r.id = ss.role_id WHERE ss.user_id = #{userId} AND ss.status = 'INVITED' ORDER BY ss.id DESC")
+    @Select("SELECT ss.*, s.shop_name, u.username, u.nickname, r.code AS role_code, r.name AS role_name FROM shop_staff ss JOIN shop s ON s.id = ss.shop_id JOIN sys_user u ON u.id = ss.user_id JOIN sys_role r ON r.id = ss.role_id WHERE ss.user_id = #{userId} AND ss.status IN ('INVITED', 'EXPIRED') ORDER BY ss.id DESC")
     List<ShopStaff> listInvitationsByUser(Long userId);
+
+    @Update("UPDATE shop_staff SET status = 'EXPIRED' WHERE user_id = #{userId} AND status = 'INVITED' AND created_at < DATE_SUB(NOW(), INTERVAL 7 DAY)")
+    int expireInvitations(Long userId);
 
     @Select("SELECT COUNT(*) FROM shop_staff WHERE user_id = #{userId} AND status = 'ACTIVE'")
     int countActiveByUser(Long userId);

@@ -73,7 +73,12 @@ public class ProductService {
         List<ProductSpu> list = productMapper.searchSpus(shopId, st, kw, (p - 1) * s, s);
         long total = productMapper.countSpus(shopId, st, kw);
         for (ProductSpu spu : list) {
-            spu.setSkus(productMapper.listSkusBySpu(spu.getId()));
+            List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId());
+            for (ProductSku sku : skus) {
+                SkuInventory inv = inventoryMapper.findBySkuId(sku.getId());
+                sku.setStockAvailable(inv == null ? 0 : inv.getAvailable());
+            }
+            spu.setSkus(skus);
         }
         return new PageResult<>(list, total, p, s);
     }
@@ -392,15 +397,25 @@ public class ProductService {
     public PageResult<ProductSpu> publicList(Long categoryId, Long shopId, String keyword,
                                              BigDecimal minPrice, BigDecimal maxPrice, Boolean inStock,
                                              String sort, int page, int size) {
+        return publicList(categoryId, shopId, null, keyword, minPrice, maxPrice, inStock, null, null, sort, page, size);
+    }
+
+    public PageResult<ProductSpu> publicList(Long categoryId, Long shopId, Long brandId, String keyword,
+                                             BigDecimal minPrice, BigDecimal maxPrice, Boolean inStock,
+                                             Boolean freeShipping, String shipFrom,
+                                             String sort, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 50);
         String kw = keyword == null || keyword.isBlank() ? null : keyword.trim();
+        String ship = shipFrom == null || shipFrom.isBlank() ? null : shipFrom.trim();
         if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
             throw new BusinessException("最低价不能高于最高价");
         }
-        List<ProductSpu> list = productMapper.searchPublic(categoryId, shopId, kw, minPrice, maxPrice, inStock, sort, (p - 1) * s, s);
+        List<ProductSpu> list = productMapper.searchPublic(categoryId, shopId, brandId, kw, minPrice, maxPrice,
+                inStock, freeShipping, ship, sort, (p - 1) * s, s);
         attachSkusAndStock(list);
-        long total = productMapper.countPublic(categoryId, shopId, kw, minPrice, maxPrice, inStock);
+        long total = productMapper.countPublic(categoryId, shopId, brandId, kw, minPrice, maxPrice,
+                inStock, freeShipping, ship);
         return new PageResult<>(list, total, p, s);
     }
 

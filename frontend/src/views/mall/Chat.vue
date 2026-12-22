@@ -46,7 +46,7 @@
           <div class="chat-head">
             <div>
               <div class="peer-name">
-                {{ activePeerName || ('用户' + activePeer) }}
+                {{ activePeerName || '对方' }}
                 <span v-if="peerOnline" class="online-tag">在线</span>
                 <span v-else class="offline-tag">离线</span>
               </div>
@@ -228,7 +228,7 @@ async function openPeer (peerId, peerName, shopId) {
   const pid = Number(peerId)
   if (!pid) return
   activePeer.value = pid
-  activePeerName.value = peerName || `用户${pid}`
+  activePeerName.value = peerName || '对方'
   activeShopId.value = shopId || null
   messages.value = []
   await loadMessages(pid)

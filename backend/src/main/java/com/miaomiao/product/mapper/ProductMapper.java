@@ -1,5 +1,6 @@
 package com.miaomiao.product.mapper;
 
+
 import com.miaomiao.product.entity.ProductReviewRecord;
 import com.miaomiao.product.entity.ProductSku;
 import com.miaomiao.product.entity.ProductSpu;
@@ -103,6 +104,15 @@ public interface ProductMapper {
             <if test="shopId != null">
                 AND s.shop_id = #{shopId}
             </if>
+            <if test="brandId != null">
+                AND s.brand_id = #{brandId}
+            </if>
+            <if test="freeShipping != null and freeShipping">
+                AND EXISTS (SELECT 1 FROM freight_template ft WHERE ft.id = s.freight_template_id AND ft.status = 'ACTIVE' AND ft.free_enabled = 1 AND (ft.free_amount IS NULL OR ft.free_amount = 0))
+            </if>
+            <if test="shipFrom != null and shipFrom != ''">
+                AND s.ship_address LIKE CONCAT('%', #{shipFrom}, '%')
+            </if>
             <if test="keyword != null and keyword != ''">
                 AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
             </if>
@@ -125,10 +135,13 @@ public interface ProductMapper {
             """)
     List<ProductSpu> searchPublic(@Param("categoryId") Long categoryId,
                                   @Param("shopId") Long shopId,
+                                  @Param("brandId") Long brandId,
                                   @Param("keyword") String keyword,
                                   @Param("minPrice") BigDecimal minPrice,
                                   @Param("maxPrice") BigDecimal maxPrice,
                                   @Param("inStock") Boolean inStock,
+                                  @Param("freeShipping") Boolean freeShipping,
+                                  @Param("shipFrom") String shipFrom,
                                   @Param("sort") String sort,
                                   @Param("offset") int offset,
                                   @Param("limit") int limit);
@@ -143,6 +156,15 @@ public interface ProductMapper {
             </if>
             <if test="shopId != null">
                 AND s.shop_id = #{shopId}
+            </if>
+            <if test="brandId != null">
+                AND s.brand_id = #{brandId}
+            </if>
+            <if test="freeShipping != null and freeShipping">
+                AND EXISTS (SELECT 1 FROM freight_template ft WHERE ft.id = s.freight_template_id AND ft.status = 'ACTIVE' AND ft.free_enabled = 1 AND (ft.free_amount IS NULL OR ft.free_amount = 0))
+            </if>
+            <if test="shipFrom != null and shipFrom != ''">
+                AND s.ship_address LIKE CONCAT('%', #{shipFrom}, '%')
             </if>
             <if test="keyword != null and keyword != ''">
                 AND (s.name LIKE CONCAT('%', #{keyword}, '%') OR s.subtitle LIKE CONCAT('%', #{keyword}, '%'))
@@ -161,10 +183,13 @@ public interface ProductMapper {
             """)
     long countPublic(@Param("categoryId") Long categoryId,
                      @Param("shopId") Long shopId,
+                     @Param("brandId") Long brandId,
                      @Param("keyword") String keyword,
                      @Param("minPrice") BigDecimal minPrice,
                      @Param("maxPrice") BigDecimal maxPrice,
-                     @Param("inStock") Boolean inStock);
+                     @Param("inStock") Boolean inStock,
+                     @Param("freeShipping") Boolean freeShipping,
+                     @Param("shipFrom") String shipFrom);
 
     // ---------------- SKU ----------------
 

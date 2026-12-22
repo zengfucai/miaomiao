@@ -248,6 +248,7 @@ public class ShopService {
 
     /** 当前用户收到的待确认店铺邀请 */
     public List<Map<String, Object>> myInvitations(Long userId) {
+        shopStaffMapper.expireInvitations(userId);
         return shopStaffMapper.listInvitationsByUser(userId).stream().map(staff -> {
             Map<String, Object> item = toStaffItem(staff);
             item.put("shopId", staff.getShopId());

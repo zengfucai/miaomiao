@@ -206,8 +206,8 @@ public class UserService {
             item.put("id", u.getId());
             item.put("username", u.getUsername());
             item.put("nickname", u.getNickname());
-            item.put("phone", u.getPhone());
-            item.put("email", u.getEmail());
+            item.put("phone", maskPhone(u.getPhone()));
+            item.put("email", maskEmail(u.getEmail()));
             item.put("status", u.getStatus());
             item.put("createdAt", u.getCreatedAt());
             item.put("roles", roleMapper.findUserRoles(u.getId()).stream()
@@ -445,5 +445,24 @@ public class UserService {
 
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private String maskPhone(String phone) {
+        if (phone == null || phone.isBlank()) return "";
+        String p = phone.trim();
+        if (p.length() <= 4) return "****";
+        if (p.length() <= 7) return p.substring(0, 2) + "****";
+        return p.substring(0, 3) + "****" + p.substring(p.length() - 4);
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || email.isBlank()) return "";
+        String e = email.trim();
+        int at = e.indexOf('@');
+        if (at <= 0) return "****";
+        String name = e.substring(0, at);
+        String domain = e.substring(at);
+        if (name.length() <= 2) return name.charAt(0) + "***" + domain;
+        return name.substring(0, 2) + "***" + domain;
     }
 }

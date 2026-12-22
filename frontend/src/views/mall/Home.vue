@@ -32,6 +32,7 @@ const newProducts = computed(() => {
   return (home.value?.newProducts || []).filter((p) => !hotIds.has(p.id))
 })
 const shops = computed(() => (home.value?.shops || []))
+const bannerCards = computed(() => (home.value?.bannerCards || []).slice(0, 6))
 
 function search (kw) {
   const q = (kw ?? keyword.value).trim()
@@ -88,6 +89,18 @@ onMounted(() => {
           <div class="hero-badge">🐱 {{ home?.siteNameEn || 'MiaoMiao Shopping' }}</div>
           <h1>{{ home?.bannerTitle || '好物与好店，都在喵喵购物' }}</h1>
           <p>{{ home?.bannerSubtitle || '平台自营 + 第三方商家 · 实体商品与虚拟卡密一站式购齐' }}</p>
+          <div v-if="bannerCards.length" class="hero-cards">
+            <router-link
+              v-for="(b, i) in bannerCards"
+              :key="i"
+              :to="b.link"
+              class="hero-card"
+              :style="{ borderColor: b.color || '#ff7a45' }"
+            >
+              <b>{{ b.title }}</b>
+              <span v-if="b.subtitle">{{ b.subtitle }}</span>
+            </router-link>
+          </div>
           <div class="search-history" v-if="searchHistory.length">
             <span class="hw-label">最近搜索：</span>
             <button
@@ -852,6 +865,12 @@ onMounted(() => {
     gap: var(--mm-space-2);
   }
 }
+
+.hero-cards { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.hero-card { display: flex; flex-direction: column; gap: 4px; min-width: 160px; max-width: 240px; padding: 10px 14px; border-radius: 12px; border: 1.5px solid; background: rgba(255,255,255,.82); text-decoration: none; color: inherit; transition: transform .15s ease, box-shadow .15s ease; }
+.hero-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.08); }
+.hero-card b { font-size: 14px; }
+.hero-card span { font-size: 12px; color: var(--mm-text-2); }
 
 .search-history {
   display: flex;

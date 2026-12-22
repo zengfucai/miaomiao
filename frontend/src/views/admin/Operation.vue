@@ -85,17 +85,41 @@
             <el-form-item label="主标题"><el-input v-model="home['home.banner_title']" maxlength="60" /></el-form-item>
             <el-form-item label="副标题"><el-input v-model="home['home.banner_subtitle']" maxlength="100" /></el-form-item>
             <el-form-item label="公告"><el-input v-model="home['home.notice']" type="textarea" :rows="2" maxlength="300" /></el-form-item>
-            <el-divider content-position="left">轮播卡片（JSON 数组）</el-divider>
-            <el-form-item label="Banner 卡片">
-              <el-input v-model="home['home.banners']" type="textarea" :rows="6" placeholder='[{"title":"新人专享券","subtitle":"领券下单更优惠","link":"/coupons","color":"#ff7a45"}]' />
-              <div class="hint">每个对象支持 title / subtitle / link / color；保存时会校验 JSON 合法性。</div>
+            <el-divider content-position="left">轮播卡片（可视化装修）</el-divider>
+            <el-form-item label="卡片内容">
+              <div class="banner-editor">
+                <div v-for="(b, i) in bannerCards" :key="i" class="banner-row">
+                  <el-input v-model="b.title" maxlength="30" show-word-limit placeholder="卡片标题，如：新人专享券" />
+                  <el-input v-model="b.subtitle" maxlength="60" placeholder="副标题，如：领券下单更优惠" />
+                  <el-select v-model="b.link" placeholder="跳转页面">
+                    <el-option v-for="opt in bannerLinkOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+                  </el-select>
+                  <el-color-picker v-model="b.color" />
+                  <div class="banner-row-actions">
+                    <el-button link :disabled="i === 0" @click="moveBanner(i, -1)">上移</el-button>
+                    <el-button link :disabled="i === bannerCards.length - 1" @click="moveBanner(i, 1)">下移</el-button>
+                    <el-button link type="danger" @click="removeBanner(i)">删除</el-button>
+                  </div>
+                </div>
+                <el-button plain :disabled="bannerCards.length >= 6" @click="addBanner">+ 添加卡片（最多 6 张）</el-button>
+                <div class="hint">只允许跳转站内页面，避免链接 404；不填标题的卡片不会展示。</div>
+              </div>
+            </el-form-item>
+            <el-form-item label="实时预览">
+              <div v-if="bannerCards.length" class="banner-preview">
+                <div v-for="(b, i) in bannerCards" :key="'p' + i" class="banner-preview-card" :style="{ background: b.color || '#ff7a45' }">
+                  <b>{{ b.title || '未填写标题' }}</b>
+                  <span>{{ b.subtitle || '副标题会显示在这里' }}</span>
+                </div>
+              </div>
+              <div v-else class="hint">还没有卡片，点击上方“添加卡片”开始装修。</div>
             </el-form-item>
             <el-divider content-position="left">搜索与推荐</el-divider>
             <el-form-item label="热门搜索词"><el-input v-model="home['search.hot_keywords']" placeholder="多个关键词用英文逗号分隔" /></el-form-item>
             <el-form-item label="精选商品 ID"><el-input v-model="home['home.featured_spu_ids']" placeholder="SPU ID 用英文逗号分隔，留空由系统自动推荐" /></el-form-item>
             <el-form-item>
               <el-button type="primary" :loading="savingHome" @click="saveHome">保存首页配置</el-button>
-              <el-button @click="loadHome">重置</el-button>
+              <el-button @click="loadHome">撤销未保存修改</el-button>
             </el-form-item>
           </el-form>
         </el-card>
@@ -138,7 +162,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminOperationApi } from '../../api'
 
@@ -147,6 +171,18 @@ const stats = ref({})
 const coupons = ref([])
 const activities = ref([])
 const home = ref({})
+const bannerCards = ref([])
+const bannerLinkOptions = [
+  { label: '首页', value: '/' },
+  { label: '全部商品', value: '/products' },
+  { label: '热销好物', value: '/products?sort=sales' },
+  { label: '新品尝鲜', value: '/products?sort=new' },
+  { label: '领券中心', value: '/coupons' },
+  { label: '喵币钱包', value: '/wallet' },
+  { label: '我的订单', value: '/orders' },
+  { label: '售后服务', value: '/aftersales' },
+  { label: '我的喵喵', value: '/account' }
+]
 const loading = reactive({ stats: false, coupons: false, activities: false, home: false })
 const saving = ref(false)
 const savingHome = ref(false)
@@ -183,9 +219,19 @@ async function loadActivities () {
 }
 async function loadHome () {
   loading.home = true
-  try { home.value = (await adminOperationApi.homeConfig()) || {} }
-  catch (e) { ElMessage.error(e.message || '加载首页配置失败') }
-  finally { loading.home = false }
+  try {
+    home.value = (await adminOperationApi.homeConfig()) || {}
+    const parsed = JSON.parse(home.value['home.banners'] || '[]')
+    bannerCards.value = Array.isArray(parsed) ? parsed.map((b) => ({
+      title: b.title || '',
+      subtitle: b.subtitle || '',
+      link: bannerLinkOptions.some((o) => o.value === b.link) ? b.link : '/products',
+      color: /^#[0-9a-fA-F]{6}$/.test(b.color || '') ? b.color : '#ff7a45'
+    })) : []
+  } catch (e) {
+    bannerCards.value = []
+    ElMessage.error(e.message || '加载首页配置失败')
+  } finally { loading.home = false }
 }
 function onTab (name) { reload(name) }
 function reload (name = tab.value) {
@@ -245,7 +291,24 @@ async function setActivityStatus (row, status) {
     await loadActivities()
   } catch (e) { if (e !== 'cancel') ElMessage.error(e.message || `${label}失败`) }
 }
+function addBanner () {
+  if (bannerCards.value.length >= 6) return
+  bannerCards.value.push({ title: '', subtitle: '', link: '/products', color: '#ff7a45' })
+}
+function removeBanner (index) { bannerCards.value.splice(index, 1) }
+function moveBanner (index, delta) {
+  const target = index + delta
+  if (target < 0 || target >= bannerCards.value.length) return
+  const [item] = bannerCards.value.splice(index, 1)
+  bannerCards.value.splice(target, 0, item)
+}
+
 async function saveHome () {
+  const invalid = bannerCards.value.find((b) => b.title.trim() && !bannerLinkOptions.some((o) => o.value === b.link))
+  if (invalid) return ElMessage.warning('存在不合法的跳转链接，请重新选择')
+  home.value['home.banners'] = JSON.stringify(bannerCards.value.filter((b) => b.title.trim()).map((b) => ({
+    title: b.title.trim(), subtitle: b.subtitle.trim(), link: b.link, color: b.color
+  })))
   savingHome.value = true
   try {
     await adminOperationApi.updateHomeConfig(home.value)
@@ -279,6 +342,12 @@ onMounted(() => {
 .sub { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
 .hint { font-size: 12px; color: var(--mm-text-3); margin-top: 4px; }
 .home-card { max-width: 920px; }
+.banner-editor { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+.banner-row { display: grid; grid-template-columns: 1.1fr 1.4fr 150px 44px; gap: 8px; align-items: center; padding: 10px; border: 1px solid var(--mm-border); border-radius: var(--mm-radius-md); }
+.banner-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+.banner-preview { display: flex; gap: 10px; flex-wrap: wrap; width: 100%; }
+.banner-preview-card { min-width: 170px; max-width: 240px; color: #fff; border-radius: var(--mm-radius-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.banner-preview-card span { font-size: 12px; opacity: .9; }
 :deep(.el-card) { border-radius: var(--mm-radius-lg); }
 
 @media (max-width: 768px) {
@@ -288,6 +357,8 @@ onMounted(() => {
   .stat-card .val { font-size: 21px; }
   .stat-card .label { font-size: 12px; }
   .home-card { max-width: 100%; }
+  .banner-row { grid-template-columns: 1fr 1fr; }
+  .banner-row-actions { justify-content: flex-start; }
   .home-card :deep(.el-form-item) { margin-bottom: 14px; }
   .home-card :deep(.el-input-number),
   .home-card :deep(.el-date-editor.el-input) { width: 100% !important; }

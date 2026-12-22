@@ -282,8 +282,11 @@ onMounted(async () => {
               <div class="mm-muted">邀请你担任：{{ inv.roleNames || inv.roleName }} · 邀请时间 {{ formatTime(inv.createdAt) }}</div>
             </div>
             <div class="inv-actions">
-              <el-button type="primary" size="small" @click="acceptInvite(inv)">接受邀请</el-button>
-              <el-button size="small" @click="rejectInvite(inv)">拒绝</el-button>
+              <template v-if="inv.status === 'INVITED'">
+                <el-button type="primary" size="small" @click="acceptInvite(inv)">接受邀请</el-button>
+                <el-button size="small" @click="rejectInvite(inv)">拒绝</el-button>
+              </template>
+              <el-tag v-else type="info" size="small">邀请已过期</el-tag>
             </div>
           </div>
         </div>

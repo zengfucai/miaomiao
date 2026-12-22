@@ -5,6 +5,7 @@ import { connectChatSocket, disconnectChatSocket } from '../utils/chatSocket'
 export const useUserStore = defineStore('user', {
   state: () => ({
     loaded: false,
+    sessionHint: typeof localStorage !== 'undefined' && localStorage.getItem('mm.session') === '1',
     user: null,
     roles: [],
     permissions: [],
@@ -30,11 +31,18 @@ export const useUserStore = defineStore('user', {
       this.roles = data.roles || []
       this.permissions = data.permissions || []
       this.loaded = true
+      this.sessionHint = true
+      try { localStorage.setItem('mm.session', '1') } catch (e) { /* ignore */ }
       connectChatSocket(this.user.userId)
     },
     async fetchMe (force = false) {
       if (this.loaded && !force) {
         return this.user
+      }
+      // 游客首次进入不请求 /auth/me，避免每个页面都打一条 401 并在控制台刷错
+      if (!this.sessionHint && !force) {
+        this.loaded = true
+        return null
       }
       try {
         const data = await authApi.me()
@@ -85,6 +93,8 @@ export const useUserStore = defineStore('user', {
       this.shops = []
       this.merchant = null
       this.loaded = true
+      this.sessionHint = false
+      try { localStorage.removeItem('mm.session') } catch (e) { /* ignore */ }
     },
     async logout () {
       try {

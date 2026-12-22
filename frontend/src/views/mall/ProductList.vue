@@ -16,6 +16,8 @@ const { isMobile } = useBreakpoint()
 
 const categories = ref([])
 const shops = ref([])
+const brands = ref([])
+const resultTab = ref('product')
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
@@ -31,6 +33,9 @@ const filters = reactive({
   minPrice: '',
   maxPrice: '',
   shopId: '',
+  brandId: '',
+  freeShipping: false,
+  shipFrom: '',
   inStock: false,
   page: 1,
   size: 12
@@ -40,6 +45,13 @@ const sortTabs = [
   { label: '综合', value: 'new' },
   { label: '销量', value: 'sales' }
 ]
+
+const shopResults = computed(() => {
+  const kw = (filters.keyword || '').trim().toLowerCase()
+  return [...shops.value]
+    .filter((s) => !kw || String(s.shopName || '').toLowerCase().includes(kw) || String(s.description || '').toLowerCase().includes(kw))
+    .sort((a, b) => Number(b.salesCount || 0) - Number(a.salesCount || 0))
+})
 
 const flatCategories = computed(() => {
   const result = []
@@ -71,7 +83,7 @@ const activeCategoryName = computed(() => {
 })
 
 const hasActiveFilters = computed(() => {
-  return Boolean(filters.keyword || filters.categoryId || filters.shopId || filters.inStock || filters.minPrice !== '' || filters.maxPrice !== '')
+  return Boolean(filters.keyword || filters.categoryId || filters.shopId || filters.brandId || filters.freeShipping || filters.shipFrom || filters.inStock || filters.minPrice !== '' || filters.maxPrice !== '')
 })
 
 const activeFilterCount = computed(() => {
@@ -79,6 +91,9 @@ const activeFilterCount = computed(() => {
   if (filters.keyword) n++
   if (filters.categoryId) n++
   if (filters.shopId) n++
+  if (filters.brandId) n++
+  if (filters.freeShipping) n++
+  if (filters.shipFrom) n++
   if (filters.inStock) n++
   if (filters.minPrice !== '' || filters.maxPrice !== '') n++
   return n
@@ -93,12 +108,16 @@ const priceSortMode = computed(() => {
 function syncFromRoute () {
   const q = route.query
   filters.keyword = typeof q.keyword === 'string' ? q.keyword : ''
+  resultTab.value = q.tab === 'shop' ? 'shop' : 'product'
   filters.categoryId = q.categoryId ? String(q.categoryId) : ''
   filters.sort = typeof q.sort === 'string' && q.sort ? q.sort : 'new'
   filters.minPrice = q.minPrice ? String(q.minPrice) : ''
   filters.maxPrice = q.maxPrice ? String(q.maxPrice) : ''
   filters.page = Number(q.page) > 0 ? Number(q.page) : 1
   filters.shopId = q.shopId ? String(q.shopId) : ''
+  filters.brandId = q.brandId ? String(q.brandId) : ''
+  filters.freeShipping = q.freeShipping === '1'
+  filters.shipFrom = q.shipFrom ? String(q.shipFrom) : ''
   filters.inStock = q.inStock === '1'
 }
 
@@ -110,6 +129,9 @@ function pushQuery (patch = {}) {
     ...(filters.minPrice !== '' ? { minPrice: filters.minPrice } : {}),
     ...(filters.maxPrice !== '' ? { maxPrice: filters.maxPrice } : {}),
     ...(filters.shopId ? { shopId: filters.shopId } : {}),
+    ...(filters.brandId ? { brandId: filters.brandId } : {}),
+    ...(filters.freeShipping ? { freeShipping: '1' } : {}),
+    ...(filters.shipFrom ? { shipFrom: filters.shipFrom } : {}),
     ...(filters.inStock ? { inStock: '1' } : {}),
     ...(filters.page > 1 ? { page: filters.page } : {}),
     ...patch
@@ -129,6 +151,9 @@ async function load () {
     if (filters.minPrice !== '') params.minPrice = filters.minPrice
     if (filters.maxPrice !== '') params.maxPrice = filters.maxPrice
     if (filters.shopId) params.shopId = filters.shopId
+    if (filters.brandId) params.brandId = filters.brandId
+    if (filters.freeShipping) params.freeShipping = true
+    if (filters.shipFrom) params.shipFrom = filters.shipFrom.trim()
     if (filters.inStock) params.inStock = true
     const data = await mallApi.products(params)
     if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
@@ -209,6 +234,14 @@ function clearKeyword () {
   pushQuery({ keyword: undefined, page: undefined })
 }
 
+function switchTab (tab) {
+  resultTab.value = tab
+  const query = { ...route.query }
+  if (tab === 'shop') query.tab = 'shop'
+  else delete query.tab
+  router.replace({ path: '/products', query })
+}
+
 function resetAll () {
   filters.keyword = ''
   filters.categoryId = ''
@@ -216,6 +249,9 @@ function resetAll () {
   filters.minPrice = ''
   filters.maxPrice = ''
   filters.shopId = ''
+  filters.brandId = ''
+  filters.freeShipping = false
+  filters.shipFrom = ''
   filters.inStock = false
   filters.page = 1
   router.replace({ path: '/products' })
@@ -230,6 +266,9 @@ function confirmDrawer () {
     minPrice: filters.minPrice !== '' ? filters.minPrice : undefined,
     maxPrice: filters.maxPrice !== '' ? filters.maxPrice : undefined,
     shopId: filters.shopId || undefined,
+    brandId: filters.brandId || undefined,
+    freeShipping: filters.freeShipping ? '1' : undefined,
+    shipFrom: filters.shipFrom || undefined,
     inStock: filters.inStock ? '1' : undefined
   })
   drawerOpen.value = false
@@ -240,9 +279,12 @@ function resetDrawer () {
   filters.minPrice = ''
   filters.maxPrice = ''
   filters.shopId = ''
+  filters.brandId = ''
+  filters.freeShipping = false
+  filters.shipFrom = ''
   filters.inStock = false
   filters.page = 1
-  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, shopId: undefined, inStock: undefined, page: undefined })
+  pushQuery({ categoryId: undefined, minPrice: undefined, maxPrice: undefined, shopId: undefined, brandId: undefined, freeShipping: undefined, shipFrom: undefined, inStock: undefined, page: undefined })
   drawerOpen.value = false
 }
 
@@ -265,12 +307,28 @@ onMounted(async () => {
   } catch (e) {
     shops.value = []
   }
+  try {
+    brands.value = await catalogApi.publicBrands()
+  } catch (e) {
+    brands.value = []
+  }
   if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
 })
 </script>
 
 <template>
   <div class="mm-page product-list-page">
+    <!-- 商品 / 店铺 结果切换 -->
+    <div class="result-tabs" role="tablist">
+      <button type="button" class="result-tab" :class="{ active: resultTab === 'product' }" @click="switchTab('product')">
+        商品<span v-if="!loading" class="rt-count">{{ total }}</span>
+      </button>
+      <button type="button" class="result-tab" :class="{ active: resultTab === 'shop' }" @click="switchTab('shop')">
+        店铺<span class="rt-count">{{ shopResults.length }}</span>
+      </button>
+    </div>
+
+    <template v-if="resultTab === 'product'">
     <!-- 手机端排序条 + 筛选入口 -->
     <div v-if="isMobile" class="mobile-topbar">
       <div class="sort-tabs" role="tablist">
@@ -365,6 +423,32 @@ onMounted(async () => {
         <div class="side-card">
           <div class="side-title">店铺与库存</div>
           <el-select
+            v-model="filters.brandId"
+            clearable
+            placeholder="全部品牌"
+            style="width: 100%; margin-bottom: var(--mm-space-2)"
+            @change="filters.page = 1; pushQuery({ brandId: filters.brandId || undefined, page: undefined })"
+          >
+            <el-option v-for="b in brands" :key="b.id" :label="b.name" :value="String(b.id)" />
+          </el-select>
+          <el-input
+            v-model="filters.shipFrom"
+            clearable
+            placeholder="发货地，如：广东"
+            style="margin-bottom: var(--mm-space-2)"
+            @keyup.enter="filters.page = 1; pushQuery({ shipFrom: filters.shipFrom.trim() || undefined, page: undefined })"
+            @clear="filters.page = 1; pushQuery({ shipFrom: undefined, page: undefined })"
+          />
+          <button
+            type="button"
+            class="stock-toggle"
+            :class="{ active: filters.freeShipping }"
+            @click="filters.freeShipping = !filters.freeShipping; filters.page = 1; pushQuery({ freeShipping: filters.freeShipping ? '1' : undefined, page: undefined })"
+          >
+            <span class="stock-check">{{ filters.freeShipping ? '✓' : '' }}</span>
+            仅看包邮商品
+          </button>
+          <el-select
             v-model="filters.shopId"
             clearable
             placeholder="全部店铺"
@@ -432,6 +516,15 @@ onMounted(async () => {
           <button v-if="filters.shopId" type="button" class="af-chip" @click="filters.shopId = ''; filters.page = 1; pushQuery({ shopId: undefined, page: undefined })">
             店铺：{{ shops.find(s => String(s.id) === filters.shopId)?.shopName || filters.shopId }} <span aria-hidden="true">×</span>
           </button>
+          <button v-if="filters.brandId" type="button" class="af-chip" @click="filters.brandId = ''; filters.page = 1; pushQuery({ brandId: undefined, page: undefined })">
+            品牌：{{ brands.find(b => String(b.id) === filters.brandId)?.name || filters.brandId }} <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.freeShipping" type="button" class="af-chip" @click="filters.freeShipping = false; filters.page = 1; pushQuery({ freeShipping: undefined, page: undefined })">
+            仅看包邮 <span aria-hidden="true">×</span>
+          </button>
+          <button v-if="filters.shipFrom" type="button" class="af-chip" @click="filters.shipFrom = ''; filters.page = 1; pushQuery({ shipFrom: undefined, page: undefined })">
+            发货地：{{ filters.shipFrom }} <span aria-hidden="true">×</span>
+          </button>
           <button v-if="filters.inStock" type="button" class="af-chip" @click="filters.inStock = false; filters.page = 1; pushQuery({ inStock: undefined, page: undefined })">
             仅看有货 <span aria-hidden="true">×</span>
           </button>
@@ -483,6 +576,34 @@ onMounted(async () => {
       </div>
     </div>
 
+    </template>
+
+    <!-- 店铺搜索结果 -->
+    <div v-else class="shop-results">
+      <div v-if="shopResults.length" class="shop-result-list">
+        <router-link v-for="s in shopResults" :key="s.id" :to="`/shops/${s.id}`" class="shop-result-card">
+          <span class="src-logo">
+            <img v-if="s.logoUrl" :src="s.logoUrl" :alt="s.shopName" loading="lazy" />
+            <span v-else class="src-logo-fallback">🐱</span>
+          </span>
+          <span class="src-main">
+            <span class="src-name">{{ s.shopName }}</span>
+            <span class="src-desc">{{ s.description || s.announcement || '这家店铺还没有填写简介' }}</span>
+            <span class="src-meta">
+              在售 {{ s.productCount || 0 }} 件 · 已售 {{ s.salesCount || 0 }} 件
+              <template v-if="s.rating"> · 评分 {{ s.rating }}</template>
+            </span>
+          </span>
+          <span class="src-enter">进店逛逛 →</span>
+        </router-link>
+      </div>
+      <div v-else class="state-card">
+        <MmEmpty icon="shop-o" title="没有找到相关店铺" description="换个店铺名试试，或回到商品结果">
+          <MmButton type="primary" @click="switchTab('product')">看商品结果</MmButton>
+        </MmEmpty>
+      </div>
+    </div>
+
     <!-- 手机端筛选抽屉（Vant 底部弹层） -->
     <van-popup
       v-model:show="drawerOpen"
@@ -531,6 +652,31 @@ onMounted(async () => {
           >{{ s.shopName }}</button>
         </div>
 
+        <div class="fp-section-title">品牌</div>
+        <div class="fp-chips">
+          <button type="button" class="fp-chip" :class="{ active: !filters.brandId }" @click="filters.brandId = ''">全部品牌</button>
+          <button
+            v-for="b in brands"
+            :key="b.id"
+            type="button"
+            class="fp-chip"
+            :class="{ active: String(b.id) === filters.brandId }"
+            @click="filters.brandId = String(b.id)"
+          >{{ b.name }}</button>
+        </div>
+
+        <div class="fp-section-title">配送与发货地</div>
+        <div class="fp-chips">
+          <button type="button" class="fp-chip" :class="{ active: !filters.freeShipping }" @click="filters.freeShipping = false">全部</button>
+          <button type="button" class="fp-chip" :class="{ active: filters.freeShipping }" @click="filters.freeShipping = true">仅看包邮</button>
+        </div>
+        <van-field
+          v-model="filters.shipFrom"
+          placeholder="发货地，如：广东"
+          input-align="left"
+          style="margin-top: var(--mm-space-2); background: var(--mm-bg-subtle); border-radius: var(--mm-radius-sm)"
+        />
+
         <div class="fp-section-title">库存</div>
         <div class="fp-chips">
           <button type="button" class="fp-chip" :class="{ active: !filters.inStock }" @click="filters.inStock = false">全部</button>
@@ -567,6 +713,66 @@ onMounted(async () => {
 .product-list-page {
   padding-top: var(--mm-space-4);
 }
+
+.result-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: var(--mm-space-3);
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-1);
+}
+
+.result-tab {
+  border: 0;
+  background: transparent;
+  color: var(--mm-text-2);
+  font-size: var(--mm-font-sm);
+  font-weight: 600;
+  padding: 6px 18px;
+  border-radius: var(--mm-radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.result-tab.active {
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+}
+
+.rt-count {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+  font-weight: 500;
+}
+
+.result-tab.active .rt-count { color: var(--mm-color-primary); }
+
+.shop-results { display: flex; flex-direction: column; gap: var(--mm-space-3); }
+.shop-result-list { display: flex; flex-direction: column; gap: var(--mm-space-3); }
+.shop-result-card {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-3);
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-4);
+  box-shadow: var(--mm-shadow-1);
+  color: inherit;
+  text-decoration: none;
+}
+.shop-result-card:hover { box-shadow: var(--mm-shadow-2); }
+.src-logo { width: 56px; height: 56px; border-radius: var(--mm-radius-md); overflow: hidden; flex-shrink: 0; background: var(--mm-bg-subtle); display: inline-flex; align-items: center; justify-content: center; }
+.src-logo img { width: 100%; height: 100%; object-fit: cover; }
+.src-logo-fallback { font-size: 26px; }
+.src-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.src-name { font-weight: 700; color: var(--mm-text-1); }
+.src-desc { font-size: var(--mm-font-xs); color: var(--mm-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-meta { font-size: var(--mm-font-xs); color: var(--mm-text-3); }
+.src-enter { font-size: var(--mm-font-xs); color: var(--mm-color-primary); flex-shrink: 0; }
 
 .mobile-topbar {
   position: sticky;

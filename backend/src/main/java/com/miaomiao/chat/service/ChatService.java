@@ -77,9 +77,7 @@ public class ChatService {
                 """, userId, userId, userId, userId);
         for (Map<String, Object> m : rows) {
             Long peerId = ((Number) m.get("peerId")).longValue();
-            List<Map<String, Object>> peer = jdbcTemplate.queryForList(
-                    "SELECT COALESCE(nickname, username) AS peerName FROM sys_user WHERE id = ?", peerId);
-            m.put("peerName", peer.isEmpty() ? "用户" + peerId : peer.get(0).get("peerName"));
+            m.put("peerName", displayName(peerId));
             m.put("isMine", userId.equals(((Number) m.get("senderId")).longValue()));
             Long unread = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM chat_message WHERE sender_id = ? AND receiver_id = ? AND read_flag = 0",
@@ -113,6 +111,7 @@ public class ChatService {
         Collections.reverse(rows);
         for (Map<String, Object> m : rows) {
             m.put("isMine", userId.equals(((Number) m.get("senderId")).longValue()));
+            m.put("senderName", displayName(((Number) m.get("senderId")).longValue()));
             if (m.get("shopId") != null) {
                 List<Map<String, Object>> shop = jdbcTemplate.queryForList("SELECT shop_name AS shopName FROM shop WHERE id = ?", m.get("shopId"));
                 if (!shop.isEmpty()) m.put("shopName", shop.get(0).get("shopName"));
@@ -131,10 +130,26 @@ public class ChatService {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT id, username, nickname, COALESCE(nickname, username) AS displayName FROM sys_user WHERE id = ?", peerId);
         if (rows.isEmpty()) throw new BusinessException(404, "聊天对象不存在");
-        Map<String, Object> m = new LinkedHashMap<>(rows.get(0));
-        m.put("peerId", m.get("id"));
-        m.put("peerName", m.get("displayName"));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("peerName", displayName(peerId));
+        m.put("nickname", m.get("peerName"));
         return m;
+    }
+
+    /** 聊天窗口只展示安全昵称：平台工作人员统一显示为平台客服，绝不回传内部 ID/账号 */
+    private String displayName(Long userId) {
+        if (userId == null) return "对方";
+        Long platform = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
+                WHERE ur.user_id = ? AND r.scope = 'PLATFORM'
+                """, Long.class, userId);
+        if (platform != null && platform > 0) return "平台客服";
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT nickname, username FROM sys_user WHERE id = ?", userId);
+        if (rows.isEmpty()) return "对方";
+        Object nick = rows.get(0).get("nickname");
+        if (nick != null && !String.valueOf(nick).isBlank()) return String.valueOf(nick);
+        return "对方";
     }
 
     public int markRead(Long userId, Long peerId) {

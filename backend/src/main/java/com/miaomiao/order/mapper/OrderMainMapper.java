@@ -12,10 +12,12 @@ public interface OrderMainMapper {
     @Insert("""
             INSERT INTO order_main(order_no, user_id, status, goods_amount, freight_amount, payable_amount, paid_amount,
                                    payment_method, receiver_name, receiver_phone, receiver_province_code,
-                                   receiver_region, receiver_address, buyer_remark, pay_timeout_at, delivery_method)
+                                   receiver_region, receiver_address, buyer_remark, pay_timeout_at, delivery_method,
+                                   invoice_title, invoice_tax_no, invoice_email)
             VALUES(#{orderNo}, #{userId}, #{status}, #{goodsAmount}, #{freightAmount}, #{payableAmount}, #{paidAmount},
                    #{paymentMethod}, #{receiverName}, #{receiverPhone}, #{receiverProvinceCode},
-                   #{receiverRegion}, #{receiverAddress}, #{buyerRemark}, #{payTimeoutAt}, #{deliveryMethod})
+                   #{receiverRegion}, #{receiverAddress}, #{buyerRemark}, #{payTimeoutAt}, #{deliveryMethod},
+                   #{invoiceTitle}, #{invoiceTaxNo}, #{invoiceEmail})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(OrderMain order);

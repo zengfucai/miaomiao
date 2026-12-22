@@ -22,14 +22,18 @@ public class PublicProductController {
     @GetMapping
     public ApiResponse<PageResult<ProductSpu>> list(@RequestParam(required = false) Long categoryId,
                                                     @RequestParam(required = false) Long shopId,
+                                                    @RequestParam(required = false) Long brandId,
                                                     @RequestParam(required = false) String keyword,
                                                     @RequestParam(required = false) BigDecimal minPrice,
                                                     @RequestParam(required = false) BigDecimal maxPrice,
                                                     @RequestParam(required = false) Boolean inStock,
+                                                    @RequestParam(required = false) Boolean freeShipping,
+                                                    @RequestParam(required = false) String shipFrom,
                                                     @RequestParam(required = false) String sort,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(productService.publicList(categoryId, shopId, keyword, minPrice, maxPrice, inStock, sort, page, size));
+        return ApiResponse.ok(productService.publicList(categoryId, shopId, brandId, keyword, minPrice, maxPrice,
+                inStock, freeShipping, shipFrom, sort, page, size));
     }
 
     @PublicApi

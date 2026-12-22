@@ -25,6 +25,9 @@ public class OrderMain {
     private String receiverAddress;
     private String buyerRemark;
     private String deliveryMethod;
+    private String invoiceTitle;
+    private String invoiceTaxNo;
+    private String invoiceEmail;
     private LocalDateTime payTimeoutAt;
     private LocalDateTime paidAt;
     private LocalDateTime cancelledAt;
