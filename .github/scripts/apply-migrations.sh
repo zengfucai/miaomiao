@@ -27,23 +27,34 @@ fi
 
 DB_PORT="${DB_PORT:-3306}"
 
-# 迁移前自动逻辑备份（保留最近 7 份），失败则中止部署，避免数据库变更不可回滚
+# 迁移前自动逻辑备份（保留最近 7 份）；备份工具参数不兼容时降级重试，仍失败则告警但继续，
+# 避免 MariaDB/旧版 mysqldump 不认识 --set-gtid-purged 导致整个部署被卡死。
 if command -v mysqldump >/dev/null 2>&1; then
   BACKUP_DIR="${DB_BACKUP_DIR:-/root/miaomiao-backups}"
   mkdir -p "$BACKUP_DIR"
   BACKUP_FILE="$BACKUP_DIR/${DB_NAME}-$(date +%Y%m%d-%H%M%S).sql"
   echo "[migrate] 迁移前备份 -> $BACKUP_FILE"
-  mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" \
-    --default-character-set=utf8mb4 --single-transaction --routines --triggers --events \
-    --set-gtid-purged=OFF --no-tablespaces "$DB_NAME" > "$BACKUP_FILE"
-  # 清理超过 7 份的旧备份
+  if ! mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" \
+      --default-character-set=utf8mb4 --single-transaction --routines --triggers --events \
+      --set-gtid-purged=OFF --no-tablespaces "$DB_NAME" > "$BACKUP_FILE" 2>/tmp/mm-dump.err; then
+    echo "[migrate] 完整备份失败，降级为基础备份：$(cat /tmp/mm-dump.err | tail -n 3)"
+    if ! mysqldump -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" \
+        --default-character-set=utf8mb4 --single-transaction "$DB_NAME" > "$BACKUP_FILE" 2>/tmp/mm-dump.err; then
+      echo "[migrate] 备份失败（不阻塞迁移）：$(cat /tmp/mm-dump.err | tail -n 3)"
+      rm -f "$BACKUP_FILE"
+    fi
+  fi
   ls -1t "$BACKUP_DIR"/"${DB_NAME}"-*.sql 2>/dev/null | tail -n +8 | xargs -r rm -f
 else
   echo "[migrate] 未找到 mysqldump，跳过迁移前备份"
 fi
 
-for f in $(ls "$MIG_DIR"/*.sql 2>/dev/null | sort); do
+# 按版本号自然排序（V2 必须在 V10 之前），逐个执行，失败立即中止并打印出错文件
+for f in $(ls "$MIG_DIR"/*.sql 2>/dev/null | sort -V); do
   echo "[migrate] 执行 $f"
-  mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" --default-character-set=utf8mb4 "$DB_NAME" < "$f"
+  if ! mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -p"$DB_PASSWORD" --default-character-set=utf8mb4 "$DB_NAME" < "$f"; then
+    echo "[migrate] 失败：$f"
+    exit 1
+  fi
 done
 echo "[migrate] 迁移脚本执行完成"
