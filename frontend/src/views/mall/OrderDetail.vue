@@ -90,12 +90,12 @@ async function guideRechargeWallet () {
   } catch (e) {}
 }
 const statusMeta = {
-  PENDING_PAYMENT: { text: '待支付', type: 'warning', icon: '⏳', desc: '请在倒计时结束前完成支付，超时订单将自动取消' },
-  PAID: { text: '已支付 · 待发货', type: 'success', icon: '✅', desc: '支付成功！商家正在备货，发货后可在此查看包裹物流与预计送达进度' },
-  SHIPPED: { text: '已发货', type: 'primary', icon: '🚚', desc: '商家已发货，请注意查收包裹；收到货后请及时确认收货，超时将自动确认' },
-  COMPLETED: { text: '已完成', type: 'success', icon: '🎉', desc: '订单已完成，感谢您的支持！如有问题可在商品上申请售后' },
-  REFUNDED: { text: '已退款', type: 'info', icon: '↩️', desc: '订单已全部退款，款项已模拟原路退回' },
-  CANCELLED: { text: '已取消', type: 'info', icon: '🚫', desc: '订单已取消，占用的库存已释放' }
+  PENDING_PAYMENT: { text: '待支付', type: 'warning', icon: '待', desc: '请在倒计时结束前完成支付，超时订单将自动取消' },
+  PAID: { text: '已支付 · 待发货', type: 'success', icon: '付', desc: '支付成功！商家正在备货，发货后可在此查看包裹物流与预计送达进度' },
+  SHIPPED: { text: '已发货', type: 'primary', icon: '运', desc: '商家已发货，请注意查收包裹；收到货后请及时确认收货，超时将自动确认' },
+  COMPLETED: { text: '已完成', type: 'success', icon: '成', desc: '订单已完成，感谢您的支持！如有问题可在商品上申请售后' },
+  REFUNDED: { text: '已退款', type: 'info', icon: '退', desc: '订单已全部退款，款项已模拟原路退回' },
+  CANCELLED: { text: '已取消', type: 'info', icon: '消', desc: '订单已取消，占用的库存已释放' }
 }
 
 const orderProgress = computed(() => {
@@ -207,7 +207,7 @@ async function submitReview () {
   }
 }
 
-const meta = computed(() => statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '📦', desc: '' })
+const meta = computed(() => statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '单', desc: '' })
 const remaining = computed(() => {
   if (!order.value || order.value.status !== 'PENDING_PAYMENT' || !deadline.value) return 0
   return Math.max(0, Math.floor((deadline.value - nowTs.value) / 1000))
@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
   <div class="mm-page order-detail-page">
     <div class="detail-top">
       <el-button text :icon="ArrowLeft" @click="router.push('/orders')">返回我的订单</el-button>
-      <el-button text type="primary" @click="router.push('/aftersales')">🛡️ 退款/售后记录</el-button>
+      <el-button text type="primary" @click="router.push('/aftersales')"> 退款/售后记录</el-button>
     </div>
 
     <div v-if="loading && !order" class="mm-card state-card">
@@ -440,13 +440,13 @@ onBeforeUnmount(() => {
       <div v-if="order.status === 'PENDING_PAYMENT'" class="mm-card pay-panel">
         <div class="pay-head">
           <div>
-            <div class="pay-title">💳 选择支付方式</div>
+            <div class="pay-title"> 选择支付方式</div>
             <div class="mm-muted">应付金额 <b class="pay-amount">¥{{ Number(order.payableAmount).toFixed(2) }}</b>，请在 {{ countdownText }} 内完成支付</div>
           </div>
         </div>
         <div class="pay-methods">
           <div class="pay-method wallet" @click="payWallet">
-            <div class="pm-icon">🪙</div>
+            <div class="pm-icon"></div>
             <div class="pm-info">
               <div class="pm-name">喵币支付 <span class="pm-badge">推荐</span></div>
               <div class="pm-desc">
@@ -460,7 +460,7 @@ onBeforeUnmount(() => {
             </MmButton>
           </div>
           <div class="pay-method not-open" @click="notOpenMethod('WECHAT')">
-            <div class="pm-icon">💚</div>
+            <div class="pm-icon"></div>
             <div class="pm-info">
               <div class="pm-name">微信支付 <span class="pm-tag-soon">暂未开放</span></div>
               <div class="pm-desc">第三方支付接口暂未接入，敬请期待</div>
@@ -468,7 +468,7 @@ onBeforeUnmount(() => {
             <el-button plain round @click.stop="notOpenMethod('WECHAT')">暂未开放</el-button>
           </div>
           <div class="pay-method not-open" @click="notOpenMethod('ALIPAY')">
-            <div class="pm-icon">💙</div>
+            <div class="pm-icon"></div>
             <div class="pm-info">
               <div class="pm-name">支付宝支付 <span class="pm-tag-soon">暂未开放</span></div>
               <div class="pm-desc">第三方支付接口暂未接入，敬请期待</div>
@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
         <div class="detail-main">
           <!-- 收货信息 -->
           <div class="mm-card">
-            <h2 class="section-title">📍 收货信息</h2>
+            <h2 class="section-title"> 收货信息</h2>
             <div class="receiver-box">
               <div class="receiver-line">
                 <span class="r-name">{{ order.receiver.name }}</span>
@@ -504,11 +504,11 @@ onBeforeUnmount(() => {
 
           <!-- 商品与子订单 -->
           <div class="mm-card">
-            <h2 class="section-title">🛍️ 商品清单（{{ order.subOrders?.length || 0 }} 个店铺子订单）</h2>
+            <h2 class="section-title"> 商品清单（{{ order.subOrders?.length || 0 }} 个店铺子订单）</h2>
             <div v-for="sub in order.subOrders" :key="sub.id" class="sub-order">
               <div class="sub-head">
                 <div class="sub-shop">
-                  🏪 <b>{{ sub.shopName }}</b>
+                   <b>{{ sub.shopName }}</b>
                   <span class="mm-muted">子订单号：{{ sub.subOrderNo }}</span>
                 </div>
                 <div class="sub-head-right">
@@ -544,7 +544,7 @@ onBeforeUnmount(() => {
                 </div>
                 <!-- 已发放卡密 -->
                 <div v-if="item.cards && item.cards.length" class="cards-box">
-                  <div class="cards-label">🔑 已发放卡密（{{ item.cards.length }} 张）</div>
+                  <div class="cards-label"> 已发放卡密（{{ item.cards.length }} 张）</div>
                   <div v-for="c in item.cards" :key="c.id" class="card-row">
                     <code class="card-content">{{ c.cardContent }}</code>
                     <el-button text size="small" :icon="CopyDocument" @click="copy(c.cardContent, '卡密')">复制</el-button>
@@ -552,7 +552,7 @@ onBeforeUnmount(() => {
                 </div>
                 <!-- 虚拟商品交付内容 -->
                 <div v-if="item.virtualDelivery" class="virtual-box">
-                  <div class="vb-label">⚡ 虚拟商品已交付（{{ item.virtualDelivery.deliveredAt?.replace('T', ' ') }}）</div>
+                  <div class="vb-label"> 虚拟商品已交付（{{ item.virtualDelivery.deliveredAt?.replace('T', ' ') }}）</div>
                   <div class="vb-content">{{ item.virtualDelivery.deliveryContent }}</div>
                 </div>
                 <!-- 商品售后与操作 -->
@@ -590,7 +590,7 @@ onBeforeUnmount(() => {
               </div>
               <!-- 包裹与物流轨迹 -->
               <div v-if="sub.deliveries && sub.deliveries.length" class="deliveries-box">
-                <div class="deliveries-title">🚚 包裹与物流（{{ sub.deliveries.length }} 个包裹）</div>
+                <div class="deliveries-title"> 包裹与物流（{{ sub.deliveries.length }} 个包裹）</div>
                 <div v-for="d in sub.deliveries" :key="d.id" class="delivery-card">
                   <div class="dv-head">
                     <div class="dv-no">包裹 {{ d.deliveryNo }} · {{ d.carrier }} <b>{{ d.trackingNo }}</b></div>
@@ -626,7 +626,7 @@ onBeforeUnmount(() => {
 
           <!-- 状态时间线 -->
           <div class="mm-card">
-            <h2 class="section-title">🕘 订单动态</h2>
+            <h2 class="section-title"> 订单动态</h2>
             <div class="timeline">
               <div v-for="(l, idx) in order.statusLogs" :key="l.id" class="tl-item" :class="{ last: idx === order.statusLogs.length - 1 }">
                 <div class="tl-dot"></div>
@@ -646,7 +646,7 @@ onBeforeUnmount(() => {
         <!-- 右侧金额与支付记录 -->
         <aside class="detail-side">
           <div class="mm-card">
-            <h2 class="section-title">💰 金额明细</h2>
+            <h2 class="section-title"> 金额明细</h2>
             <div class="amount-line"><span>商品总额</span><span>¥{{ Number(order.goodsAmount).toFixed(2) }}</span></div>
             <div class="amount-line"><span>运费总额</span><span>{{ Number(order.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(order.freightAmount).toFixed(2) }}</span></div>
             <div v-if="Number(order.coupon?.discountAmount || 0) > 0" class="amount-line discount">
@@ -664,7 +664,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="mm-card" v-if="order.payments && order.payments.length">
-            <h2 class="section-title">🧾 支付记录</h2>
+            <h2 class="section-title"> 支付记录</h2>
             <div v-for="p in order.payments" :key="p.id" class="payment-item">
               <div class="pi-top">
                 <span class="pi-method">{{ p.methodText }}</span>
@@ -682,7 +682,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="mm-card" v-if="order.refunds && order.refunds.length">
-            <h2 class="section-title">↩️ 退款记录</h2>
+            <h2 class="section-title">↩ 退款记录</h2>
             <div v-for="r in order.refunds" :key="r.id" class="refund-item">
               <div class="rf-top">
                 <span class="rf-no">{{ r.refundNo }}</span>
@@ -698,7 +698,7 @@ onBeforeUnmount(() => {
     </template>
 
     <!-- 申请售后弹窗 -->
-    <el-dialog v-model="asDialog" title="🛡️ 申请售后" width="520px" append-to-body>
+    <el-dialog v-model="asDialog" title=" 申请售后" width="520px" append-to-body>
       <div v-if="asItem" class="as-goods-preview">
         <div class="agp-img">
           <img v-if="asItem.imageUrl" :src="resolveFileUrl(asItem.imageUrl)" :alt="asItem.spuName" />
@@ -746,7 +746,7 @@ onBeforeUnmount(() => {
 
     <!-- 商品评价弹窗 -->
     <el-dialog v-model="reviewDialog" title="评价商品" width="480px" append-to-body>
-      <div v-if="reviewItem" class="rv-product">🏷️ {{ reviewItem.spuName }}</div>
+      <div v-if="reviewItem" class="rv-product"> {{ reviewItem.spuName }}</div>
       <el-form label-position="top">
         <el-form-item label="商品评分" required>
           <el-rate v-model="reviewForm.rating" show-text :texts="reviewRateTexts" />

@@ -91,7 +91,7 @@ onMounted(async () => {
         <MmError title="优惠券加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="retry" />
       </div>
       <div v-else-if="!available.length" class="state-card">
-        <MmEmpty icon="🎟️" title="暂无可领取的优惠券" description="新券上架时会第一时间出现在这里" />
+        <MmEmpty icon="ticket" title="暂无可领取的优惠券" description="新券上架时会第一时间出现在这里" />
       </div>
       <div v-else class="grid" :class="{ 'is-refreshing': loading }">
         <div v-for="c in available" :key="c.id" class="coupon-card">
@@ -137,7 +137,7 @@ onMounted(async () => {
         <MmError title="优惠券加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="retry" />
       </div>
       <div v-else-if="!mine.length" class="state-card">
-        <MmEmpty icon="🎟️" title="暂无优惠券" description="去领券中心看看有什么好券吧" />
+        <MmEmpty icon="ticket" title="暂无优惠券" description="去领券中心看看有什么好券吧" />
       </div>
       <div v-else class="grid" :class="{ 'is-refreshing': loading }">
         <div v-for="c in mine" :key="c.id" class="coupon-card" :class="{ disabled: c.displayStatus !== 'UNUSED' }">

@@ -88,14 +88,14 @@ async function submit () {
           <h1 class="ms-title">好生意<br />从好店铺开始</h1>
           <p class="ms-desc">登录商家工作台，统一管理店铺、商品、订单履约与财务结算</p>
           <ul class="ms-points">
-            <li><i>✓</i>多店铺一站式经营</li>
-            <li><i>✓</i>商品审核与库存管理</li>
-            <li><i>✓</i>订单履约 · 售后处理</li>
-            <li><i>✓</i>佣金结算 · 提现对账</li>
+            <li><i></i>多店铺一站式经营</li>
+            <li><i></i>商品审核与库存管理</li>
+            <li><i></i>订单履约 · 售后处理</li>
+            <li><i></i>佣金结算 · 提现对账</li>
           </ul>
           <div class="ms-glow g1"></div>
           <div class="ms-glow g2"></div>
-          <div class="ms-badge">🏪</div>
+          <div class="ms-badge">商</div>
         </aside>
 
         <!-- 右侧登录表单 -->
@@ -171,7 +171,7 @@ async function submit () {
           </template>
 
           <div v-else class="sms-panel">
-            <div class="sms-icon" aria-hidden="true">💬</div>
+            <div class="sms-icon" aria-hidden="true">信</div>
             <div class="sms-title">短信验证码登录暂未开放</div>
             <p>当前商家端支持账号密码登录，后续接入短信服务后会在这里开放手机号验证码登录。</p>
             <el-button type="primary" size="large" class="ma-submit" @click="mode = 'password'">返回密码登录</el-button>

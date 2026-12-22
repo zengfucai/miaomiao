@@ -154,7 +154,7 @@ onMounted(load)
 
     <!-- 空状态 -->
     <div v-else-if="!orders.length" class="state-card">
-      <MmEmpty icon="🧾" title="暂无相关订单" description="去商城逛逛，发现喜欢的商品吧">
+      <MmEmpty icon="document" title="暂无相关订单" description="去商城逛逛，发现喜欢的商品吧">
         <MmButton type="primary" @click="router.push('/products')">去逛逛</MmButton>
       </MmEmpty>
     </div>
@@ -175,7 +175,7 @@ onMounted(load)
 
           <div class="order-body" @click="router.push(`/orders/${o.id}`)">
             <div v-for="shop in o.shops" :key="shop.subOrderId" class="shop-row">
-              <div class="shop-label"><span aria-hidden="true">🏪</span> {{ shop.shopName }}</div>
+              <div class="shop-label"><span aria-hidden="true"></span> {{ shop.shopName }}</div>
               <div class="shop-goods">
                 <div v-for="it in shop.items" :key="it.id" class="mini-item">
                   <div class="mini-img">

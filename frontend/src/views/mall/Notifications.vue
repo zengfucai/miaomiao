@@ -135,7 +135,7 @@ onMounted(load)
 
     <!-- 空状态 -->
     <div v-else-if="!list.length" class="state-card">
-      <MmEmpty icon="🔔" title="暂时没有新消息" description="有订单、支付或售后动态时，会第一时间通知你" />
+      <MmEmpty icon="bell" title="暂时没有新消息" description="有订单、支付或售后动态时，会第一时间通知你" />
     </div>
 
     <!-- 列表 -->

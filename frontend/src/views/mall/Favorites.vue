@@ -19,7 +19,7 @@ const loading = ref(false)
 const error = ref(false)
 
 const tabs = [
-  { key: 'favorites', label: '我的收藏', icon: '♥' },
+  { key: 'favorites', label: '我的收藏', icon: '' },
   { key: 'history', label: '浏览足迹', icon: '◷' }
 ]
 
@@ -121,7 +121,7 @@ onMounted(load)
     <div v-else-if="!list.length" class="state-card">
       <MmEmpty
         v-if="tab === 'favorites'"
-        icon="♡"
+        icon=""
         title="还没有收藏商品"
         description="看到喜欢的商品，点一下收藏，下次逛的时候更方便"
       >
@@ -129,7 +129,7 @@ onMounted(load)
       </MmEmpty>
       <MmEmpty
         v-else
-        icon="👣"
+        icon="box"
         title="还没有浏览足迹"
         description="浏览商品后会自动记录在这里，最多保留最近 200 条"
       >

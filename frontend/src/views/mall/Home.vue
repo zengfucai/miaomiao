@@ -141,10 +141,10 @@ onMounted(() => {
       <template v-else>
         <!-- 服务保障 -->
         <div class="perks" role="list">
-          <span class="perk" role="listitem"><i aria-hidden="true">✓</i>正品保障</span>
-          <span class="perk" role="listitem"><i aria-hidden="true">✓</i>极速发货</span>
-          <span class="perk" role="listitem"><i aria-hidden="true">✓</i>7天无理由</span>
-          <span class="perk" role="listitem"><i aria-hidden="true">✓</i>喵币支付</span>
+          <span class="perk" role="listitem"><i aria-hidden="true"></i>正品保障</span>
+          <span class="perk" role="listitem"><i aria-hidden="true"></i>极速发货</span>
+          <span class="perk" role="listitem"><i aria-hidden="true"></i>7天无理由</span>
+          <span class="perk" role="listitem"><i aria-hidden="true"></i>喵币支付</span>
         </div>
 
         <!-- 分类导航（金刚区） -->
@@ -182,7 +182,7 @@ onMounted(() => {
           </div>
           <MmEmpty
             v-else
-            icon="🛍️"
+            icon="shop"
             title="还没有上架的商品"
             description="好物正在筹备上架中，先去其他分类看看吧"
           >

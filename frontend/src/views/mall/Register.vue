@@ -94,14 +94,14 @@ async function submit () {
           {{ isMerchantReg ? '注册商家账号并提交入驻资料，审核通过后即可开启经营。' : '注册买家账号，领券购物、喵币支付、售后无忧。' }}
         </p>
         <ul class="as-points">
-          <li><i>✓</i>正品保障 · 极速发货</li>
-          <li><i>✓</i>多店铺统一购物车</li>
-          <li><i>✓</i>喵币钱包 · 安全支付</li>
-          <li><i>✓</i>7 天无理由售后</li>
+          <li><i></i>正品保障 · 极速发货</li>
+          <li><i></i>多店铺统一购物车</li>
+          <li><i></i>喵币钱包 · 安全支付</li>
+          <li><i></i>7 天无理由售后</li>
         </ul>
         <div class="as-glow g1"></div>
         <div class="as-glow g2"></div>
-        <div class="as-cat">{{ isMerchantReg ? '🏪' : '🐱' }}</div>
+        <div class="as-cat">{{ isMerchantReg ? '商' : '🐱' }}</div>
       </aside>
 
       <div class="auth-card">

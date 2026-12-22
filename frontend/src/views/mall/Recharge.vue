@@ -384,7 +384,7 @@ onMounted(() => {
         <!-- 已通过 -->
         <template v-else-if="currentOrder.status === 'APPROVED'">
           <div class="result-box success">
-            <div class="result-icon">✅</div>
+            <div class="result-icon"></div>
             <div class="result-title">充值已到账</div>
             <div class="mm-muted">充值单 {{ currentOrder.rechargeNo }} · ¥{{ fmt(currentOrder.amount) }} 已存入喵币钱包</div>
             <div class="result-actions">
@@ -396,7 +396,7 @@ onMounted(() => {
         <!-- 已驳回 -->
         <template v-else-if="currentOrder.status === 'REJECTED'">
           <div class="result-box rejected">
-            <div class="result-icon">❌</div>
+            <div class="result-icon">×</div>
             <div class="result-title">充值单已被驳回</div>
             <div class="mm-muted">充值单 {{ currentOrder.rechargeNo }} · 充值 ¥{{ fmt(currentOrder.amount) }}</div>
             <div class="reject-reason">
@@ -411,7 +411,7 @@ onMounted(() => {
         <!-- 已取消 -->
         <template v-else-if="currentOrder.status === 'CANCELLED'">
           <div class="result-box cancelled">
-            <div class="result-icon">🚫</div>
+            <div class="result-icon">!</div>
             <div class="result-title">充值单已取消</div>
             <div class="mm-muted">充值单 {{ currentOrder.rechargeNo }} 已取消（手动取消或超过 24 小时未转账）</div>
             <div class="result-actions">
@@ -423,7 +423,7 @@ onMounted(() => {
 
         <template v-else>
           <div class="result-box">
-            <div class="result-icon">🧾</div>
+            <div class="result-icon">单</div>
             <div class="result-title">充值单状态：{{ statusMeta[currentOrder.status]?.text || currentOrder.status }}</div>
             <div class="mm-muted">充值单 {{ currentOrder.rechargeNo }} · ¥{{ fmt(currentOrder.amount) }}</div>
             <div class="result-actions">
@@ -445,7 +445,7 @@ onMounted(() => {
           <MmError title="充值单加载失败" description="点一下重新加载" :loading="myLoading" @retry="loadMyOrders" />
         </div>
         <div v-else-if="!myOrders.length" class="side-state">
-          <MmEmpty icon="🧾" title="还没有充值单" description="在左侧填写金额生成第一笔充值单" />
+          <MmEmpty icon="document" title="还没有充值单" description="在左侧填写金额生成第一笔充值单" />
         </div>
         <div v-else class="my-list" :class="{ 'is-refreshing': myLoading }">
           <div v-for="o in myOrders" :key="o.id" class="my-row">

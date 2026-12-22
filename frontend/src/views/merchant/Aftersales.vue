@@ -162,7 +162,7 @@ onMounted(load)
     <div class="page-head">
       <div>
         <el-button text :icon="ArrowLeft" @click="router.push(`/merchant/shops/${shopId}`)">返回店铺管理</el-button>
-        <h1 class="page-title" style="margin-top: 6px">🛡️ 售后处理</h1>
+        <h1 class="page-title" style="margin-top: 6px"> 售后处理</h1>
         <div class="mm-muted">及时处理买家的仅退款、退货退款与换货申请，超时未处理买家可申请平台介入</div>
       </div>
       <div class="head-actions">
@@ -182,7 +182,7 @@ onMounted(load)
 
     <div v-if="loading" class="mm-card" style="min-height: 220px" v-loading="true"></div>
     <div v-else-if="!list.length" class="mm-card empty-box">
-      <div class="empty-emoji">🍀</div>
+      <div class="empty-emoji"></div>
       <div class="empty-title">暂无售后单</div>
       <div class="mm-muted">当前筛选条件下没有需要处理的售后申请</div>
     </div>

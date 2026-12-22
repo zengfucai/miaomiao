@@ -140,7 +140,7 @@ onMounted(load)
     <div class="page-head">
       <div>
         <el-button text :icon="ArrowLeft" @click="router.push('/orders')">返回我的订单</el-button>
-        <h1 class="page-title" style="margin-top: 6px">🛡️ 退款/售后</h1>
+        <h1 class="page-title" style="margin-top: 6px"> 退款/售后</h1>
         <div class="mm-muted">查看售后进度、填写退货物流，商家驳回时可申请平台介入</div>
       </div>
     </div>
@@ -156,7 +156,7 @@ onMounted(load)
       <MmError title="售后记录加载失败了" description="网络好像开小差了，点一下再试试" :loading="loading" @retry="load" />
     </div>
     <div v-else-if="!list.length" class="mm-card empty-box">
-      <MmEmpty icon="🧾" title="暂无售后记录" description="在订单详情中可以对已支付商品申请仅退款、退货退款或换货">
+      <MmEmpty icon="document" title="暂无售后记录" description="在订单详情中可以对已支付商品申请仅退款、退货退款或换货">
         <MmButton type="primary" @click="router.push('/orders')">去我的订单</MmButton>
       </MmEmpty>
     </div>

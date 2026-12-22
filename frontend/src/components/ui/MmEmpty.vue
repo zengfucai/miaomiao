@@ -7,7 +7,7 @@ import { ShoppingCart, User, Coin, Box, Shop, House, Search, Warning, Document, 
 
 const iconMap = { cart: ShoppingCart, user: User, coin: Coin, box: Box, shop: Shop, home: House, search: Search, warning: Warning, document: Document, bell: Bell, chat: ChatDotRound, location: Location, star: Star, ticket: Ticket, tools: Tools }
 const props = defineProps({
-  icon: { type: String, default: '🛍️' },
+  icon: { type: String, default: 'home' },
   title: { type: String, default: '这里空空如也' },
   description: { type: String, default: '' }
 })

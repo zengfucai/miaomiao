@@ -215,7 +215,7 @@ onMounted(load)
 .apply-aside p { margin: 0 0 22px; font-size: var(--mm-font-sm); line-height: 1.8; opacity: 0.92; }
 .apply-aside ul { list-style: none; margin: 0 0 28px; padding: 0; display: flex; flex-direction: column; gap: 12px; font-size: var(--mm-font-sm); }
 .apply-aside li { display: flex; align-items: center; gap: 8px; }
-.apply-aside li::before { content: "✓"; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+.apply-aside li::before { content: ""; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
 .as-login { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; min-height: var(--mm-control-h-pc); padding: 0 var(--mm-space-4); border-radius: var(--mm-radius-pill); background: rgba(255, 255, 255, 0.94); color: var(--mm-color-primary); font-weight: 700; font-size: var(--mm-font-sm); }
 .mb16 {
   margin-bottom: 16px;
@@ -238,7 +238,7 @@ onMounted(load)
 
 .apply-steps { margin: 6px 0 10px; padding: 12px 14px; background: var(--mm-bg-subtle); border-radius: var(--mm-radius-md); }
 .review-sla { margin-bottom: 16px; font-size: 12px; color: var(--mm-text-3); }
-.apply-form :deep(.el-form-item__label) { width: 98px; justify-content: flex-end; text-align: right; }
+.apply-form :deep(.el-form-item__label) { width: 98px; justify-content: flex-start; text-align: left; padding-right: 12px; }
 .license-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .license-preview { width: 72px; height: 72px; object-fit: cover; border-radius: var(--mm-radius-sm); border: 1px solid var(--mm-border); }
 .upload-tip { font-size: 12px; color: var(--mm-text-3); }

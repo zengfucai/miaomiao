@@ -128,7 +128,7 @@ onMounted(loadShop)
     <!-- 店铺不存在 -->
     <div v-else-if="notFound" class="mm-page">
       <div class="state-card">
-        <MmEmpty icon="🏚️" title="店铺不存在或已暂停营业" description="去首页看看其他好店吧">
+        <MmEmpty icon="shop" title="店铺不存在或已暂停营业" description="去首页看看其他好店吧">
           <MmButton type="primary" @click="router.push('/')">返回首页</MmButton>
         </MmEmpty>
       </div>
@@ -140,7 +140,7 @@ onMounted(loadShop)
         <div class="banner-inner">
           <div class="shop-logo">
             <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" :alt="shop.shopName" loading="lazy" decoding="async" />
-            <span v-else aria-hidden="true">🏪</span>
+            <span v-else aria-hidden="true"></span>
           </div>
           <div class="shop-main-info">
             <div class="shop-name-row">
@@ -189,7 +189,7 @@ onMounted(loadShop)
 
           <!-- 空状态 -->
           <div v-else-if="!products.length" class="list-state">
-            <MmEmpty icon="📦" title="这家店铺还没有上架商品" description="换个店铺逛逛吧">
+            <MmEmpty icon="box" title="这家店铺还没有上架商品" description="换个店铺逛逛吧">
               <MmButton @click="router.push('/products')">去逛全部商品</MmButton>
             </MmEmpty>
           </div>

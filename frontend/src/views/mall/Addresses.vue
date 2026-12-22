@@ -94,7 +94,7 @@ onMounted(load)
 
     <!-- 空状态 -->
     <div v-else-if="!addresses.length" class="state-card">
-      <MmEmpty icon="📍" title="还没有收货地址" description="添加一个收货地址，下单时就能直接选用">
+      <MmEmpty icon="location" title="还没有收货地址" description="添加一个收货地址，下单时就能直接选用">
         <MmButton type="primary" :icon="Plus" @click="openCreate">新增地址</MmButton>
       </MmEmpty>
     </div>

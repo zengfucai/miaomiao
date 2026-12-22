@@ -117,7 +117,7 @@ onMounted(load)
     <div class="page-head">
       <div>
         <el-button text :icon="ArrowLeft" @click="router.push(`/merchant/shops/${shopId}`)">返回店铺管理</el-button>
-        <h1 class="page-title" style="margin-top: 6px">📦 订单履约</h1>
+        <h1 class="page-title" style="margin-top: 6px"> 订单履约</h1>
         <div class="mm-muted">按店铺查看子订单，支持一单多包裹、分批发货并自动生成物流轨迹</div>
       </div>
       <div class="head-actions">
@@ -144,7 +144,7 @@ onMounted(load)
     <div v-if="loading" class="mm-card" style="min-height: 220px" v-loading="true"></div>
 
     <div v-else-if="!list.length" class="mm-card empty-box">
-      <div class="empty-emoji">📭</div>
+      <div class="empty-emoji"></div>
       <div class="empty-title">暂无订单</div>
       <div class="mm-muted">有新订单时会出现在这里，记得及时发货哦</div>
     </div>
@@ -173,11 +173,11 @@ onMounted(load)
 
         <div class="receiver-bar">
           <div class="receiver-main">
-            <span class="r-name">👤 {{ sub.receiver.name }}</span>
+            <span class="r-name"> {{ sub.receiver.name }}</span>
             <span class="mm-muted">{{ sub.receiver.phone }}</span>
           </div>
-          <div class="r-addr">📍 {{ sub.receiver.fullAddress }}</div>
-          <div v-if="sub.buyerRemark" class="buyer-remark">💬 买家留言：{{ sub.buyerRemark }}</div>
+          <div class="r-addr"> {{ sub.receiver.fullAddress }}</div>
+          <div v-if="sub.buyerRemark" class="buyer-remark"> 买家留言：{{ sub.buyerRemark }}</div>
         </div>
 
         <div class="items-box">
@@ -248,7 +248,7 @@ onMounted(load)
     </template>
 
     <!-- 发货弹窗 -->
-    <el-dialog v-model="shipDialog" :title="`🚚 发货 · ${shipSub?.subOrderNo || ''}`" width="600px" append-to-body>
+    <el-dialog v-model="shipDialog" :title="` 发货 · ${shipSub?.subOrderNo || ''}`" width="600px" append-to-body>
       <el-form label-position="top">
         <div class="form-row">
           <el-form-item label="物流公司" required style="flex: 1">

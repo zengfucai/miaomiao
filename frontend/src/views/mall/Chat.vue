@@ -92,7 +92,7 @@
           </div>
         </template>
         <div v-else class="placeholder">
-          <div class="placeholder-icon">💬</div>
+          <div class="placeholder-icon">消</div>
           <div class="placeholder-title">选择一个会话开始聊天</div>
           <div class="placeholder-sub">支持买家与商家实时沟通，消息通过 WebSocket 即时送达</div>
           <el-button type="primary" round @click="openContacts">发起新对话</el-button>

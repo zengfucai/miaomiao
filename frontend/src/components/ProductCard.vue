@@ -202,7 +202,7 @@ function goDetail () {
 }
 
 .pc-shop::before {
-  content: '🏪';
+  content: '店';
   font-size: 11px;
   flex-shrink: 0;
 }

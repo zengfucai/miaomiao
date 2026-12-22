@@ -15,7 +15,7 @@ defineEmits(['retry'])
 
 <template>
   <div class="mm-error-state" role="alert">
-    <div class="er-icon" aria-hidden="true">😿</div>
+    <div class="er-icon" aria-hidden="true">!</div>
     <div class="er-title">{{ title }}</div>
     <div v-if="description" class="er-desc">{{ description }}</div>
     <div class="er-actions">

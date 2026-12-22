@@ -324,7 +324,7 @@ onMounted(load)
 
     <!-- 商品不存在 -->
     <div v-else-if="notFound" class="state-card">
-      <MmEmpty icon="😿" title="商品不存在或已下架" description="去逛逛其他好物吧">
+      <MmEmpty icon="warning" title="商品不存在或已下架" description="去逛逛其他好物吧">
         <MmButton type="primary" @click="router.push('/products')">去逛逛其他商品</MmButton>
       </MmEmpty>
     </div>
@@ -454,7 +454,7 @@ onMounted(load)
             </MmButton>
             <div class="action-sub">
               <MmButton type="text" size="sm" :class="{ active: favorited }" class="btn-fav" :loading="favLoading" @click="toggleFavorite">
-                {{ favorited ? '♥ 已收藏' : '♡ 收藏' }}
+                {{ favorited ? ' 已收藏' : ' 收藏' }}
               </MmButton>
               <MmButton type="text" size="sm" class="btn-service" :disabled="!shop.id" @click="contactShop">
                 <el-icon class="btn-icon"><Service /></el-icon>联系客服
@@ -585,7 +585,7 @@ onMounted(load)
         :disabled="favLoading"
         @click="toggleFavorite"
       >
-        <span class="fav-symbol">{{ favorited ? '♥' : '♡' }}</span>
+        <span class="fav-symbol">{{ favorited ? '' : '' }}</span>
         <span>收藏</span>
       </button>
       <button

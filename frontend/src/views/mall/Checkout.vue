@@ -35,9 +35,9 @@ const selectedCouponId = ref(null)
 // 支付方式：喵币支付已开放，微信/支付宝暂未开放
 const payMethod = ref('WALLET')
 const payMethods = [
-  { key: 'WALLET', name: '喵币支付', icon: '🪙', desc: '1 喵币 = 1 元，余额直接抵扣' },
-  { key: 'WECHAT', name: '微信支付', icon: '💚', desc: '暂未开放', disabled: true },
-  { key: 'ALIPAY', name: '支付宝支付', icon: '💙', desc: '暂未开放', disabled: true }
+  { key: 'WALLET', name: '喵币支付', icon: '币', desc: '1 喵币 = 1 元，余额直接抵扣' },
+  { key: 'WECHAT', name: '微信支付', icon: '微', desc: '暂未开放', disabled: true },
+  { key: 'ALIPAY', name: '支付宝支付', icon: '支', desc: '暂未开放', disabled: true }
 ]
 const walletBalance = ref(0)
 const walletLoading = ref(false)
@@ -285,7 +285,7 @@ onMounted(() => {
         <!-- 收货地址 -->
         <div class="mm-card section-card">
           <div class="section-head">
-            <h2>📍 收货地址</h2>
+            <h2> 收货地址</h2>
             <div class="head-actions">
               <el-button text type="primary" @click="router.push('/addresses')">管理地址</el-button>
               <el-button size="small" round :icon="Plus" @click="dialogVisible = true">新增地址</el-button>
@@ -314,7 +314,7 @@ onMounted(() => {
                 <el-icon><Location /></el-icon>
                 <span>{{ a.province }} {{ a.city }} {{ a.district }} {{ a.detail }}</span>
               </div>
-              <div class="addr-check" v-if="selectedAddressId === a.id">✓</div>
+              <div class="addr-check" v-if="selectedAddressId === a.id"></div>
             </div>
           </div>
         </div>
@@ -322,13 +322,13 @@ onMounted(() => {
         <!-- 商品清单 -->
         <div class="mm-card section-card">
           <div class="section-head">
-            <h2>🛍️ 商品清单</h2>
+            <h2> 商品清单</h2>
             <span class="mm-muted">共 {{ preview?.itemCount || 0 }} 种商品、{{ preview?.totalQuantity || 0 }} 件，将按店铺拆分为 {{ preview?.shopCount || 0 }} 个子订单</span>
           </div>
 
           <div v-for="shop in shops" :key="shop.shopId" class="shop-block">
             <div class="shop-head">
-              <span class="shop-name">🏪 {{ shop.shopName }}</span>
+              <span class="shop-name"> {{ shop.shopName }}</span>
               <span class="mm-muted">小计 ¥{{ Number(shop.payableAmount).toFixed(2) }}（含运费 ¥{{ Number(shop.freightAmount).toFixed(2) }}）</span>
             </div>
             <div v-for="item in shop.items" :key="item.cartItemId" class="goods-item">
@@ -363,7 +363,7 @@ onMounted(() => {
         <!-- 优惠券 -->
         <div class="mm-card section-card coupon-card">
           <div class="section-head">
-            <h2>🎟️ 优惠券</h2>
+            <h2> 优惠券</h2>
             <div class="head-actions">
               <span v-if="couponDiscount > 0" class="coupon-saved">已省 ¥{{ couponDiscount.toFixed(2) }}</span>
               <el-button text type="primary" size="small" @click="router.push('/coupons')">去领券</el-button>
@@ -383,7 +383,7 @@ onMounted(() => {
               @click="chooseCoupon(null)"
             >
               <span class="coupon-none-text">不使用优惠券</span>
-              <span class="coupon-radio">{{ !selectedCouponId ? '✓' : '' }}</span>
+              <span class="coupon-radio">{{ !selectedCouponId ? '' : '' }}</span>
             </button>
             <button
               v-for="c in usableCoupons"
@@ -399,14 +399,14 @@ onMounted(() => {
                 <b>{{ c.name }}</b>
                 <small>{{ c.type === 'SHOP' ? c.shopName + ' · 店铺券' : '平台通用券' }} · {{ formatCouponDate(c.endAt) }} 到期</small>
               </span>
-              <span class="coupon-radio">{{ selectedCouponId === c.id ? '✓' : '' }}</span>
+              <span class="coupon-radio">{{ selectedCouponId === c.id ? '' : '' }}</span>
             </button>
           </div>
         </div>
       <!-- 支付方式 -->
         <div class="mm-card section-card pay-method-card">
           <div class="section-head">
-            <h2>💳 支付方式</h2>
+            <h2> 支付方式</h2>
             <span class="mm-muted">1 喵币 = 1 元</span>
           </div>
           <div class="pay-options">
@@ -431,7 +431,7 @@ onMounted(() => {
                 </small>
                 <small v-else>{{ m.desc }}</small>
               </span>
-              <span v-if="payMethod === m.key && !m.disabled" class="po-check" aria-hidden="true">✓</span>
+              <span v-if="payMethod === m.key && !m.disabled" class="po-check" aria-hidden="true"></span>
             </button>
           </div>
           <div v-if="walletError" class="wallet-err">
