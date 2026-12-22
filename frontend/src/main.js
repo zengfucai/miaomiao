@@ -11,6 +11,7 @@ import './style.css'
 
 import App from './App.vue'
 import MmStatusTag from './components/ui/MmStatusTag.vue'
+import MmCopyId from './components/ui/MmCopyId.vue'
 import router from './router'
 import { setUnauthorizedHandler } from './api/http'
 import { useUserStore } from './stores/user'
@@ -22,6 +23,7 @@ app.use(router)
 app.use(ElementPlus, { locale: zhCn })
 app.use(Vant)
 app.component('MmStatusTag', MmStatusTag)
+app.component('MmCopyId', MmCopyId)
 
 // 401 统一处理：清空当前门户登录态并引导回到对应登录页，避免伪装成网络错误
 let redirecting = false

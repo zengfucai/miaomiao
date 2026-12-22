@@ -29,13 +29,11 @@ async function load () {
   }
 }
 function search () { query.page = 1; load() }
-async function copyOrderNo (value) {
-  try {
-    await navigator.clipboard.writeText(value)
-    ElMessage.success('订单号已复制')
-  } catch {
-    ElMessage.warning('复制失败，请手动选择订单号')
-  }
+function canChangeStatus (row) {
+  return canManageStatus.value && ['PENDING_PAYMENT', 'PAID', 'SHIPPED'].includes(row.status)
+}
+function hasOrderActions (row) {
+  return canChangeStatus(row) || canRefundOrder(row)
 }
 function handleOrderAction (cmd, row) {
   if (cmd === 'status') openStatus(row)
@@ -156,9 +154,7 @@ onMounted(load)
       <el-table v-loading="loading" :data="rows" style="width: 100%" empty-text="暂无订单">
         <el-table-column label="订单号" min-width="190">
           <template #default="{ row }">
-            <el-tooltip :content="`点击复制订单号：${row.orderNo}`" placement="top">
-              <span class="copy-id" @click="copyOrderNo(row.orderNo)">{{ row.orderNo }}</span>
-            </el-tooltip>
+            <MmCopyId :value="row.orderNo" tip="点击复制订单号" />
           </template>
         </el-table-column>
         <el-table-column label="买家" min-width="150"><template #default="{ row }">{{ row.nickname || row.username }}（ID {{ row.userId }}）</template></el-table-column>
@@ -169,12 +165,12 @@ onMounted(load)
         <el-table-column label="操作" width="150">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-            <el-dropdown v-if="canManageStatus || canRefundOrder(row)" trigger="click" style="margin-left: 10px; vertical-align: middle" @command="cmd => handleOrderAction(cmd, row)">
+            <el-dropdown v-if="hasOrderActions(row)" trigger="click" style="margin-left: 10px; vertical-align: middle" @command="cmd => handleOrderAction(cmd, row)">
               <el-button link type="primary">更多 ▾</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-if="canManageStatus && ['PENDING_PAYMENT','PAID','SHIPPED'].includes(row.status)" command="status">改状态</el-dropdown-item>
-                  <el-dropdown-item v-if="canRefundOrder(row)" command="refund" :divided="canManageStatus && ['PENDING_PAYMENT','PAID','SHIPPED'].includes(row.status)">强制退款</el-dropdown-item>
+                  <el-dropdown-item v-if="canChangeStatus(row)" command="status">改状态</el-dropdown-item>
+                  <el-dropdown-item v-if="canRefundOrder(row)" command="refund" :divided="canChangeStatus(row)">强制退款</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>

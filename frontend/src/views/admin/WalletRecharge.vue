@@ -296,7 +296,7 @@ onMounted(load)
         <el-table-column type="selection" width="46" :selectable="canSelect" />
         <el-table-column label="充值单号" min-width="185">
           <template #default="{ row }">
-            <div class="mono">{{ row.rechargeNo }}</div>
+            <MmCopyId :value="row.rechargeNo" tip="点击复制充值单号" :width="160" />
             <div class="small muted">{{ fmtTime(row.createdAt) }}</div>
           </template>
         </el-table-column>
@@ -403,7 +403,7 @@ onMounted(load)
     <el-dialog v-model="batchDialog" title="批量审核通过" width="760px" :close-on-click-modal="false">
       <el-alert type="info" :closable="false" show-icon title="逐笔核对实际到账金额后再批准；每笔转账备注只能核销一次。" />
       <el-table :data="batchRows" border size="small" style="margin-top: 12px">
-        <el-table-column prop="rechargeNo" label="充值单号" min-width="170" />
+        <el-table-column label="充值单号" min-width="170"><template #default="{ row }"><MmCopyId :value="row.rechargeNo" tip="点击复制充值单号" :width="150" /></template></el-table-column>
         <el-table-column prop="username" label="用户" width="100" />
         <el-table-column label="申请金额" width="100" align="right">
           <template #default="{ row }">¥{{ fmt(row.amount) }}</template>

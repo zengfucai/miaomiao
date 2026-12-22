@@ -309,7 +309,7 @@ onMounted(loadAll)
             <el-button :loading="exporting === 'settlements'" @click="exportFinance('settlements', { status: settlements.status || undefined, keyword: settlements.keyword || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="settlements.list" size="small">
-            <el-table-column prop="settlementNo" label="结算单号" min-width="180" />
+            <el-table-column label="结算单号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.settlementNo" tip="点击复制结算单号" :width="160" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="130" />
             <el-table-column label="订单 / 子订单" min-width="200">
               <template #default="{ row }">
@@ -354,7 +354,7 @@ onMounted(loadAll)
             <el-button :loading="exporting === 'withdrawals'" @click="exportFinance('withdrawals', { status: withdrawals.status || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="withdrawals.list" size="small">
-            <el-table-column prop="withdrawalNo" label="提现单号" min-width="180" />
+            <el-table-column label="提现单号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.withdrawalNo" tip="点击复制提现单号" :width="160" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="130" />
             <el-table-column label="金额" width="110">
               <template #default="{ row }"><strong>{{ money(row.amount) }}</strong></template>
@@ -427,7 +427,7 @@ onMounted(loadAll)
             <el-button :loading="exporting === 'commissions'" @click="exportFinance('commissions', { status: commissions.status || undefined, keyword: commissions.keyword || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="commissions.list" size="small">
-            <el-table-column prop="orderNo" label="订单号" min-width="170" />
+            <el-table-column label="订单号" min-width="170"><template #default="{ row }"><MmCopyId :value="row.orderNo" tip="点击复制订单号" :width="150" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="120" />
             <el-table-column prop="spuName" label="商品" min-width="150" show-overflow-tooltip />
             <el-table-column prop="ruleName" label="规则快照" min-width="130" />
@@ -463,7 +463,7 @@ onMounted(loadAll)
             <el-button :loading="exporting === 'ledger'" @click="exportFinance('ledger', { ledgerType: ledger.type || undefined })">导出 CSV</el-button>
           </div>
           <el-table :data="ledger.list" size="small">
-            <el-table-column prop="ledgerNo" label="流水号" min-width="180" />
+            <el-table-column label="流水号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.ledgerNo" tip="点击复制流水号" :width="160" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="120" />
             <el-table-column label="类型" width="115">
               <template #default="{ row }">{{ ledgerTypes[row.type] || row.type }}</template>
@@ -502,7 +502,7 @@ onMounted(loadAll)
             <span class="mm-muted tip">核对所选区间支付、退款、佣金、结算与未结算资金；状态为「账平」表示差异为 0</span>
           </div>
           <el-table :data="reconciliations.list" size="small">
-            <el-table-column prop="reconNo" label="对账单号" min-width="180" />
+            <el-table-column label="对账单号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.reconNo" tip="点击复制对账单号" :width="160" /></template></el-table-column>
             <el-table-column label="对账区间" width="180">
               <template #default="{ row }">{{ row.periodStart }} ~ {{ row.periodEnd }}</template>
             </el-table-column>
