@@ -2,16 +2,24 @@
 /**
  * 空状态：图标 + 标题 + 说明 + 操作按钮插槽
  */
-defineProps({
+import { computed } from 'vue'
+import { ShoppingCart, User, Coin, Box, Shop, House, Search, Warning, Document, Bell, ChatDotRound, Location, Star, Ticket, Tools } from '@element-plus/icons-vue'
+
+const iconMap = { cart: ShoppingCart, user: User, coin: Coin, box: Box, shop: Shop, home: House, search: Search, warning: Warning, document: Document, bell: Bell, chat: ChatDotRound, location: Location, star: Star, ticket: Ticket, tools: Tools }
+const props = defineProps({
   icon: { type: String, default: '🛍️' },
   title: { type: String, default: '这里空空如也' },
   description: { type: String, default: '' }
 })
+const namedIcon = computed(() => iconMap[props.icon] || null)
 </script>
 
 <template>
   <div class="mm-empty-state">
-    <div class="es-icon" aria-hidden="true">{{ icon }}</div>
+    <div class="es-icon" aria-hidden="true">
+      <el-icon v-if="namedIcon" class="es-el-icon"><component :is="namedIcon" /></el-icon>
+      <template v-else>{{ icon }}</template>
+    </div>
     <div class="es-title">{{ title }}</div>
     <div v-if="description" class="es-desc">{{ description }}</div>
     <div v-if="$slots.default" class="es-actions">
@@ -43,6 +51,7 @@ defineProps({
   line-height: 1;
   margin-bottom: var(--mm-space-2);
 }
+.es-el-icon { font-size: 44px; color: var(--mm-text-3); }
 
 .es-title {
   font-size: var(--mm-font-md);
