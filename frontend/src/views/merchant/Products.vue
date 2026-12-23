@@ -680,7 +680,9 @@ onMounted(async () => {
         <el-table-column label="状态" width="120">
           <template #default="{ row }">
             <el-tag :type="statusMap[row.status]?.type" size="small">{{ statusMap[row.status]?.label || row.status }}</el-tag>
-            <div v-if="['REJECTED', 'PENDING_REVIEW'].includes(row.status) && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
+            <div v-if="['REJECTED', 'PENDING_REVIEW'].includes(row.status)" class="reject-reason">
+              {{ row.rejectReason || '平台人工复核中：虚拟商品/敏感类目/高价商品等需复核，复核通过后自动上架' }}
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="300">
