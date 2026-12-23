@@ -6,6 +6,7 @@ import com.miaomiao.common.BusinessException;
 import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.inventory.service.InventoryService;
+import com.miaomiao.invoice.service.InvoiceService;
 import com.miaomiao.order.entity.OrderCard;
 import com.miaomiao.order.entity.OrderItem;
 import com.miaomiao.order.entity.OrderMain;
@@ -48,6 +49,7 @@ public class PaymentService {
     private final CardKeyService cardKeyService;
     private final FulfillmentService fulfillmentService;
     private final FinanceService financeService;
+    private final InvoiceService invoiceService;
     private final OperationService operationService;
     private final List<PayService> payServices;
     private final JdbcTemplate jdbcTemplate;
@@ -167,6 +169,7 @@ public class PaymentService {
         }
         log(order.getId(), fromStatus, "PAID", operatorType, operatorId, remark);
         financeService.onOrderPaid(order, items);
+        invoiceService.generateForPaidOrder(order);
         operationService.notify(order.getUserId(), "PAYMENT", "订单支付成功",
                 "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，商家将尽快发货", "ORDER", order.getId());
     }

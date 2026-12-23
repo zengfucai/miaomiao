@@ -827,6 +827,30 @@ export const appealApi = {
   }
 }
 
+export const qaApi = {
+  list (spuId, params) {
+    return http.get(`/mall/products/${spuId}/qa`, { params })
+  },
+  ask (spuId, data) {
+    return http.post(`/products/${spuId}/qa`, data)
+  },
+  shopList (shopId, params) {
+    return http.get(`/shops/${shopId}/qa`, { params })
+  },
+  answer (shopId, id, data) {
+    return http.post(`/shops/${shopId}/qa/${id}/answer`, data)
+  }
+}
+
+export const invoiceApi = {
+  list (shopId, params) {
+    return http.get(`/shops/${shopId}/invoices`, { params })
+  },
+  issue (shopId, id, data) {
+    return http.post(`/shops/${shopId}/invoices/${id}/issue`, data)
+  }
+}
+
 // ================= 阶段 7 二期：实时聊天 =================
 export const chatApi = {
   conversations () {

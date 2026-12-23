@@ -10,6 +10,7 @@ import com.miaomiao.user.dto.PasswordChangeRequest;
 import com.miaomiao.user.dto.ProfileRequest;
 import com.miaomiao.user.dto.RegisterRequest;
 import com.miaomiao.user.entity.SysLoginLog;
+import com.miaomiao.invoice.service.InvoiceService;
 import com.miaomiao.user.entity.SysRole;
 import com.miaomiao.user.entity.SysUser;
 import com.miaomiao.user.mapper.LoginLogMapper;
@@ -40,6 +41,7 @@ public class UserService {
     private final AuditService auditService;
     private final com.miaomiao.security.LoginRateLimiter loginRateLimiter;
     private final WalletMapper walletMapper;
+    private final InvoiceService invoiceService;
     private final JdbcTemplate jdbcTemplate;
 
     // ------------------------------------------------------------------
@@ -440,6 +442,7 @@ public class UserService {
                 UPDATE order_main SET invoice_title = ?, invoice_tax_no = ?, invoice_email = ?, invoice_applied_at = NOW()
                 WHERE id = ? AND user_id = ?
                 """, title, taxNo.isEmpty() ? null : taxNo, email, orderId, userId);
+        invoiceService.generateForOrderId(orderId);
         auditService.record("ORDER_INVOICE_APPLY", "ORDER", orderId, "title=" + title, WebUtils.currentIp());
     }
 

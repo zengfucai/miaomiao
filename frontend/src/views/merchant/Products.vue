@@ -644,6 +644,13 @@ onMounted(async () => {
       </div>
 
       <el-alert
+        class="stock-alert"
+        type="info"
+        :closable="false"
+        title="发布即上架：通过机器审核后立即开卖；新商家前 3 件商品会同步进入平台抽检，不影响销售，无需再点“上架”。"
+      />
+
+      <el-alert
         v-if="lowStockCount"
         class="stock-alert"
         type="warning"

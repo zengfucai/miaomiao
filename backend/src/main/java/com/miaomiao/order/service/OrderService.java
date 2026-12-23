@@ -199,6 +199,9 @@ public class OrderService {
         order.setInvoiceEmail(invoiceEmail == null || invoiceEmail.isEmpty() ? null : invoiceEmail);
         order.setPayTimeoutAt(payTimeoutAt);
         orderMainMapper.insert(order);
+        if (order.getInvoiceTitle() != null) {
+            jdbcTemplate.update("UPDATE order_main SET invoice_applied_at = ? WHERE id = ?", now, order.getId());
+        }
 
         int seq = 1;
         List<Long> usedCartItemIds = new ArrayList<>();

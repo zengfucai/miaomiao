@@ -75,6 +75,8 @@ const routes = [
       { path: 'shops/:id/aftersales', name: 'merchantAftersales', component: () => import('../views/merchant/Aftersales.vue'), props: true },
       { path: 'shops/:id/finance', name: 'merchantFinance', component: () => import('../views/merchant/Finance.vue'), props: true },
       { path: 'shops/:id/reviews', name: 'merchantReviews', component: () => import('../views/merchant/Reviews.vue'), props: true },
+      { path: 'shops/:id/qa', name: 'merchantQa', component: () => import('../views/merchant/Qa.vue'), props: true },
+      { path: 'shops/:id/invoices', name: 'merchantInvoices', component: () => import('../views/merchant/Invoices.vue'), props: true },
       { path: 'shops/:id/coupons', name: 'merchantCoupons', component: () => import('../views/merchant/Coupons.vue'), props: true }
     ]
   },

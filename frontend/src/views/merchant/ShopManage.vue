@@ -223,10 +223,12 @@ onMounted(load)
         </div>
         <div class="shop-nav">
           <el-button v-if="has('shop:product:manage')" type="primary" @click="router.push(`/merchant/shops/${shopId}/products`)">商品管理</el-button>
+          <el-button v-if="has('shop:product:manage')" @click="router.push(`/merchant/shops/${shopId}/qa`)">商品问答</el-button>
           <el-button v-if="has('shop:setting:manage')" @click="router.push(`/merchant/shops/${shopId}/freight`)">运费模板</el-button>
           <el-button v-if="has('shop:order:manage') || has('shop:ship:manage')" @click="router.push(`/merchant/shops/${shopId}/orders`)">订单履约</el-button>
           <el-button v-if="has('shop:aftersale:manage')" @click="router.push(`/merchant/shops/${shopId}/aftersales`)">售后处理</el-button>
           <el-button v-if="has('shop:finance:view') || has('shop:finance:operate')" @click="router.push(`/merchant/shops/${shopId}/finance`)">财务结算</el-button>
+          <el-button v-if="has('shop:finance:view') || has('shop:finance:operate')" @click="router.push(`/merchant/shops/${shopId}/invoices`)">发票管理</el-button>
           <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
             {{ statusMap[shop.status]?.label || shop.status }}
           </el-tag>

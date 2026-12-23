@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop, ZoomIn } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { mallApi, freightApi, cartApi, chatApi, personalApi, operationApi, reportApi } from '../../api'
+import { mallApi, freightApi, cartApi, chatApi, personalApi, operationApi, reportApi, qaApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { useBreakpoint } from '../../composables/useBreakpoint'
@@ -110,6 +110,13 @@ const reviewTabs = [
   { label: '差评', value: 'bad' },
   { label: '有图', value: 'images' }
 ]
+const qaList = ref([])
+const qaTotal = ref(0)
+const qaPage = ref(1)
+const qaLoading = ref(false)
+const qaSubmitting = ref(false)
+const qaText = ref('')
+const qaSize = 5
 const deliveryEta = computed(() => {
   if (isVirtual.value) return '支付后自动发放'
   const place = spu.value.shipAddress ? `从 ${spu.value.shipAddress} 发出` : '商家仓库发出'
@@ -259,6 +266,51 @@ function reviewQuery () {
   return {}
 }
 
+async function loadQa (reset = true) {
+  if (!route.params.id) return
+  if (reset) qaPage.value = 1
+  qaLoading.value = true
+  try {
+    const res = await qaApi.list(route.params.id, { page: qaPage.value, size: qaSize })
+    const rows = res?.list || res?.records || []
+    qaList.value = reset ? rows : qaList.value.concat(rows)
+    qaTotal.value = Number(res?.total || qaList.value.length)
+  } catch (e) {
+    if (reset) { qaList.value = []; qaTotal.value = 0 }
+  } finally {
+    qaLoading.value = false
+  }
+}
+
+function loadMoreQa () {
+  if (qaLoading.value || qaList.value.length >= qaTotal.value) return
+  qaPage.value += 1
+  loadQa(false)
+}
+
+async function submitQa () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再提问')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  const text = qaText.value.trim()
+  if (text.length < 5) { ElMessage.warning('问题至少填写 5 个字'); return }
+  if (qaSubmitting.value) return
+  qaSubmitting.value = true
+  try {
+    const res = await qaApi.ask(route.params.id, { question: text })
+    qaText.value = ''
+    await loadQa(true)
+    if (res?.hidden) ElMessage.warning(res.message || '问题已提交，等待平台复核')
+    else ElMessage.success('提问已发布')
+  } catch (e) {
+    ElMessage.error(e.message || '提问失败，请稍后再试')
+  } finally {
+    qaSubmitting.value = false
+  }
+}
+
 async function loadReviews (reset = false) {
   if (reset) reviewPage.value = 1
   reviewLoading.value = true
@@ -307,6 +359,7 @@ async function load () {
     loadFreight()
     loadCoupons()
     loadReviews(true)
+    loadQa(true)
     loadShopFollow()
     if (userStore.isLogin) {
       personalApi.recordHistory(route.params.id).catch(() => {})
@@ -776,6 +829,32 @@ onMounted(load)
             </div>
           </div>
           <div v-else class="param-empty">当前筛选条件下暂无评价，购买后可在订单详情页评价商品</div>
+
+          <div class="block-title review-title">商品问答 <span class="qa-count">共 {{ qaTotal }} 条</span></div>
+          <div class="qa-ask">
+            <el-input
+              v-model="qaText"
+              maxlength="500"
+              show-word-limit
+              type="textarea"
+              :rows="2"
+              placeholder="对商品有疑问？写下来问商家（至少 5 个字）"
+            />
+            <el-button type="primary" :loading="qaSubmitting" @click="submitQa">提问</el-button>
+          </div>
+          <div v-if="qaLoading && !qaList.length" class="review-loading">问答加载中…</div>
+          <div v-else-if="qaList.length" class="qa-list">
+            <div v-for="q in qaList" :key="q.id" class="qa-item">
+              <div class="qa-q"><b>问</b><span>{{ q.question }}</span></div>
+              <div v-if="q.answer" class="qa-a"><b>答</b><span>{{ q.answer }}</span></div>
+              <div v-else class="qa-wait">商家还未回复</div>
+              <div class="qa-meta">{{ q.userName || '买家' }} · {{ q.createdAt }}</div>
+            </div>
+            <div v-if="qaList.length < qaTotal" class="review-more">
+              <el-button text :loading="qaLoading" @click="loadMoreQa">加载更多问答（{{ qaList.length }}/{{ qaTotal }}）</el-button>
+            </div>
+          </div>
+          <div v-else class="param-empty">还没有人提问，来问第一个问题吧</div>
         </div>
 
         <!-- 店铺卡片 -->
@@ -1671,5 +1750,16 @@ onMounted(load)
 .review-top b { color: var(--mm-text-1); }
 .review-item p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--mm-text-2); }
 .param-empty { padding: 16px; text-align: center; color: var(--mm-text-3); background: var(--mm-bg-subtle); border-radius: var(--mm-radius-md); font-size: 13px; }
+.qa-count { font-size: 12px; font-weight: 400; color: var(--mm-text-3); margin-left: 6px; }
+.qa-ask { display: flex; align-items: flex-end; gap: 8px; margin: 4px 0 12px; }
+.qa-ask .el-textarea { flex: 1; }
+.qa-list { display: flex; flex-direction: column; gap: 10px; }
+.qa-item { padding: 10px 12px; border-radius: var(--mm-radius-md); background: var(--mm-bg-subtle); }
+.qa-q, .qa-a { display: flex; gap: 8px; font-size: 13px; line-height: 1.6; color: var(--mm-text-1); }
+.qa-q b, .qa-a b { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; background: var(--mm-color-primary); }
+.qa-a { margin-top: 6px; color: var(--mm-text-2); }
+.qa-a b { background: var(--mm-text-3); }
+.qa-wait { margin-top: 5px; font-size: 12px; color: var(--mm-text-3); }
+.qa-meta { margin-top: 6px; font-size: 11px; color: var(--mm-text-3); }
 
 </style>
