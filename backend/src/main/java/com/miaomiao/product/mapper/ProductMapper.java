@@ -56,6 +56,9 @@ public interface ProductMapper {
     @Select("SELECT COUNT(*) FROM product_spu WHERE shop_id = #{shopId} AND approved = 1 AND status IN ('APPROVED', 'ON_SALE', 'OFF_SALE')")
     int countApprovedByShop(Long shopId);
 
+    @Select("SELECT COUNT(*) FROM product_spu WHERE shop_id = #{shopId} AND approved = 1 AND product_type = 'VIRTUAL' AND status IN ('APPROVED', 'ON_SALE', 'OFF_SALE')")
+    int countApprovedVirtualByShop(Long shopId);
+
     @Select("SELECT COUNT(*) FROM product_spu WHERE shop_id = #{shopId} AND status IN ('REJECTED', 'FROZEN') AND updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)")
     int countRecentRiskByShop(Long shopId);
 

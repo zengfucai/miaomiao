@@ -467,7 +467,7 @@ onMounted(() => {
           <h2 class="summary-title">订单摘要</h2>
           <div class="summary-address" v-if="allVirtual">
             <div class="sa-name">虚拟商品</div>
-            <div class="sa-text">无需收货地址，支付后卡密/兑换码自动发放到订单详情</div>
+            <div class="sa-text">无需收货地址，支付后按商品类型自动发放卡密、兑换码或会员权益，可在订单详情查看</div>
           </div>
           <div class="summary-address" v-else-if="selectedAddress">
             <div class="sa-name">{{ selectedAddress.receiverName }} {{ selectedAddress.phone }}</div>

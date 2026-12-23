@@ -55,9 +55,16 @@ public class OrderController {
     @GetMapping("/{id}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable Long id) {
         Map<String, Object> detail = orderService.getDetail(AuthContext.currentUserId(), id);
+        attachInvoiceInfo(detail, id);
+        return ApiResponse.ok(detail);
+    }
+
+    /** 所有返回订单详情的动作都补齐发票数据，避免确认收货/支付后页面回退到“申请开票”入口 */
+    private void attachInvoiceInfo(Map<String, Object> detail, Long orderId) {
+        if (detail == null) return;
         try {
             Map<String, Object> inv = jdbcTemplate.queryForMap(
-                    "SELECT invoice_title AS title, invoice_tax_no AS taxNo, invoice_email AS email, invoice_applied_at AS appliedAt FROM order_main WHERE id = ?", id);
+                    "SELECT invoice_title AS title, invoice_tax_no AS taxNo, invoice_email AS email, invoice_applied_at AS appliedAt FROM order_main WHERE id = ?", orderId);
             detail.put("invoice", inv);
         } catch (Exception ignored) {
         }
@@ -70,11 +77,10 @@ public class OrderController {
                 FROM order_invoice i
                 LEFT JOIN shop s ON s.id = i.shop_id
                 WHERE i.order_id = ? ORDER BY i.id
-                """, id);
+                """, orderId);
         detail.put("invoiceList", invoices);
         detail.put("invoiceStatus", invoices.isEmpty() ? null
                 : (invoices.stream().anyMatch(r -> "ISSUED".equals(String.valueOf(r.get("status")))) ? "ISSUED" : "PENDING"));
-        return ApiResponse.ok(detail);
     }
 
     /** 发票查看/下载：返回可打印的发票 HTML，买家可另存为 PDF */
@@ -161,7 +167,9 @@ public class OrderController {
     public ApiResponse<Map<String, Object>> pay(@PathVariable Long id,
                                                 @RequestBody(required = false) Map<String, Object> body) {
         String method = body == null || body.get("method") == null ? "WALLET" : body.get("method").toString();
-        return ApiResponse.ok(paymentService.pay(AuthContext.currentUserId(), id, method));
+        Map<String, Object> detail = paymentService.pay(AuthContext.currentUserId(), id, method);
+        attachInvoiceInfo(detail, id);
+        return ApiResponse.ok(detail);
     }
 
     /** 买家催发货：提醒商家尽快发货，10 分钟内不可重复催同一订单 */
@@ -179,7 +187,9 @@ public class OrderController {
         if (body != null && body.get("subOrderId") != null) {
             subOrderId = Long.valueOf(body.get("subOrderId").toString());
         }
-        return ApiResponse.ok(fulfillmentService.confirmReceipt(AuthContext.currentUserId(), id, subOrderId));
+        Map<String, Object> detail = fulfillmentService.confirmReceipt(AuthContext.currentUserId(), id, subOrderId);
+        attachInvoiceInfo(detail, id);
+        return ApiResponse.ok(detail);
     }
 
     /** 买家申请售后：针对订单内某一商品申请仅退款 / 退货退款 / 换货 */

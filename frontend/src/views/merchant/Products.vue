@@ -15,6 +15,7 @@ import {
 import { resolveFileUrl } from '../../config'
 import { compressImage } from '../../utils/image'
 import { uploadImageFile } from '../../utils/upload'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
 const shopId = computed(() => Number(props.id))
@@ -601,6 +602,9 @@ async function loadCards (seq = ++cardLoadSeq) {
     if (seq !== cardLoadSeq) return
     cardList.value = res.list || []
     cardStats.value = res.stats || { available: 0, used: 0, void: 0 }
+    // 下拉里的可用卡密数跟随当前 SKU 的实际统计刷新，导入/作废后不再停留在打开弹窗时的旧值
+    const current = cardSkus.value.find((s) => Number(s.id) === Number(cardSkuId.value))
+    if (current) current.cardAvailable = Number(cardStats.value.available || 0)
   } finally {
     if (seq === cardLoadSeq) cardLoading.value = false
   }
@@ -693,7 +697,7 @@ onUnmounted(() => {
         class="stock-alert"
         type="info"
         :closable="false"
-        title="发布即上架：通过机器审核后立即开卖，无需再点“上架”。新商家前 3 件实体商品同步进入平台抽检，不影响销售；虚拟/卡密、敏感类目、高价商品首次可能人工复核，复核期间暂不可售，商品列表会标注具体原因。"
+        title="发布即上架：通过机器审核后立即开卖，无需再点“上架”。新商家前 3 件实体商品同步进入平台抽检，不影响销售；虚拟商品（卡密/兑换码/会员/数字文件）首件、敏感类目、高价商品需人工复核，复核期间暂不可售，商品列表会标注具体原因。"
       />
 
       <el-alert
@@ -704,7 +708,8 @@ onUnmounted(() => {
         :title="`库存预警：本页有 ${lowStockCount} 个商品库存 ≤ 5，请及时补货`"
       />
 
-      <el-table class="product-table" v-loading="loading" :data="list" size="small" scrollbar-always-on @selection-change="onSelectionChange">
+      <MmSkeleton v-if="loading && !list.length" type="list" :count="5" />
+      <el-table v-else class="product-table" v-loading="loading" :data="list" size="small" scrollbar-always-on @selection-change="onSelectionChange">
         <el-table-column type="selection" width="42" />
         <el-table-column label="商品" min-width="220">
           <template #default="{ row }">

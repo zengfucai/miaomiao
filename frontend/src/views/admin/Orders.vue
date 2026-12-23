@@ -5,6 +5,7 @@ import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { formatTime } from '../../utils/format'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const store = useUserStore()
 const canManageStatus = computed(() => store.hasPermission('admin:order:manage'))
@@ -152,7 +153,8 @@ onMounted(load)
       <el-button type="primary" @click="search">查询</el-button>
     </div>
     <div class="mm-card" style="padding: 16px">
-      <el-table v-loading="loading" :data="rows" style="width: 100%" empty-text="暂无订单">
+      <MmSkeleton v-if="loading && !rows.length" type="list" :count="5" />
+      <el-table v-else v-loading="loading" :data="rows" style="width: 100%" empty-text="暂无订单">
         <el-table-column label="订单号" min-width="190">
           <template #default="{ row }">
             <MmCopyId :value="row.orderNo" tip="点击复制订单号" />

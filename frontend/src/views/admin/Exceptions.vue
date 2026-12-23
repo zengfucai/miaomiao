@@ -33,7 +33,8 @@
           <el-input v-model="exceptionQuery.keyword" clearable placeholder="搜索标题/详情" style="width: 240px" @keyup.enter="loadExceptions" />
           <el-button @click="loadExceptions">查询</el-button>
         </div>
-        <el-table :data="exceptions" v-loading="loading" border>
+        <MmSkeleton v-if="loadingExceptions && !exceptions.length" type="list" :count="5" />
+        <el-table v-else :data="exceptions" v-loading="loadingExceptions" border>
           <el-table-column prop="type" label="类型" width="110" />
           <el-table-column prop="level" label="级别" width="90">
             <template #default="{ row }">
@@ -70,7 +71,8 @@
       </el-tab-pane>
 
       <el-tab-pane label="举报核查" name="reports">
-        <el-table :data="reports" v-loading="loading" border>
+        <MmSkeleton v-if="loadingReports && !reports.length" type="list" :count="5" />
+        <el-table v-else :data="reports" v-loading="loadingReports" border>
           <el-table-column prop="targetType" label="对象" width="100" />
           <el-table-column prop="targetId" label="ID" width="90" />
           <el-table-column prop="shopName" label="店铺" width="150" />
@@ -92,7 +94,8 @@
       </el-tab-pane>
 
       <el-tab-pane label="商家申诉" name="appeals">
-        <el-table :data="appeals" v-loading="loading" border>
+        <MmSkeleton v-if="loadingAppeals && !appeals.length" type="list" :count="5" />
+        <el-table v-else :data="appeals" v-loading="loadingAppeals" border>
           <el-table-column prop="shopId" label="店铺ID" width="100" />
           <el-table-column prop="targetType" label="对象" width="100" />
           <el-table-column prop="targetId" label="对象ID" width="100" />
@@ -120,9 +123,13 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { riskApi } from '../../api'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const tab = ref('exceptions')
 const loading = ref(false)
+const loadingExceptions = ref(false)
+const loadingReports = ref(false)
+const loadingAppeals = ref(false)
 const exceptions = ref([])
 const reports = ref([])
 const appeals = ref([])
@@ -134,26 +141,30 @@ async function loadSummary () {
   try { summary.value = await riskApi.summary() } catch (e) { /* ignore */ }
 }
 
+function decSummary (key) {
+  summary.value = { ...summary.value, [key]: Math.max(0, Number(summary.value?.[key] || 0) - 1) }
+}
+
 async function loadExceptions () {
-  loading.value = true
+  loadingExceptions.value = true
   try {
     const data = await riskApi.exceptions({ ...exceptionQuery, size: 20 })
     exceptions.value = data.list || []
     exceptionTotal.value = data.total || 0
-  } finally { loading.value = false }
+  } finally { loadingExceptions.value = false }
 }
 
 async function loadReports () {
-  loading.value = true
+  loadingReports.value = true
   try {
     const data = await riskApi.reports({ page: 1, size: 50 })
     reports.value = data.list || []
-  } finally { loading.value = false }
+  } finally { loadingReports.value = false }
 }
 
 async function loadAppeals () {
-  loading.value = true
-  try { appeals.value = await riskApi.appeals({}) } finally { loading.value = false }
+  loadingAppeals.value = true
+  try { appeals.value = await riskApi.appeals({}) } finally { loadingAppeals.value = false }
 }
 
 function isProductTarget (row) {
@@ -182,7 +193,12 @@ function loadTab () {
 }
 
 async function loadAll () {
-  await Promise.all([loadExceptions(), loadReports(), loadAppeals(), loadSummary()])
+  loading.value = true
+  try {
+    await Promise.all([loadExceptions(), loadReports(), loadAppeals(), loadSummary()])
+  } finally {
+    loading.value = false
+  }
 }
 
 async function resolve (row, action) {
@@ -193,8 +209,15 @@ async function resolve (row, action) {
       inputValue: label, inputValidator: (v) => (v && v.trim().length >= 2) || '至少 2 个字'
     })
     await riskApi.resolveException(row.id, { action, remark: value })
+    // 先本地落状态和计数，再后台校准，避免等待整页刷新造成数秒延迟
+    row.status = 'RESOLVED'
+    row.resolveRemark = `${label}：${value}`
+    exceptionTotal.value = Math.max(0, Number(exceptionTotal.value || 0) - 1)
+    decSummary('openExceptions')
+    if (isAppeal(row)) decSummary('pendingAppeals')
     ElMessage.success('已处理')
-    await loadAll()
+    loadExceptions().catch(() => {})
+    loadSummary().catch(() => {})
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e.message || '处理失败')
   }
@@ -204,8 +227,11 @@ async function handleReport (row, action) {
   try {
     const { value } = await ElMessageBox.prompt('请填写裁决原因', '举报裁决', { inputValidator: (v) => !!v })
     await riskApi.resolveReport(row.id, { action, remark: value })
+    row.status = action === 'DELIST' ? 'DELISTED' : 'RESTORED'
+    decSummary('pendingReports')
     ElMessage.success('已裁决')
-    await loadAll()
+    loadReports().catch(() => {})
+    loadSummary().catch(() => {})
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e.message || '操作失败')
   }
@@ -215,8 +241,12 @@ async function handleAppeal (row, approve) {
   try {
     const { value } = await ElMessageBox.prompt(approve ? '通过原因' : '驳回原因', '处理申诉', { inputValidator: (v) => !!v })
     await riskApi.resolveAppeal(row.id, { approve, remark: value })
+    row.status = approve ? 'APPROVED' : 'REJECTED'
+    row.resultRemark = value
+    decSummary('pendingAppeals')
     ElMessage.success('已处理')
-    await loadAll()
+    loadAppeals().catch(() => {})
+    loadSummary().catch(() => {})
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(e.message || '操作失败')
   }

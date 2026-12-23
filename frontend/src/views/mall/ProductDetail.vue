@@ -88,6 +88,16 @@ const activeImageIndex = computed(() => {
 const shop = computed(() => detail.value?.shop || {})
 const freightTemplate = computed(() => detail.value?.freightTemplate || null)
 const isVirtual = computed(() => spu.value.productType === 'VIRTUAL')
+const virtualDeliveryText = computed(() => {
+  if (!isVirtual.value) return ''
+  const type = spu.value.virtualDeliveryType
+  if (type === 'CARD_KEY') return '卡密发货'
+  if (type === 'REDEEM_CODE') return '兑换码发货'
+  if (type === 'MEMBERSHIP') return '会员自动开通'
+  if (type === 'DIGITAL_FILE') return '数字文件自动发货'
+  if (type === 'CUSTOM') return '按商家说明交付'
+  return spu.value.autoDelivery ? '自动发货' : '商家发货'
+})
 
 const coupons = ref([])
 const couponLoading = ref(false)
@@ -146,7 +156,7 @@ const qaSubmitting = ref(false)
 const qaText = ref('')
 const qaSize = 5
 const deliveryEta = computed(() => {
-  if (isVirtual.value) return '支付后自动发放'
+  if (isVirtual.value) return virtualDeliveryText.value
   const place = spu.value.shipAddress ? `从 ${spu.value.shipAddress} 发出` : '商家仓库发出'
   return `${place} · 预计 48 小时内发货，3-5 天送达`
 })
@@ -582,7 +592,7 @@ onMounted(load)
             />
             <div v-else class="gallery-placeholder" aria-hidden="true">🐱</div>
             <span v-if="activeImage" class="zoom-hint"><el-icon><ZoomIn /></el-icon> 点击图片放大</span>
-            <span v-if="isVirtual" class="virtual-badge">虚拟商品 · 自动发货</span>
+            <span v-if="isVirtual" class="virtual-badge">虚拟商品 · {{ virtualDeliveryText }}</span>
           </div>
           <div class="thumbs" v-if="images.length > 1">
             <button
@@ -613,7 +623,7 @@ onMounted(load)
             <div class="meta-line">
               <span>已售 {{ spu.salesCount || 0 }} 件</span>
               <span class="dot">·</span>
-              <span v-if="isVirtual">虚拟发货 · {{ detail?.cardKey ? '卡密发货' : '系统发货' }}</span>
+              <span v-if="isVirtual">虚拟发货 · {{ virtualDeliveryText }}</span>
               <span v-else>实体商品 · 快递配送</span>
               <span class="dot">·</span>
               <span :class="{ 'out-of-stock': currentStock === 0 }">
@@ -781,7 +791,7 @@ onMounted(load)
               <span class="freight-title">虚拟商品说明</span>
             </div>
             <div class="virtual-desc">
-              无需物流发货，{{ spu.autoDelivery ? '支付后将自动发放卡密/权益' : '支付后由商家手动发货' }}，请确保下单信息准确。
+              无需物流发货，{{ virtualDeliveryText }}，{{ spu.autoDelivery ? '支付成功后自动完成' : '支付后由商家手动交付' }}，请确保下单信息准确。
             </div>
           </div>
         </div>

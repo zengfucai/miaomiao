@@ -792,9 +792,14 @@ public class ProductService {
         auditService.record("PRODUCT_AUTO_APPROVE", "PRODUCT", spu.getId(),
                 "shopId=" + shop.getId() + ", reason=" + reason, WebUtils.currentIp(),
                 "status=" + spu.getStatus(), "status=ON_SALE");
-        if (productMapper.countApprovedByShop(shop.getId()) < AUTO_REVIEW_MIN_APPROVED || !autoEligible(shop, spu)) {
+        boolean virtualProduct = "VIRTUAL".equals(spu.getProductType());
+        int approved = virtualProduct
+                ? productMapper.countApprovedVirtualByShop(shop.getId())
+                : productMapper.countApprovedByShop(shop.getId());
+        int threshold = virtualProduct ? 1 : AUTO_REVIEW_MIN_APPROVED;
+        if (approved < threshold || !autoEligible(shop, spu)) {
             riskService.recordException("PRODUCT_SPOT_CHECK", "LOW", "新商家商品自动上架待抽检",
-                    "商品「" + spu.getName() + "」已自动上架，属于新商家前 " + AUTO_REVIEW_MIN_APPROVED + " 件，请抽检标题、主图与实物一致性。",
+                    "商品「" + spu.getName() + "」已自动上架，属于新商家前 " + threshold + " 件，请抽检标题、主图与实物一致性。",
                     "PRODUCT", spu.getId(), shop.getId());
         }
         riskService.notifyShop(shop.getId(), "商品已自动上架",
@@ -827,9 +832,11 @@ public class ProductService {
     }
 
     private String manualReviewReason(ProductSpu spu, Shop shop) {
-        int approved = productMapper.countApprovedByShop(shop.getId());
         boolean virtual = "VIRTUAL".equals(spu.getProductType());
-        if (virtual && approved < 1) return "虚拟/卡密商品首次上架需人工严审";
+        int approved = virtual
+                ? productMapper.countApprovedVirtualByShop(shop.getId())
+                : productMapper.countApprovedByShop(shop.getId());
+        if (virtual && approved < 1) return "虚拟商品（卡密/兑换码/会员/数字文件）首次上架需人工严审";
         // 新商家前 3 件不再卡上架：先自动上架，同步进异常清单做事后抽检
         BigDecimal maxPrice = productMapper.listSkusBySpu(spu.getId()).stream()
                 .filter(s -> "ACTIVE".equals(s.getStatus()) && s.getPrice() != null)
@@ -853,6 +860,7 @@ public class ProductService {
         if (Boolean.TRUE.equals(shop.getAutoReviewEnabled())) return true;
         int approved = productMapper.countApprovedByShop(shop.getId());
         boolean virtual = spu != null && "VIRTUAL".equals(spu.getProductType());
+        if (virtual) approved = productMapper.countApprovedVirtualByShop(shop.getId());
         if (virtual ? approved < 1 : approved < AUTO_REVIEW_MIN_APPROVED) return false;
         LocalDateTime start = shop.getObservationStartedAt() != null
                 ? shop.getObservationStartedAt() : shop.getCreatedAt();
