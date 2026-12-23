@@ -22,6 +22,8 @@ const error = ref(false)
 const order = ref(null)
 const paying = ref(false)
 const cancelling = ref(false)
+const urgingSubId = ref(null)
+const urgedSubIds = ref(new Set())
 const deadline = ref(0)
 const nowTs = ref(Date.now())
 let timer = null
@@ -392,6 +394,22 @@ async function confirmReceipt (sub) {
   } catch (e) {}
 }
 
+async function urgeShipment (sub) {
+  if (urgingSubId.value) return
+  urgingSubId.value = sub.id
+  try {
+    await orderApi.urgeShipment(order.value.id, sub.id)
+    const next = new Set(urgedSubIds.value)
+    next.add(Number(sub.id))
+    urgedSubIds.value = next
+    ElMessage.success('已提醒商家尽快发货，商家会在消息中心收到通知')
+  } catch (e) {
+    ElMessage.error(e?.message || '催发货失败，请稍后再试')
+  } finally {
+    urgingSubId.value = null
+  }
+}
+
 function openAftersale (item, sub) {
   asItem.value = item
   asSub.value = sub
@@ -551,6 +569,16 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="sub-head-right">
                   <el-tag size="small" effect="plain" round>{{ sub.statusText }}</el-tag>
+                  <el-button
+                    v-if="sub.status === 'PAID'"
+                    size="small"
+                    round
+                    plain
+                    type="warning"
+                    :loading="urgingSubId === sub.id"
+                    :disabled="urgedSubIds.has(Number(sub.id))"
+                    @click="urgeShipment(sub)"
+                  >{{ urgedSubIds.has(Number(sub.id)) ? '已催发货' : '催发货' }}</el-button>
                   <el-button
                     v-if="sub.canConfirmReceipt"
                     type="primary"

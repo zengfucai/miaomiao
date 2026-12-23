@@ -473,6 +473,9 @@ export const orderApi = {
   confirmReceipt (id, data) {
     return http.post(`/orders/${id}/confirm-receipt`, data || {})
   },
+  urgeShipment (id, subOrderId) {
+    return http.post(`/orders/${id}/urge-shipment`, {}, { params: subOrderId ? { subOrderId } : {} })
+  },
   applyAftersale (id, data) {
     return http.post(`/orders/${id}/aftersales`, data)
   },

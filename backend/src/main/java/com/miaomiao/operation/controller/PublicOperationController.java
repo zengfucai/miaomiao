@@ -38,7 +38,10 @@ public class PublicOperationController {
     @GetMapping("/products/{spuId}/reviews")
     public ApiResponse<Map<String, Object>> productReviews(@PathVariable Long spuId,
                                                            @RequestParam(defaultValue = "1") int page,
-                                                           @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(operationService.productReviews(spuId, page, size));
+                                                           @RequestParam(defaultValue = "10") int size,
+                                                           @RequestParam(required = false) Integer ratingMin,
+                                                           @RequestParam(required = false) Integer ratingMax,
+                                                           @RequestParam(required = false) Boolean hasImages) {
+        return ApiResponse.ok(operationService.productReviews(spuId, page, size, ratingMin, ratingMax, hasImages));
     }
 }

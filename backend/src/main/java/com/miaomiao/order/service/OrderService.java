@@ -85,6 +85,12 @@ public class OrderService {
         }
         List<CartItem> items = resolveCheckoutItems(userId, parseIds(body == null ? null : body.get("itemIds")));
         List<ShopGroup> groups = groupAndCalculate(items, regionCode);
+        String rawDelivery = body == null || body.get("deliveryMethod") == null
+                ? "EXPRESS" : body.get("deliveryMethod").toString().trim().toUpperCase();
+        String deliveryMethod = List.of("EXPRESS", "EXPRESS_FAST", "PICKUP").contains(rawDelivery) ? rawDelivery : "EXPRESS";
+        if ("PICKUP".equals(deliveryMethod)) {
+            for (ShopGroup g : groups) g.freightAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
         BigDecimal totalGoods = BigDecimal.ZERO;
         BigDecimal totalFreight = BigDecimal.ZERO;
         Map<Long, BigDecimal> goodsByShop = new LinkedHashMap<>();
@@ -315,6 +321,68 @@ public class OrderService {
         if (r.length() > 200) r = r.substring(0, 200);
         doCancel(order, "BUYER", userId, r);
         return detailById(orderId);
+    }
+
+    /** 买家催发货：只对待发货子订单生效，同一子订单 10 分钟内只允许催一次 */
+    @Transactional
+    public Map<String, Object> urgeShipment(Long userId, Long orderId, Long subOrderId) {
+        OrderMain order = orderMainMapper.findById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        StringBuilder subSql = new StringBuilder("SELECT id, shop_id FROM order_sub WHERE order_id = ? AND status = 'PAID'");
+        List<Object> subArgs = new ArrayList<>();
+        subArgs.add(orderId);
+        if (subOrderId != null) {
+            subSql.append(" AND id = ?");
+            subArgs.add(subOrderId);
+        }
+        subSql.append(" ORDER BY id");
+        List<Map<String, Object>> subs = jdbcTemplate.queryForList(subSql.toString(), subArgs.toArray());
+        if (subs.isEmpty()) {
+            throw new BusinessException("当前商品不是待发货状态，暂不能催发货");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Set<Long> receiverIds = new LinkedHashSet<>();
+        int sent = 0;
+        for (Map<String, Object> sub : subs) {
+            Long subId = ((Number) sub.get("id")).longValue();
+            Long shopId = ((Number) sub.get("shop_id")).longValue();
+            List<Map<String, Object>> lastRows = jdbcTemplate.queryForList(
+                    "SELECT created_at FROM order_status_log WHERE sub_order_id = ? AND operator_type = 'BUYER' AND remark LIKE '催发货%' ORDER BY id DESC LIMIT 1",
+                    subId);
+            if (!lastRows.isEmpty()) {
+                Object raw = lastRows.get(0).get("created_at");
+                LocalDateTime last = raw instanceof java.sql.Timestamp ts
+                        ? ts.toLocalDateTime() : (LocalDateTime) raw;
+                if (last.plusMinutes(10).isAfter(now)) {
+                    continue;
+                }
+            }
+            log(order.getId(), subId, "PAID", "PAID", "BUYER", userId, "催发货：买家提醒商家尽快发货");
+            sent++;
+            List<Map<String, Object>> owner = jdbcTemplate.queryForList(
+                    "SELECT m.user_id FROM shop s JOIN merchant m ON m.id = s.merchant_id WHERE s.id = ?", shopId);
+            if (!owner.isEmpty() && owner.get(0).get("user_id") != null) {
+                receiverIds.add(((Number) owner.get(0).get("user_id")).longValue());
+            }
+            receiverIds.addAll(jdbcTemplate.queryForList(
+                    "SELECT DISTINCT user_id FROM shop_staff WHERE shop_id = ? AND status = 'ACTIVE' AND (role_id = 6 OR FIND_IN_SET('6', extra_role_ids))",
+                    Long.class, shopId));
+        }
+        if (sent == 0) {
+            throw new BusinessException(429, "刚刚已经催过发货了，请 10 分钟后再试");
+        }
+        for (Long receiverId : receiverIds) {
+            operationService.notify(receiverId, "ORDER", "买家催发货",
+                    "订单 " + order.getOrderNo() + " 买家提醒尽快发货，请及时处理", "ORDER", orderId);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("orderId", orderId);
+        result.put("shopCount", sent);
+        result.put("nextAllowedAt", now.plusMinutes(10));
+        result.put("message", sent < subs.size() ? "已提醒商家尽快发货，部分商品刚刚已催过" : "已提醒商家尽快发货");
+        return result;
     }
 
     /** 系统超时关闭（由 OrderExpireJob 逐单调用，独立事务） */

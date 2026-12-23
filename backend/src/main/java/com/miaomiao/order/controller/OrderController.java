@@ -79,6 +79,13 @@ public class OrderController {
         return ApiResponse.ok(paymentService.pay(AuthContext.currentUserId(), id, method));
     }
 
+    /** 买家催发货：提醒商家尽快发货，10 分钟内不可重复催同一订单 */
+    @PostMapping("/{id}/urge-shipment")
+    public ApiResponse<Map<String, Object>> urgeShipment(@PathVariable Long id,
+                                                         @RequestParam(required = false) Long subOrderId) {
+        return ApiResponse.ok(orderService.urgeShipment(AuthContext.currentUserId(), id, subOrderId));
+    }
+
     /** 买家确认收货：可不传 subOrderId 一次确认全部已发货子订单 */
     @PostMapping("/{id}/confirm-receipt")
     public ApiResponse<Map<String, Object>> confirmReceipt(@PathVariable Long id,

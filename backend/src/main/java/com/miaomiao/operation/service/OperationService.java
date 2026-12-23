@@ -361,11 +361,28 @@ public class OperationService {
                 """, id).stream().findFirst().orElseThrow(() -> new BusinessException(404, "评价不存在"));
     }
 
-    public Map<String, Object> productReviews(Long spuId, int page, int size) {
+    public Map<String, Object> productReviews(Long spuId, int page, int size, Integer ratingMin, Integer ratingMax, Boolean hasImages) {
         int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 50);
-        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review WHERE spu_id = ?", Long.class, spuId);
+        StringBuilder where = new StringBuilder(" WHERE pr.spu_id = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(spuId);
+        if (ratingMin != null) {
+            where.append(" AND pr.rating >= ? ");
+            args.add(Math.max(1, Math.min(5, ratingMin)));
+        }
+        if (ratingMax != null) {
+            where.append(" AND pr.rating <= ? ");
+            args.add(Math.max(1, Math.min(5, ratingMax)));
+        }
+        if (Boolean.TRUE.equals(hasImages)) {
+            where.append(" AND pr.images_json IS NOT NULL AND pr.images_json <> '' AND pr.images_json <> '[]' ");
+        }
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review pr" + where, Long.class, args.toArray());
         Map<String, Object> avgRow = jdbcTemplate.queryForMap(
                 "SELECT COALESCE(AVG(rating), 0) AS avgRating, COUNT(*) AS total FROM product_review WHERE spu_id = ?", spuId);
+        List<Object> listArgs = new ArrayList<>(args);
+        listArgs.add((p - 1) * s);
+        listArgs.add(s);
         List<Map<String, Object>> list = jdbcTemplate.queryForList("""
                 SELECT pr.id, pr.rating, pr.content, pr.images_json AS imagesJson, pr.anonymous,
                        pr.reply, pr.replied_at AS repliedAt, pr.created_at AS createdAt,
@@ -373,8 +390,7 @@ public class OperationService {
                        oi.spu_name AS spuName, oi.sku_code AS skuCode, pr.sku_id AS skuId
                 FROM product_review pr JOIN order_item oi ON oi.id = pr.order_item_id
                 LEFT JOIN sys_user u ON u.id = pr.user_id
-                WHERE pr.spu_id = ? ORDER BY pr.id DESC LIMIT ?, ?
-                """, spuId, (p - 1) * s, s);
+                """ + where + " ORDER BY pr.id DESC LIMIT ?, ?", listArgs.toArray());
         for (Map<String, Object> m : list) m.put("images", parseJsonList((String) m.remove("imagesJson")));
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("list", list);

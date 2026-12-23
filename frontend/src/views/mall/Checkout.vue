@@ -1,6 +1,6 @@
 <script setup>
 import { resolveFileUrl } from '../../config'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
@@ -161,7 +161,7 @@ async function loadAddresses (preferId) {
 async function loadPreview () {
   previewLoading.value = true
   try {
-    const payload = {}
+    const payload = { deliveryMethod: deliveryMethod.value }
     if (itemIds.value.length) payload.itemIds = itemIds.value
     if (selectedAddressId.value) payload.addressId = selectedAddressId.value
     if (selectedCouponId.value) payload.userCouponId = selectedCouponId.value
@@ -183,6 +183,8 @@ async function loadPreview () {
     previewLoading.value = false
   }
 }
+
+watch(deliveryMethod, () => loadPreview())
 
 async function init () {
   initialLoading.value = true

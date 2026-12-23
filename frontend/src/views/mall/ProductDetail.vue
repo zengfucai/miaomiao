@@ -2,9 +2,9 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop } from '@element-plus/icons-vue'
+import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop, ZoomIn } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { mallApi, freightApi, cartApi, chatApi, personalApi } from '../../api'
+import { mallApi, freightApi, cartApi, chatApi, personalApi, operationApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { useBreakpoint } from '../../composables/useBreakpoint'
@@ -78,9 +78,37 @@ const images = computed(() => {
   return arr
 })
 const activeImage = ref('')
+const activeImageIndex = computed(() => {
+  const idx = images.value.indexOf(activeImage.value)
+  return idx < 0 ? 0 : idx
+})
 const shop = computed(() => detail.value?.shop || {})
 const freightTemplate = computed(() => detail.value?.freightTemplate || null)
 const isVirtual = computed(() => spu.value.productType === 'VIRTUAL')
+
+const coupons = ref([])
+const couponLoading = ref(false)
+const claimingCouponId = ref(null)
+const claimedTemplateIds = ref(new Set())
+const reviewList = ref([])
+const reviewTotal = ref(0)
+const reviewPage = ref(1)
+const reviewSize = 5
+const reviewLoading = ref(false)
+const reviewFilter = ref('all')
+const reviewAvg = ref(null)
+const reviewTabs = [
+  { label: '全部', value: 'all' },
+  { label: '好评', value: 'good' },
+  { label: '中评', value: 'mid' },
+  { label: '差评', value: 'bad' },
+  { label: '有图', value: 'images' }
+]
+const deliveryEta = computed(() => {
+  if (isVirtual.value) return '支付后自动发放'
+  const place = spu.value.shipAddress ? `从 ${spu.value.shipAddress} 发出` : '商家仓库发出'
+  return `${place} · 预计 48 小时内发货，3-5 天送达`
+})
 
 const matchedSku = computed(() => {
   if (!skus.value.length) return null
@@ -179,6 +207,88 @@ watch([matchedSku, quantity, regionCode], () => {
   loadFreight()
 })
 
+async function loadCoupons () {
+  if (!shop.value?.id) return
+  couponLoading.value = true
+  try {
+    const [available, mine] = await Promise.all([
+      operationApi.availableCoupons(shop.value.id),
+      userStore.isLogin ? operationApi.myCoupons().catch(() => []) : Promise.resolve([])
+    ])
+    coupons.value = available || []
+    claimedTemplateIds.value = new Set((mine || []).map((c) => Number(c.templateId)))
+  } catch (e) {
+    coupons.value = []
+  } finally {
+    couponLoading.value = false
+  }
+}
+
+async function claimCoupon (coupon) {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再领取优惠券')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (claimingCouponId.value) return
+  claimingCouponId.value = coupon.id
+  try {
+    await operationApi.claimCoupon(coupon.id)
+    const next = new Set(claimedTemplateIds.value)
+    next.add(Number(coupon.id))
+    claimedTemplateIds.value = next
+    ElMessage.success('优惠券已领取，可在结算时使用')
+  } catch (e) {
+    ElMessage.error(e?.message || '领取失败，请稍后再试')
+  } finally {
+    claimingCouponId.value = null
+  }
+}
+
+function reviewQuery () {
+  if (reviewFilter.value === 'good') return { ratingMin: 4 }
+  if (reviewFilter.value === 'mid') return { ratingMin: 3, ratingMax: 3 }
+  if (reviewFilter.value === 'bad') return { ratingMax: 2 }
+  if (reviewFilter.value === 'images') return { hasImages: true }
+  return {}
+}
+
+async function loadReviews (reset = false) {
+  if (reset) reviewPage.value = 1
+  reviewLoading.value = true
+  try {
+    const res = await operationApi.productReviews(route.params.id, {
+      page: reviewPage.value,
+      size: reviewSize,
+      ...reviewQuery()
+    })
+    const rows = res?.list || []
+    reviewList.value = reset ? rows : reviewList.value.concat(rows)
+    reviewTotal.value = Number(res?.total || 0)
+    reviewAvg.value = Number(res?.avgRating || 0)
+  } catch (e) {
+    if (reset) {
+      reviewList.value = detail.value?.reviews || []
+      reviewTotal.value = reviewList.value.length
+      reviewAvg.value = 0
+    }
+  } finally {
+    reviewLoading.value = false
+  }
+}
+
+function changeReviewFilter (value) {
+  if (reviewFilter.value === value) return
+  reviewFilter.value = value
+  loadReviews(true)
+}
+
+function loadMoreReviews () {
+  if (reviewLoading.value || reviewList.value.length >= reviewTotal.value) return
+  reviewPage.value += 1
+  loadReviews(false)
+}
+
 async function load () {
   loading.value = true
   notFound.value = false
@@ -187,6 +297,8 @@ async function load () {
     detail.value = await mallApi.product(route.params.id)
     initSelection()
     loadFreight()
+    loadCoupons()
+    loadReviews(true)
     if (userStore.isLogin) {
       personalApi.recordHistory(route.params.id).catch(() => {})
       personalApi.favoriteCheck(route.params.id)
@@ -334,8 +446,19 @@ onMounted(load)
         <!-- 图片区 -->
         <div class="gallery">
           <div class="gallery-main">
-            <img v-if="activeImage" :src="resolveFileUrl(activeImage)" :alt="spu.name" />
+            <el-image
+              v-if="activeImage"
+              :src="resolveFileUrl(activeImage)"
+              :alt="spu.name"
+              fit="contain"
+              :preview-src-list="images.map(resolveFileUrl)"
+              :initial-index="activeImageIndex"
+              preview-teleported
+              hide-on-click-modal
+              class="gallery-preview"
+            />
             <div v-else class="gallery-placeholder" aria-hidden="true">🐱</div>
+            <span v-if="activeImage" class="zoom-hint"><el-icon><ZoomIn /></el-icon> 点击图片放大</span>
             <span v-if="isVirtual" class="virtual-badge">虚拟商品 · 自动发货</span>
           </div>
           <div class="thumbs" v-if="images.length > 1">
@@ -374,6 +497,10 @@ onMounted(load)
                 库存：{{ currentStock == null ? '请选择规格' : currentStock + ' 件' }}
               </span>
             </div>
+            <div class="delivery-eta-line">
+              <el-icon><Van /></el-icon>
+              <span>{{ deliveryEta }}</span>
+            </div>
           </div>
 
           <!-- 服务保障（淘宝风） -->
@@ -383,6 +510,32 @@ onMounted(load)
             <span v-if="!isVirtual"><el-icon><CircleCheck /></el-icon>7天无理由</span>
             <span v-else><el-icon><CircleCheck /></el-icon>虚拟商品 · 发货后不支持退换</span>
             <span><el-icon><CircleCheck /></el-icon>售后无忧</span>
+          </div>
+
+          <!-- 领券 -->
+          <div v-if="coupons.length" class="coupon-box" v-loading="couponLoading">
+            <div class="coupon-head">
+              <span class="coupon-title">店铺优惠券</span>
+              <span class="coupon-sub">先领券再下单，结算时自动抵扣</span>
+            </div>
+            <div class="coupon-list">
+              <div v-for="c in coupons" :key="c.id" class="coupon-card">
+                <div class="coupon-value">¥<b>{{ Number(c.amount || 0).toFixed(0) }}</b></div>
+                <div class="coupon-info">
+                  <div class="coupon-name">{{ c.name }}</div>
+                  <div class="coupon-rule">满 ¥{{ Number(c.minAmount || 0).toFixed(2) }} 可用 · 至 {{ String(c.endAt || '').slice(0, 10) }}</div>
+                </div>
+                <el-button
+                  size="small"
+                  type="danger"
+                  plain
+                  round
+                  :loading="claimingCouponId === c.id"
+                  :disabled="claimedTemplateIds.has(Number(c.id))"
+                  @click="claimCoupon(c)"
+                >{{ claimedTemplateIds.has(Number(c.id)) ? '已领取' : '领取' }}</el-button>
+              </div>
+            </div>
           </div>
 
           <!-- 规格选择 -->
@@ -537,13 +690,47 @@ onMounted(load)
             <div class="param-item" v-for="def in specDefs" :key="def.name"><span>{{ def.name }}</span><b>{{ def.values.join(' / ') }}</b></div>
           </div>
           <div class="block-title review-title">买家评价</div>
-          <div v-if="detail?.reviews?.length" class="review-list">
-            <div v-for="r in detail.reviews" :key="r.id" class="review-item">
-              <div class="review-top"><b>{{ r.nickname || r.username || '匿名买家' }}</b><span>{{ r.rating || 5 }} 星</span></div>
+          <div class="review-summary">
+            <span class="review-score">{{ reviewAvg ? reviewAvg.toFixed(1) : '暂无' }}</span>
+            <span class="review-total">共 {{ reviewTotal }} 条评价</span>
+          </div>
+          <div class="review-tabs">
+            <button
+              v-for="t in reviewTabs"
+              :key="t.value"
+              type="button"
+              class="review-tab"
+              :class="{ active: reviewFilter === t.value }"
+              @click="changeReviewFilter(t.value)"
+            >{{ t.label }}</button>
+          </div>
+          <div v-if="reviewLoading && !reviewList.length" class="review-loading">评价加载中…</div>
+          <div v-else-if="reviewList.length" class="review-list">
+            <div v-for="r in reviewList" :key="r.id" class="review-item">
+              <div class="review-top">
+                <b>{{ r.userName || r.nickname || r.username || '匿名买家' }}</b>
+                <span>{{ r.rating || 5 }} 星 · {{ String(r.createdAt || '').replace('T', ' ').slice(0, 16) }}</span>
+              </div>
               <p>{{ r.content || '默认好评' }}</p>
+              <div v-if="r.images?.length" class="review-images">
+                <el-image
+                  v-for="(img, idx) in r.images"
+                  :key="idx"
+                  :src="resolveFileUrl(img)"
+                  :preview-src-list="r.images.map(resolveFileUrl)"
+                  :initial-index="idx"
+                  fit="cover"
+                  preview-teleported
+                  hide-on-click-modal
+                />
+              </div>
+              <div v-if="r.reply" class="review-reply">商家回复：{{ r.reply }}</div>
+            </div>
+            <div v-if="reviewList.length < reviewTotal" class="review-more">
+              <el-button text :loading="reviewLoading" @click="loadMoreReviews">加载更多评价（{{ reviewList.length }}/{{ reviewTotal }}）</el-button>
             </div>
           </div>
-          <div v-else class="param-empty">暂无评价，购买后可在订单详情页评价商品</div>
+          <div v-else class="param-empty">当前筛选条件下暂无评价，购买后可在订单详情页评价商品</div>
         </div>
 
         <!-- 店铺卡片 -->
@@ -652,6 +839,27 @@ onMounted(load)
   height: 100%;
   object-fit: contain;
   display: block;
+}
+
+.gallery-preview {
+  width: 100%;
+  height: 100%;
+  cursor: zoom-in;
+}
+
+.zoom-hint {
+  position: absolute;
+  right: var(--mm-space-3);
+  bottom: var(--mm-space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .gallery-placeholder {
@@ -795,6 +1003,89 @@ onMounted(load)
 
 .meta-line .out-of-stock {
   color: var(--mm-color-error);
+}
+
+.delivery-eta-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: var(--mm-space-2);
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-2);
+}
+
+.delivery-eta-line .el-icon {
+  color: var(--mm-color-primary);
+}
+
+.coupon-box {
+  border: 1px dashed var(--mm-primary-8);
+  background: var(--mm-gradient-soft);
+  border-radius: var(--mm-radius-md);
+  padding: var(--mm-space-3);
+}
+
+.coupon-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mm-space-2);
+  margin-bottom: var(--mm-space-2);
+}
+
+.coupon-title {
+  font-size: var(--mm-font-sm);
+  font-weight: 700;
+  color: var(--mm-text-1);
+}
+
+.coupon-sub {
+  font-size: 12px;
+  color: var(--mm-text-3);
+}
+
+.coupon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coupon-card {
+  display: flex;
+  align-items: center;
+  gap: var(--mm-space-3);
+  padding: 8px 10px;
+  background: var(--mm-bg-card);
+  border-radius: var(--mm-radius-sm);
+  border: 1px solid var(--mm-border);
+}
+
+.coupon-value {
+  min-width: 52px;
+  color: var(--mm-color-price);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.coupon-value b {
+  font-size: 22px;
+}
+
+.coupon-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.coupon-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mm-text-1);
+}
+
+.coupon-rule {
+  font-size: 11px;
+  color: var(--mm-text-3);
+  margin-top: 2px;
 }
 
 /* 规格 */
@@ -1278,6 +1569,18 @@ onMounted(load)
 .param-item span { width: 84px; flex-shrink: 0; color: var(--mm-text-3); }
 .param-item b { font-weight: 500; color: var(--mm-text-1); word-break: break-word; }
 .review-title { margin-top: 6px; }
+.review-summary { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 8px; }
+.review-score { font-size: 26px; font-weight: 700; color: var(--mm-color-price); line-height: 1; }
+.review-total { font-size: 12px; color: var(--mm-text-3); }
+.review-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.review-tab { border: 1px solid var(--mm-border); background: var(--mm-bg-card); color: var(--mm-text-2); border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; transition: all .15s; }
+.review-tab:hover { border-color: var(--mm-color-primary); color: var(--mm-color-primary); }
+.review-tab.active { background: var(--mm-gradient-primary); border-color: transparent; color: #fff; }
+.review-loading { padding: 16px; text-align: center; color: var(--mm-text-3); font-size: 13px; }
+.review-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.review-images .el-image { width: 76px; height: 76px; border-radius: var(--mm-radius-sm); overflow: hidden; background: var(--mm-bg-card); cursor: zoom-in; }
+.review-reply { margin-top: 8px; padding: 6px 8px; border-radius: var(--mm-radius-sm); background: var(--mm-bg-card); font-size: 12px; color: var(--mm-text-2); }
+.review-more { text-align: center; padding: 4px 0; }
 .review-list { display: flex; flex-direction: column; gap: 10px; }
 .review-item { padding: 10px 12px; border-radius: var(--mm-radius-md); background: var(--mm-bg-subtle); }
 .review-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--mm-text-3); margin-bottom: 4px; }
