@@ -396,8 +396,12 @@ async function saveProduct () {
 // 状态流转
 // ------------------------------------------------------------------
 async function doSubmit (row) {
-  await sellerProductApi.submit(shopId.value, row.id)
-  ElMessage.success('已提交')
+  const res = await sellerProductApi.submit(shopId.value, row.id)
+  if (res?.spu?.status === 'APPROVED') {
+    ElMessage.success('已自动通过审核，可直接上架')
+  } else {
+    ElMessage.success('已提交审核')
+  }
   await load()
 }
 

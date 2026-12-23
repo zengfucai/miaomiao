@@ -4,6 +4,17 @@ import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminProductApi } from '../../api'
 
+const reviewActionMap = {
+  SUBMIT: '提交审核',
+  AUTO_APPROVE: '自动通过',
+  APPROVE: '人工通过',
+  REJECT: '驳回',
+  ON_SALE: '上架',
+  OFF_SALE: '下架',
+  FREEZE: '冻结',
+  UNFREEZE: '解冻'
+}
+
 const statusMap = {
   PENDING_REVIEW: { label: '待审核', type: 'warning' },
   APPROVED: { label: '已通过待上架', type: 'success' },
@@ -87,7 +98,7 @@ onMounted(load)
     <div class="head">
       <div>
         <h2 class="mm-title">商品审核与管控</h2>
-        <div class="mm-muted">第三方商品提交后需审核通过才能上架；已上架商品可随时冻结</div>
+        <div class="mm-muted">老商家低风险实体商品自动通过；新商家、虚拟商品和高风险商品人工审核；已上架商品可随时冻结</div>
       </div>
     </div>
 
@@ -124,6 +135,13 @@ onMounted(load)
         <template #default="{ row }">
           <el-tag :type="statusMap[row.status]?.type" size="small">{{ statusMap[row.status]?.label || row.status }}</el-tag>
           <div v-if="row.rejectReason" class="reason">{{ row.rejectReason }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="审核方式" width="105">
+        <template #default="{ row }">
+          <el-tag v-if="row.autoApproved" type="success" effect="plain" size="small">自动通过</el-tag>
+          <span v-else-if="row.status === 'PENDING_REVIEW'" class="mm-muted">待人工</span>
+          <span v-else class="mm-muted">人工/历史</span>
         </template>
       </el-table-column>
       <el-table-column prop="updatedAt" label="更新时间" width="170" />
@@ -172,6 +190,15 @@ onMounted(load)
           <el-descriptions-item label="描述" :span="2">{{ detail.spu.description || '-' }}</el-descriptions-item>
         </el-descriptions>
 
+        <el-alert
+          v-if="detail.autoReviewed"
+          :title="detail.autoReviewReason || '系统自动审核通过'"
+          type="success"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 12px"
+        />
+
         <h4 class="sub">SKU 与库存</h4>
         <el-table :data="detail.skus" size="small">
           <el-table-column prop="skuCode" label="编码" width="110" />
@@ -188,7 +215,7 @@ onMounted(load)
         <h4 class="sub">状态/审核记录</h4>
         <el-timeline>
           <el-timeline-item v-for="r in detail.reviews" :key="r.id" :timestamp="r.createdAt" placement="top">
-            {{ r.action }} · {{ r.operatorName || '系统' }}
+            {{ reviewActionMap[r.action] || r.action }} · {{ r.operatorName || '系统' }}
             <span v-if="r.reason">：{{ r.reason }}</span>
           </el-timeline-item>
         </el-timeline>

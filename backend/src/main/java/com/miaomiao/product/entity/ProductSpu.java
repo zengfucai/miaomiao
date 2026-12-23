@@ -40,6 +40,8 @@ public class ProductSpu {
     private LocalDateTime publishedAt;
 
     // 非表字段
+    private Boolean autoApproved;
+    private String autoReviewReason;
     private List<ProductSku> skus;
     private String categoryName;
     private String brandName;

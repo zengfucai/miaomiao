@@ -30,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -46,6 +47,14 @@ public class ProductService {
 
     private static final Set<String> VIRTUAL_DELIVERY_TYPES =
             Set.of("CARD_KEY", "REDEEM_CODE", "DIGITAL_FILE", "MEMBERSHIP", "CUSTOM");
+
+    /** 自动审核：老商家需开店满 30 天，且已有至少 2 件审核通过商品，近 30 天无驳回/冻结 */
+    private static final int AUTO_REVIEW_MIN_SHOP_DAYS = 30;
+    private static final int AUTO_REVIEW_MIN_APPROVED = 2;
+    private static final BigDecimal AUTO_REVIEW_MAX_PRICE = new BigDecimal("2000");
+    private static final List<String> AUTO_REVIEW_BLOCK_WORDS = List.of(
+            "药品", "处方", "医疗器械", "烟", "电子烟", "酒", "壮阳", "减肥药", "枪支", "刀具",
+            "高仿", "a货", "仿牌", "活体", "野生动物", "代币", "金融理财", "传销");
 
     private final ProductMapper productMapper;
     private final ShopMapper shopMapper;
@@ -124,7 +133,6 @@ public class ProductService {
             }
             inventoryService.initStock(sku.getId(), stock);
         }
-        productMapper.insertReview(reviewRecord(spu.getId(), "SUBMIT", null));
         auditService.record("PRODUCT_CREATE", "PRODUCT", spu.getId(),
                 "shopId=" + shopId + ", name=" + spu.getName(), WebUtils.currentIp());
         return buildSellerDetail(productMapper.findSpuById(spu.getId()));
@@ -143,6 +151,7 @@ public class ProductService {
         Shop shop = shopMapper.findById(shopId);
         boolean self = shop != null && "SELF".equals(shop.getShopType());
         String previousStatus = spu.getStatus();
+        boolean previouslyApproved = Boolean.TRUE.equals(spu.getApproved());
 
         applyRequest(spu, req);
         validateSkus(req, new HashSet<>());
@@ -229,6 +238,7 @@ public class ProductService {
         }
         if ("PENDING_REVIEW".equals(spu.getStatus()) && !"DRAFT".equals(previousStatus)) {
             productMapper.insertReview(reviewRecord(spuId, "SUBMIT", "商品信息变更，重新提交审核"));
+            tryAutoApprove(spuId, shop, previouslyApproved);
         }
         auditService.record("PRODUCT_UPDATE", "PRODUCT", spuId,
                 "shopId=" + shopId + ", status=" + previousStatus + "->" + spu.getStatus(), WebUtils.currentIp());
@@ -258,6 +268,7 @@ public class ProductService {
         } else {
             productMapper.updateSpuStatus(spuId, "PENDING_REVIEW", false, null);
             productMapper.insertReview(reviewRecord(spuId, "SUBMIT", null));
+            tryAutoApprove(spuId, shop, false);
         }
         auditService.record("PRODUCT_SUBMIT", "PRODUCT", spuId,
                 "shopId=" + shopId + ", self=" + self, WebUtils.currentIp());
@@ -309,6 +320,11 @@ public class ProductService {
         long total = productMapper.countSpus(null, st, kw);
         for (ProductSpu spu : list) {
             spu.setSkus(productMapper.listSkusBySpu(spu.getId()));
+            ProductReviewRecord auto = productMapper.findLatestAutoApprove(spu.getId());
+            if (auto != null) {
+                spu.setAutoApproved(true);
+                spu.setAutoReviewReason(auto.getReason());
+            }
         }
         return new PageResult<>(list, total, p, s);
     }
@@ -668,6 +684,89 @@ public class ProductService {
         }
     }
 
+    /**
+     * 老商家低风险商品自动通过：
+     * 1) 店铺已开通满 30 天，且已有至少 2 件审核通过商品；
+     * 2) 近 30 天无驳回/冻结记录；
+     * 3) 实体商品、信息完整、价格不超过 2000 元、名称/描述无高风险词。
+     * 新商家、虚拟商品、信息不完整或高风险商品继续留在 PENDING_REVIEW 人工审核。
+     */
+    private void tryAutoApprove(Long spuId, Shop shop, boolean previouslyApproved) {
+        ProductSpu spu = productMapper.findSpuById(spuId);
+        if (spu == null || !"PENDING_REVIEW".equals(spu.getStatus())) {
+            return;
+        }
+        if (shop == null || !"OPEN".equals(shop.getStatus()) || "SELF".equals(shop.getShopType())) {
+            return;
+        }
+        if (shop.getCreatedAt() == null
+                || shop.getCreatedAt().isAfter(LocalDateTime.now().minusDays(AUTO_REVIEW_MIN_SHOP_DAYS))) {
+            return;
+        }
+        int approved = productMapper.countApprovedByShop(shop.getId()) + (previouslyApproved ? 1 : 0);
+        if (approved < AUTO_REVIEW_MIN_APPROVED) {
+            return;
+        }
+        if (productMapper.countRecentRiskByShop(shop.getId()) > 0) {
+            return;
+        }
+        if (!isLowRiskProduct(spu)) {
+            return;
+        }
+        try {
+            checkPublishable(spu);
+        } catch (BusinessException e) {
+            return;
+        }
+        String reason = "系统自动审核：老商家（开店满 " + AUTO_REVIEW_MIN_SHOP_DAYS
+                + " 天、已有至少 " + AUTO_REVIEW_MIN_APPROVED + " 件已通过商品、近 30 天无驳回/冻结）"
+                + " + 低风险实体商品（信息完整、价格不超过 " + AUTO_REVIEW_MAX_PRICE.stripTrailingZeros().toPlainString()
+                + " 元、无高风险词）";
+        productMapper.updateSpuStatus(spuId, "APPROVED", true, null);
+        productMapper.insertReview(systemReviewRecord(spuId, "AUTO_APPROVE", reason));
+        auditService.record("PRODUCT_AUTO_APPROVE", "PRODUCT", spuId,
+                "shopId=" + shop.getId() + ", reason=" + reason, WebUtils.currentIp(),
+                "status=" + spu.getStatus(), "status=APPROVED");
+    }
+
+    private boolean isLowRiskProduct(ProductSpu spu) {
+        if (!"PHYSICAL".equals(spu.getProductType()) || spu.getCategoryId() == null) {
+            return false;
+        }
+        String mainImage = spu.getMainImage();
+        if (mainImage == null || mainImage.isBlank() || mainImage.contains("[object")) {
+            return false;
+        }
+        String description = spu.getDescription();
+        if (description == null || description.trim().length() < 20) {
+            return false;
+        }
+        String text = ((spu.getName() == null ? "" : spu.getName()) + " "
+                + (spu.getSubtitle() == null ? "" : spu.getSubtitle()) + " "
+                + description).toLowerCase();
+        for (String word : AUTO_REVIEW_BLOCK_WORDS) {
+            if (text.contains(word)) {
+                return false;
+            }
+        }
+        List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId());
+        boolean hasActive = false;
+        BigDecimal maxPrice = null;
+        for (ProductSku sku : skus) {
+            if (!"ACTIVE".equals(sku.getStatus()) || sku.getPrice() == null) {
+                continue;
+            }
+            if (sku.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
+                return false;
+            }
+            hasActive = true;
+            if (maxPrice == null || sku.getPrice().compareTo(maxPrice) > 0) {
+                maxPrice = sku.getPrice();
+            }
+        }
+        return hasActive && maxPrice != null && maxPrice.compareTo(AUTO_REVIEW_MAX_PRICE) <= 0;
+    }
+
     private void checkPublishable(ProductSpu spu) {
         if ("PHYSICAL".equals(spu.getProductType())) {
             if (spu.getFreightTemplateId() == null) {
@@ -727,6 +826,9 @@ public class ProductService {
         detail.put("skus", skuViews);
         detail.put("cardKey", cardKey);
         detail.put("reviews", productMapper.listReviews(spu.getId()));
+        ProductReviewRecord autoReview = productMapper.findLatestAutoApprove(spu.getId());
+        detail.put("autoReviewed", autoReview != null);
+        detail.put("autoReviewReason", autoReview == null ? null : autoReview.getReason());
         return detail;
     }
 
@@ -764,6 +866,16 @@ public class ProductService {
         r.setAction(action);
         r.setOperatorId(user == null ? null : user.getUserId());
         r.setOperatorName(user == null ? "系统" : (user.getNickname() != null ? user.getNickname() : user.getUsername()));
+        r.setReason(reason);
+        return r;
+    }
+
+    private ProductReviewRecord systemReviewRecord(Long spuId, String action, String reason) {
+        ProductReviewRecord r = new ProductReviewRecord();
+        r.setSpuId(spuId);
+        r.setAction(action);
+        r.setOperatorId(null);
+        r.setOperatorName("系统自动审核");
         r.setReason(reason);
         return r;
     }

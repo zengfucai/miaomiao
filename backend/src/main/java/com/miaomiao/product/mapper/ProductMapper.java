@@ -53,6 +53,15 @@ public interface ProductMapper {
                    @Param("status") String status,
                    @Param("keyword") String keyword);
 
+    @Select("SELECT COUNT(*) FROM product_spu WHERE shop_id = #{shopId} AND approved = 1 AND status IN ('APPROVED', 'ON_SALE', 'OFF_SALE')")
+    int countApprovedByShop(Long shopId);
+
+    @Select("SELECT COUNT(*) FROM product_spu WHERE shop_id = #{shopId} AND status IN ('REJECTED', 'FROZEN') AND updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)")
+    int countRecentRiskByShop(Long shopId);
+
+    @Select("SELECT * FROM product_review_record WHERE spu_id = #{spuId} AND action = 'AUTO_APPROVE' ORDER BY id DESC LIMIT 1")
+    ProductReviewRecord findLatestAutoApprove(Long spuId);
+
     @Insert("""
             INSERT INTO product_spu(shop_id, merchant_id, category_id, brand_id, name, subtitle, main_image, images,
                                     description, product_type, spec_defs, virtual_delivery_type, auto_delivery,
