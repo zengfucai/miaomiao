@@ -1,10 +1,14 @@
 package com.miaomiao.admin.controller;
 
+import com.miaomiao.audit.service.AuditService;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.common.PrivacyMask;
+import com.miaomiao.common.WebUtils;
 import com.miaomiao.order.service.OrderService;
 import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.RequirePermission;
+import com.miaomiao.user.mapper.RoleMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -22,6 +26,8 @@ public class AdminOrderController {
 
     private final JdbcTemplate jdbc;
     private final OrderService orderService;
+    private final RoleMapper roleMapper;
+    private final AuditService auditService;
 
     @GetMapping
     public ApiResponse<PageResult<Map<String, Object>>> list(@RequestParam(required = false) String keyword,
@@ -81,10 +87,21 @@ public class AdminOrderController {
                 """, id);
         if (mains.isEmpty()) throw new com.miaomiao.common.BusinessException(404, "订单不存在");
         Map<String, Object> main = mains.get(0);
+        boolean fullReceiver = roleMapper.countUserRole(AuthContext.currentUserId(), "SUPER_ADMIN") > 0;
+        maskReceiver(main, fullReceiver);
+        if (fullReceiver) {
+            auditService.record("ORDER_RECEIVER_VIEW", "ORDER", id,
+                    "超级管理员查看订单完整收货信息", WebUtils.currentIp());
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("order", main);
+        result.put("receiverMasked", !fullReceiver);
+        result.put("receiverPolicy", fullReceiver
+                ? "超级管理员可查看完整收货信息，查看行为记入后台操作日志"
+                : "当前账号仅可查看脱敏收货信息；完整姓名、手机号和门牌号仅超级管理员可见");
         List<Map<String, Object>> subs = jdbc.queryForList("SELECT * FROM order_sub WHERE order_id = ? ORDER BY id", id);
         for (Map<String, Object> sub : subs) {
+            maskReceiver(sub, fullReceiver);
             Object subId = sub.get("id");
             sub.put("items", jdbc.queryForList("""
                     SELECT it.*, p.name AS spu_name
@@ -97,6 +114,19 @@ public class AdminOrderController {
         result.put("logs", jdbc.queryForList(
                 "SELECT * FROM order_status_log WHERE order_id = ? ORDER BY id DESC", id));
         return ApiResponse.ok(result);
+    }
+
+    private void maskReceiver(Map<String, Object> row, boolean fullReceiver) {
+        if (fullReceiver || row == null) {
+            return;
+        }
+        row.put("receiver_name", PrivacyMask.name(stringValue(row.get("receiver_name"))));
+        row.put("receiver_phone", PrivacyMask.phone(stringValue(row.get("receiver_phone"))));
+        row.put("receiver_address", PrivacyMask.address(stringValue(row.get("receiver_address"))));
+    }
+
+    private String stringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     /** 后台改状态：待支付可取消，已支付可纠正为已发货/已完成 */

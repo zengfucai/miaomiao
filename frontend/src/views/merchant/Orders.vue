@@ -175,6 +175,7 @@ onMounted(load)
           <div class="receiver-main">
             <span class="r-name"> {{ sub.receiver.name }}</span>
             <span class="mm-muted">{{ sub.receiver.phone }}</span>
+            <el-tag v-if="sub.receiverMasked" size="small" type="info" effect="plain">待支付 · 收货信息已脱敏</el-tag>
           </div>
           <div class="r-addr"> {{ sub.receiver.fullAddress }}</div>
           <div v-if="sub.buyerRemark" class="buyer-remark"> 买家留言：{{ sub.buyerRemark }}</div>

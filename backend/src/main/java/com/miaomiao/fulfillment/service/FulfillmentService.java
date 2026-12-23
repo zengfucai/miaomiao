@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.common.PrivacyMask;
 import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.entity.*;
 import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
@@ -371,7 +372,9 @@ public class FulfillmentService {
         m.put("freightAmount", sub.getFreightAmount());
         m.put("payableAmount", sub.getPayableAmount());
         m.put("refundedAmount", sub.getRefundedAmount());
-        m.put("receiver", receiverOf(sub));
+        boolean receiverMasked = "PENDING_PAYMENT".equals(sub.getStatus()) || "CANCELLED".equals(sub.getStatus());
+        m.put("receiver", receiverOf(sub, receiverMasked));
+        m.put("receiverMasked", receiverMasked);
         m.put("buyerRemark", sub.getBuyerRemark());
         m.put("shippedAt", sub.getShippedAt());
         m.put("completedAt", sub.getCompletedAt());
@@ -434,13 +437,17 @@ public class FulfillmentService {
         return m;
     }
 
-    private Map<String, Object> receiverOf(OrderSub s) {
+    private Map<String, Object> receiverOf(OrderSub s, boolean masked) {
         Map<String, Object> r = new LinkedHashMap<>();
-        r.put("name", s.getReceiverName());
-        r.put("phone", s.getReceiverPhone());
-        r.put("region", s.getReceiverRegion());
-        r.put("address", s.getReceiverAddress());
-        String region = s.getReceiverRegion() == null ? "" : s.getReceiverRegion().trim(); String addr = s.getReceiverAddress() == null ? "" : s.getReceiverAddress().trim(); r.put("fullAddress", addr.startsWith(region) ? addr : (addr.isEmpty() ? region : region + " " + addr));
+        String region = s.getReceiverRegion() == null ? "" : s.getReceiverRegion().trim();
+        String addr = s.getReceiverAddress() == null ? "" : s.getReceiverAddress().trim();
+        r.put("name", masked ? PrivacyMask.name(s.getReceiverName()) : s.getReceiverName());
+        r.put("phone", masked ? PrivacyMask.phone(s.getReceiverPhone()) : s.getReceiverPhone());
+        r.put("region", region);
+        r.put("address", masked ? PrivacyMask.address(addr) : addr);
+        r.put("fullAddress", masked ? (region.isEmpty() ? "详细地址待支付后可见" : region + " · 详细地址待支付后可见")
+                : (addr.startsWith(region) ? addr : (addr.isEmpty() ? region : region + " " + addr)));
+        r.put("masked", masked);
         return r;
     }
 

@@ -185,13 +185,21 @@ onMounted(load)
     <el-drawer v-model="detailVisible" title="订单详情" size="680px">
       <div v-loading="detailLoading">
         <template v-if="detail">
+          <el-alert
+            v-if="detail.receiverMasked"
+            type="info"
+            :closable="false"
+            show-icon
+            :title="detail.receiverPolicy || '当前账号仅可查看脱敏收货信息'"
+            style="margin-bottom: 12px"
+          />
           <el-descriptions :column="2" border>
             <el-descriptions-item label="订单号">{{ detail.order.order_no }}</el-descriptions-item>
             <el-descriptions-item label="状态">{{ statusText[detail.order.status] || detail.order.status }}</el-descriptions-item>
             <el-descriptions-item label="买家">{{ detail.order.nickname || detail.order.username }}</el-descriptions-item>
             <el-descriptions-item label="应付金额">¥{{ Number(detail.order.payable_amount || 0).toFixed(2) }}</el-descriptions-item>
-            <el-descriptions-item label="收货人">{{ detail.order.receiver_name }} {{ detail.order.receiver_phone }}</el-descriptions-item>
-            <el-descriptions-item label="收货地址">{{ detail.order.receiver_address || detail.order.receiver_region || '-' }}</el-descriptions-item>
+            <el-descriptions-item :label="detail.receiverMasked ? '收货人（脱敏）' : '收货人'">{{ detail.order.receiver_name }} {{ detail.order.receiver_phone }}</el-descriptions-item>
+            <el-descriptions-item :label="detail.receiverMasked ? '收货地址（脱敏）' : '收货地址'">{{ detail.order.receiver_address || detail.order.receiver_region || '-' }}</el-descriptions-item>
             <el-descriptions-item label="实付金额">¥{{ Number(detail.order.paid_amount || 0).toFixed(2) }}</el-descriptions-item>
             <el-descriptions-item label="已退款金额">¥{{ Number(detail.order.refunded_amount || 0).toFixed(2) }}</el-descriptions-item>
             <el-descriptions-item label="下单时间" :span="2">{{ formatTime(detail.order.created_at) }}</el-descriptions-item>
