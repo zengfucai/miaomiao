@@ -309,39 +309,59 @@ onMounted(loadAll)
             <el-button type="primary" @click="settlements.page = 1; loadSettlements()">查询</el-button>
             <el-button :loading="exporting === 'settlements'" @click="exportFinance('settlements', { status: settlements.status || undefined, keyword: settlements.keyword || undefined })">导出 CSV</el-button>
           </div>
-          <el-table :data="settlements.list" size="small">
-            <el-table-column label="结算单号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.settlementNo" tip="点击复制结算单号" :width="160" /></template></el-table-column>
-            <el-table-column prop="shopName" label="店铺" min-width="130" />
-            <el-table-column label="订单 / 子订单" min-width="200">
+          <el-table class="settlement-table" :data="settlements.list" size="small" scrollbar-always-on>
+            <el-table-column label="结算单号" min-width="132">
+              <template #default="{ row }"><MmCopyId :value="row.settlementNo" tip="点击复制结算单号" :width="'118px'" /></template>
+            </el-table-column>
+            <el-table-column prop="shopName" label="店铺" min-width="96" show-overflow-tooltip />
+            <el-table-column label="订单 / 子订单" min-width="168">
               <template #default="{ row }">
-                <div>{{ row.orderNo }}</div>
-                <div class="mm-muted">{{ row.subOrderNo }}</div>
+                <div class="cell-break">{{ row.orderNo }}</div>
+                <div class="mm-muted cell-break">{{ row.subOrderNo }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="货款+运费" width="120">
-              <template #default="{ row }">{{ money(Number(row.goodsAmount) + Number(row.freightAmount)) }}</template>
+            <el-table-column label="金额明细" min-width="158">
+              <template #default="{ row }">
+                <div class="money-lines">
+                  <span>货款+运费 {{ money(Number(row.goodsAmount) + Number(row.freightAmount)) }}</span>
+                  <span v-if="Number(row.refundedAmount) > 0" class="refund-line">退款 -{{ money(row.refundedAmount) }}</span>
+                  <span class="mm-muted">佣金 {{ money(row.commissionAmount) }}</span>
+                  <strong>应结 {{ money(row.settleAmount) }}</strong>
+                </div>
+              </template>
             </el-table-column>
-            <el-table-column label="退款" width="95">
-              <template #default="{ row }">{{ money(row.refundedAmount) }}</template>
-            </el-table-column>
-            <el-table-column label="佣金" width="100">
-              <template #default="{ row }">{{ money(row.commissionAmount) }}</template>
-            </el-table-column>
-            <el-table-column label="应结金额" width="110">
-              <template #default="{ row }"><strong>{{ money(row.settleAmount) }}</strong></template>
-            </el-table-column>
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="82">
               <template #default="{ row }">
                 <el-tag :type="settlementStatus[row.status]?.type" size="small">{{ settlementStatus[row.status]?.label || row.status }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="95">
+            <el-table-column label="操作" width="86">
               <template #default="{ row }">
-                <el-button v-if="row.status === 'FROZEN'" link type="primary" @click="settleRow(row)">异常解冻结算</el-button>
+                <el-button v-if="row.status === 'FROZEN'" link type="primary" @click="settleRow(row)">解冻结算</el-button>
                 <span v-else class="mm-muted">-</span>
               </template>
             </el-table-column>
           </el-table>
+          <div class="settlement-cards">
+            <div v-for="row in settlements.list" :key="row.id" class="settle-card">
+              <div class="settle-card-head">
+                <div class="settle-no">{{ row.settlementNo }}</div>
+                <el-tag :type="settlementStatus[row.status]?.type" size="small">{{ settlementStatus[row.status]?.label || row.status }}</el-tag>
+              </div>
+              <div class="settle-shop">{{ row.shopName }}</div>
+              <div class="settle-order">
+                <span>{{ row.orderNo }}</span>
+                <span class="mm-muted">{{ row.subOrderNo }}</span>
+              </div>
+              <div class="settle-money">
+                <div><span>货款+运费</span><b>{{ money(Number(row.goodsAmount) + Number(row.freightAmount)) }}</b></div>
+                <div v-if="Number(row.refundedAmount) > 0"><span>退款</span><b class="refund-line">-{{ money(row.refundedAmount) }}</b></div>
+                <div><span>佣金</span><b>{{ money(row.commissionAmount) }}</b></div>
+                <div><span>应结</span><b class="settle-amount">{{ money(row.settleAmount) }}</b></div>
+              </div>
+              <el-button v-if="row.status === 'FROZEN'" link type="primary" @click="settleRow(row)">异常解冻结算</el-button>
+            </div>
+          </div>
           <el-pagination v-model:current-page="settlements.page" :page-size="settlements.size" :total="settlements.total" layout="total, prev, pager, next" class="pager" @current-change="loadSettlements" />
         </el-tab-pane>
 
@@ -354,7 +374,7 @@ onMounted(loadAll)
             </el-select>
             <el-button :loading="exporting === 'withdrawals'" @click="exportFinance('withdrawals', { status: withdrawals.status || undefined })">导出 CSV</el-button>
           </div>
-          <el-table :data="withdrawals.list" size="small">
+          <el-table :data="withdrawals.list" size="small" scrollbar-always-on>
             <el-table-column label="提现单号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.withdrawalNo" tip="点击复制提现单号" :width="160" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="130" />
             <el-table-column label="金额" width="110">
@@ -392,7 +412,7 @@ onMounted(loadAll)
             <el-button type="primary" @click="openRuleDialog(null)">新增规则</el-button>
             <span class="mm-muted tip">匹配优先级：店铺规则 &gt; 类目规则 &gt; 全平台规则；同一范围按优先级数值降序</span>
           </div>
-          <el-table :data="rules" size="small">
+          <el-table :data="rules" size="small" scrollbar-always-on>
             <el-table-column prop="name" label="规则名称" min-width="150" />
             <el-table-column label="范围" width="100">
               <template #default="{ row }">{{ scopeLabels[row.scopeType] || row.scopeType }}</template>
@@ -427,7 +447,7 @@ onMounted(loadAll)
             <el-button type="primary" @click="commissions.page = 1; loadCommissions()">查询</el-button>
             <el-button :loading="exporting === 'commissions'" @click="exportFinance('commissions', { status: commissions.status || undefined, keyword: commissions.keyword || undefined })">导出 CSV</el-button>
           </div>
-          <el-table :data="commissions.list" size="small">
+          <el-table :data="commissions.list" size="small" scrollbar-always-on>
             <el-table-column label="订单号" min-width="170"><template #default="{ row }"><MmCopyId :value="row.orderNo" tip="点击复制订单号" :width="150" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="120" />
             <el-table-column prop="spuName" label="商品" min-width="150" show-overflow-tooltip />
@@ -463,7 +483,7 @@ onMounted(loadAll)
             </el-select>
             <el-button :loading="exporting === 'ledger'" @click="exportFinance('ledger', { ledgerType: ledger.type || undefined })">导出 CSV</el-button>
           </div>
-          <el-table :data="ledger.list" size="small">
+          <el-table :data="ledger.list" size="small" scrollbar-always-on>
             <el-table-column label="流水号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.ledgerNo" tip="点击复制流水号" :width="160" /></template></el-table-column>
             <el-table-column prop="shopName" label="店铺" min-width="120" />
             <el-table-column label="类型" width="115">
@@ -502,7 +522,7 @@ onMounted(loadAll)
             <el-button :loading="exporting === 'reconciliations'" @click="exportFinance('reconciliations')">导出对账列表</el-button>
             <span class="mm-muted tip">核对所选区间支付、退款、佣金、结算与未结算资金；状态为「账平」表示差异为 0</span>
           </div>
-          <el-table :data="reconciliations.list" size="small">
+          <el-table :data="reconciliations.list" size="small" scrollbar-always-on>
             <el-table-column label="对账单号" min-width="180"><template #default="{ row }"><MmCopyId :value="row.reconNo" tip="点击复制对账单号" :width="160" /></template></el-table-column>
             <el-table-column label="对账区间" width="180">
               <template #default="{ row }">{{ row.periodStart }} ~ {{ row.periodEnd }}</template>
@@ -594,7 +614,7 @@ onMounted(loadAll)
           </el-alert>
         </div>
         <div style="text-align: right; margin: 8px 0"><el-button size="small" @click="exportReconDetail">导出本对账单</el-button></div>
-        <el-table :data="reconDetail.detail || []" size="small">
+        <el-table :data="reconDetail.detail || []" size="small" scrollbar-always-on>
           <el-table-column prop="shopName" label="店铺" min-width="130" />
           <el-table-column prop="subCount" label="子订单数" width="90" />
           <el-table-column label="订单净额" width="110"><template #default="{ row }">{{ money(row.orderAmount) }}</template></el-table-column>
@@ -701,5 +721,72 @@ onMounted(loadAll)
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.cell-break {
+  word-break: break-all;
+  line-height: 1.35;
+}
+.money-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.35;
+  font-size: 12px;
+}
+.money-lines strong {
+  color: var(--mm-text-1);
+}
+.refund-line {
+  color: #e03131;
+}
+.settlement-cards { display: none; }
+@media (max-width: 1100px) {
+  .settlement-table { display: none; }
+  .settlement-cards {
+    display: grid;
+    gap: 10px;
+  }
+  .settle-card {
+    border: 1px solid var(--mm-border);
+    border-radius: 12px;
+    padding: 12px;
+    background: var(--mm-bg-card);
+  }
+  .settle-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .settle-no {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+    word-break: break-all;
+  }
+  .settle-shop {
+    margin-top: 6px;
+    font-weight: 600;
+  }
+  .settle-order {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 4px;
+    font-size: 12px;
+    word-break: break-all;
+  }
+  .settle-money {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  .settle-money div {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .settle-amount { color: var(--mm-brand); }
 }
 </style>

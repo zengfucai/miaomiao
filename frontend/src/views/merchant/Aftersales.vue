@@ -88,7 +88,7 @@ function doSearch () { page.value = 1; load() }
 async function approve (row) {
   await ElMessageBox.confirm(
     row.type === 'REFUND_ONLY'
-      ? `同意仅退款将立即把 ¥${Number(row.refundAmount).toFixed(2)}，确定同意吗？`
+      ? `同意仅退款将立即把 ¥${Number(row.refundAmount).toFixed(2)} 退回买家喵币钱包，并从商家待结算金额中扣除对应货款，确定同意吗？`
       : `同意后买家可填写退货物流寄回商品，确定同意「${typeMeta[row.type]?.text}」吗？`,
     '同意售后',
     { type: 'warning', confirmButtonText: '确认同意', cancelButtonText: '取消' }
@@ -152,6 +152,19 @@ async function openDetail (row) {
   try {
     detailRow.value = await shopAftersaleApi.detail(shopId.value, row.id)
   } finally { detailLoading.value = false }
+}
+function evidenceImages (row) {
+  return String(row?.evidence || '').split(/\s+/).filter(x => /^(https?:\/\/|\/api\/|\/uploads\/|\/files\/)/.test(x))
+}
+function evidenceText (row) {
+  return String(row?.evidence || '').split(/\s+/).filter(x => x && !/^(https?:\/\/|\/api\/|\/uploads\/|\/files\/)/.test(x)).join(' ')
+}
+function remainText (row) {  if (!row || row.remainingSeconds == null) return ''
+  if (row.overdue) return '已超时，平台将自动介入'
+  const s = Number(row.remainingSeconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return `剩余处理时间 ${h} 小时 ${m} 分`
 }
 
 watch(page, load)
@@ -224,7 +237,13 @@ onMounted(load)
         <div class="as-reason">
           <div><span class="lbl">申请原因</span>{{ row.reason }}</div>
           <div v-if="row.description"><span class="lbl">问题描述</span>{{ row.description }}</div>
-          <div v-if="row.evidence"><span class="lbl">凭证说明</span>{{ row.evidence }}</div>
+          <div v-if="row.evidence"><span class="lbl">买家凭证</span>
+            <div class="evidence-box">
+              <el-image v-for="(img, i) in evidenceImages(row)" :key="img + i" :src="resolveFileUrl(img)" :preview-src-list="evidenceImages(row).map(resolveFileUrl)" :initial-index="i" fit="cover" class="evidence-img" preview-teleported />
+              <span v-if="evidenceText(row)" class="evidence-note">{{ evidenceText(row) }}</span>
+              <span v-if="!evidenceImages(row).length && !evidenceText(row)" class="mm-muted">-</span>
+            </div>
+          </div>
           <div v-if="row.rejectReason" class="danger"><span class="lbl">驳回原因</span>{{ row.rejectReason }}</div>
           <div v-if="row.returnTrackingNo" class="info"><span class="lbl">买家退货</span>{{ row.returnCarrier }} {{ row.returnTrackingNo }}（{{ row.returnShippedAt?.replace('T', ' ') }}）</div>
           <div v-if="row.exchangeTrackingNo" class="ok"><span class="lbl">换货寄出</span>{{ row.exchangeCarrier }} {{ row.exchangeTrackingNo }}（{{ row.exchangeShippedAt?.replace('T', ' ') }}）</div>
@@ -298,6 +317,7 @@ onMounted(load)
           <div class="progress-status">
             <el-tag :type="statusMeta[detailRow.status]?.type || 'info'" effect="dark" round>{{ statusMeta[detailRow.status]?.text || detailRow.statusText }}</el-tag>
             <span class="mm-muted">申请时间 {{ detailRow.createdAt?.replace('T', ' ') }}</span>
+            <span v-if="remainText(detailRow)" class="as-deadline" :class="{ overdue: detailRow.overdue }">{{ remainText(detailRow) }}</span>
           </div>
           <div class="timeline">
             <div v-for="(l, idx) in detailRow.logs" :key="l.id" class="tl-item" :class="{ last: idx === detailRow.logs.length - 1 }">
@@ -347,6 +367,9 @@ onMounted(load)
 .metric b { font-size: 15px; }
 .metric .amount { color: #d94b4b; }
 .as-reason { margin-top: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 5px; line-height: 1.6; }
+.evidence-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.evidence-img { width: 56px; height: 56px; border-radius: 8px; border: 1px solid var(--mm-border); overflow: hidden; }
+.evidence-note { font-size: 12px; color: var(--mm-text-secondary); }
 .lbl { display: inline-block; width: 72px; color: var(--mm-text-secondary); flex-shrink: 0; }
 .danger { color: #c0392b; }
 .info { color: #2b6cb0; }
@@ -360,7 +383,9 @@ onMounted(load)
 .pager { display: flex; justify-content: center; margin-top: 16px; }
 .refund-tip { background: #fff7f0; border: 1px solid #ffe2cc; border-radius: 10px; padding: 12px 14px; font-size: 13px; }
 .refund-tip b { color: #d94b4b; font-size: 16px; }
-.progress-status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.progress-status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.as-deadline { font-size: 12px; color: var(--mm-text-secondary); background: #f5f6f8; border-radius: 999px; padding: 2px 8px; }
+.as-deadline.overdue { color: #c2410c; background: #fff1e7; }
 .timeline { display: flex; flex-direction: column; gap: 14px; border-left: 2px solid var(--mm-border); margin-left: 6px; padding-left: 16px; }
 .tl-item { position: relative; }
 .tl-dot { position: absolute; left: -23px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #c9cdd4; }

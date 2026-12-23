@@ -22,4 +22,5 @@ public class ProductCategory {
     private LocalDateTime updatedAt;
 
     private List<ProductCategory> children = new ArrayList<>();
+    private Long productCount;
 }

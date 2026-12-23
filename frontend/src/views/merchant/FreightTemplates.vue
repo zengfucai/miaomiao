@@ -137,7 +137,7 @@ onMounted(load)
         </div>
       </div>
 
-      <el-table :data="list" size="small">
+      <el-table :data="list" size="small" scrollbar-always-on>
         <el-table-column prop="name" label="模板名称" min-width="140" />
         <el-table-column label="计费方式" width="100">
           <template #default="{ row }">{{ row.chargeType === 'WEIGHT' ? '按重量(克)' : '按件数' }}</template>
@@ -173,6 +173,35 @@ onMounted(load)
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="freight-cards">
+        <div v-for="row in list" :key="row.id" class="freight-card">
+          <div class="freight-card-head">
+            <div class="freight-name">{{ row.name }}</div>
+            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+              {{ row.status === 'ACTIVE' ? '启用' : '已停用' }}
+            </el-tag>
+          </div>
+          <div class="freight-meta">
+            <span>{{ row.chargeType === 'WEIGHT' ? '按重量(克)' : '按件数' }}</span>
+            <span>{{ row.freeEnabled ? `满 ${row.freeAmount} 元包邮` : '不启用满额包邮' }}</span>
+          </div>
+          <div class="freight-rules">
+            <div v-for="r in row.rules" :key="r.id" class="rule-line">
+              <el-tag size="small" :type="r.regionCodes === 'ALL' ? 'info' : 'warning'">
+                {{ r.regionCodes === 'ALL' ? '默认（全国）' : r.regionCodes.split(',').map(c => regionOptions.find(o => o.value === c)?.label || c).join('、') }}
+              </el-tag>
+              首 {{ r.firstUnit }} {{ row.chargeType === 'WEIGHT' ? 'g' : '件' }} {{ r.firstPrice }} 元，
+              续 {{ r.additionalUnit }} {{ row.chargeType === 'WEIGHT' ? 'g' : '件' }} {{ r.additionalPrice }} 元
+              <span v-if="r.freeEnabled" class="free-tag">该地区包邮</span>
+            </div>
+          </div>
+          <div class="freight-actions">
+            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="row.status === 'ACTIVE'" link type="danger" @click="disable(row)">停用</el-button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑运费模板' : '新建运费模板'" width="760px">
@@ -257,4 +286,39 @@ onMounted(load)
   margin-bottom: 8px;
   font-size: 13px;
 }
+
+
+.freight-cards { display: none; }
+@media (max-width: 1000px) {
+  .el-table { display: none; }
+  .freight-cards { display: grid; gap: 10px; margin-top: 10px; }
+  .freight-card {
+    border: 1px solid var(--mm-border);
+    border-radius: 12px;
+    padding: 12px;
+    background: var(--mm-bg-card);
+  }
+  .freight-card-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .freight-name { font-weight: 600; }
+  .freight-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--mm-text-secondary);
+  }
+  .freight-rules { margin-top: 8px; font-size: 12px; }
+  .freight-actions {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mm-border);
+  }
+}
+
 </style>

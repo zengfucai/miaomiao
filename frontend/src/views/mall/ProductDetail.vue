@@ -268,7 +268,9 @@ async function loadReviews (reset = false) {
     const rows = res?.list || []
     reviewList.value = reset ? rows : reviewList.value.concat(rows)
     reviewTotal.value = Number(res?.total || 0)
-    reviewAvg.value = Number(res?.avgRating || 0)
+    reviewAvg.value = Number(res?.avgRating || 0) || (rows.length
+      ? rows.reduce((sum, r) => sum + Number(r.rating || 5), 0) / rows.length
+      : 0)
   } catch (e) {
     if (reset) {
       reviewList.value = detail.value?.reviews || []
@@ -728,7 +730,7 @@ onMounted(load)
           </div>
           <div class="block-title review-title">买家评价</div>
           <div class="review-summary">
-            <span class="review-score">{{ reviewAvg ? reviewAvg.toFixed(1) : '暂无' }}</span>
+            <span class="review-score">{{ reviewAvg ? reviewAvg.toFixed(1) : '暂无评价' }}</span>
             <span class="review-total">共 {{ reviewTotal }} 条评价</span>
           </div>
           <div class="review-tabs">

@@ -169,34 +169,56 @@ onMounted(async () => {
               <el-option label="已取消" value="CANCELLED" />
             </el-select>
           </div>
-          <el-table :data="settlements.list" size="small">
-            <el-table-column prop="settlementNo" label="结算单号" min-width="180" />
-            <el-table-column prop="orderNo" label="订单号" min-width="170" />
-            <el-table-column prop="subOrderNo" label="子订单号" min-width="170" />
-            <el-table-column label="货款 / 运费" min-width="130">
-              <template #default="{ row }">{{ money(row.goodsAmount) }} / {{ money(row.freightAmount) }}</template>
+          <el-table class="settlement-table" :data="settlements.list" size="small" scrollbar-always-on>
+            <el-table-column prop="settlementNo" label="结算单号" min-width="150" show-overflow-tooltip />
+            <el-table-column label="订单 / 子订单" min-width="168">
+              <template #default="{ row }">
+                <div class="cell-break">{{ row.orderNo }}</div>
+                <div class="mm-muted cell-break">{{ row.subOrderNo }}</div>
+              </template>
             </el-table-column>
-            <el-table-column label="退款" width="100">
-              <template #default="{ row }">{{ money(row.refundedAmount) }}</template>
+            <el-table-column label="金额明细" min-width="160">
+              <template #default="{ row }">
+                <div class="money-lines">
+                  <span>货款 {{ money(row.goodsAmount) }} · 运费 {{ money(row.freightAmount) }}</span>
+                  <span v-if="Number(row.refundedAmount) > 0" class="refund-line">退款 -{{ money(row.refundedAmount) }}</span>
+                  <span class="mm-muted">佣金 {{ money(row.commissionAmount) }}</span>
+                  <strong>应结 {{ money(row.settleAmount) }}</strong>
+                </div>
+              </template>
             </el-table-column>
-            <el-table-column label="平台佣金" width="110">
-              <template #default="{ row }">{{ money(row.commissionAmount) }}</template>
-            </el-table-column>
-            <el-table-column label="应结金额" width="120">
-              <template #default="{ row }"><strong>{{ money(row.settleAmount) }}</strong></template>
-            </el-table-column>
-            <el-table-column label="状态" width="90">
+            <el-table-column label="状态" width="86">
               <template #default="{ row }">
                 <el-tag :type="settlementStatus[row.status]?.type" size="small">{{ settlementStatus[row.status]?.label || row.status }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="生成 / 结算时间" min-width="160">
+            <el-table-column label="生成 / 结算时间" min-width="132">
               <template #default="{ row }">
                 <div>{{ timeText(row.createdAt) }}</div>
                 <div v-if="row.settledAt" class="mm-muted">已结：{{ timeText(row.settledAt) }}</div>
               </template>
             </el-table-column>
           </el-table>
+          <div class="settlement-cards">
+            <div v-for="row in settlements.list" :key="row.id" class="settle-card">
+              <div class="settle-card-head">
+                <div class="settle-no">{{ row.settlementNo }}</div>
+                <el-tag :type="settlementStatus[row.status]?.type" size="small">{{ settlementStatus[row.status]?.label || row.status }}</el-tag>
+              </div>
+              <div class="settle-order">
+                <span>{{ row.orderNo }}</span>
+                <span class="mm-muted">{{ row.subOrderNo }}</span>
+              </div>
+              <div class="settle-money">
+                <div><span>货款</span><b>{{ money(row.goodsAmount) }}</b></div>
+                <div><span>运费</span><b>{{ money(row.freightAmount) }}</b></div>
+                <div v-if="Number(row.refundedAmount) > 0"><span>退款</span><b class="refund-line">-{{ money(row.refundedAmount) }}</b></div>
+                <div><span>佣金</span><b>{{ money(row.commissionAmount) }}</b></div>
+                <div><span>应结</span><b class="settle-amount">{{ money(row.settleAmount) }}</b></div>
+              </div>
+              <div class="settle-time">生成 {{ timeText(row.createdAt) }}<template v-if="row.settledAt"> · 已结 {{ timeText(row.settledAt) }}</template></div>
+            </div>
+          </div>
           <el-pagination
             v-model:current-page="settlements.page"
             :page-size="settlements.size"
@@ -215,7 +237,7 @@ onMounted(async () => {
               <el-option label="已冲销" value="WAIVED" />
             </el-select>
           </div>
-          <el-table :data="commissions.list" size="small">
+          <el-table :data="commissions.list" size="small" scrollbar-always-on>
             <el-table-column prop="orderNo" label="订单号" min-width="170" />
             <el-table-column prop="spuName" label="商品" min-width="160" show-overflow-tooltip />
             <el-table-column prop="ruleName" label="适用规则" min-width="140" />
@@ -256,7 +278,7 @@ onMounted(async () => {
               <el-option v-for="(label, key) in ledgerTypes" :key="key" :label="label" :value="key" />
             </el-select>
           </div>
-          <el-table :data="ledger.list" size="small">
+          <el-table :data="ledger.list" size="small" scrollbar-always-on>
             <el-table-column prop="ledgerNo" label="流水号" min-width="180" />
             <el-table-column label="类型" width="120">
               <template #default="{ row }">{{ ledgerTypes[row.type] || row.type }}</template>
@@ -300,7 +322,7 @@ onMounted(async () => {
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
           </div>
-          <el-table :data="withdrawals.list" size="small">
+          <el-table :data="withdrawals.list" size="small" scrollbar-always-on>
             <el-table-column prop="withdrawalNo" label="提现单号" min-width="180" />
             <el-table-column label="提现金额" width="115">
               <template #default="{ row }"><strong>{{ money(row.amount) }}</strong></template>
@@ -436,6 +458,72 @@ onMounted(async () => {
 @media (max-width: 900px) {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.cell-break {
+  word-break: break-all;
+  line-height: 1.35;
+}
+.money-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.35;
+  font-size: 12px;
+}
+.money-lines strong {
+  color: var(--mm-text-1);
+}
+.refund-line {
+  color: #e03131;
+}
+.settlement-cards { display: none; }
+@media (max-width: 1000px) {
+  .settlement-table { display: none; }
+  .settlement-cards { display: grid; gap: 10px; }
+  .settle-card {
+    border: 1px solid var(--mm-border);
+    border-radius: 12px;
+    padding: 12px;
+    background: var(--mm-bg-card);
+  }
+  .settle-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .settle-no {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+    word-break: break-all;
+  }
+  .settle-order {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 6px;
+    font-size: 12px;
+    word-break: break-all;
+  }
+  .settle-money {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+    margin-top: 8px;
+    font-size: 12px;
+  }
+  .settle-money div {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .settle-amount { color: var(--mm-brand); }
+  .settle-time {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--mm-text-secondary);
+    word-break: break-all;
   }
 }
 </style>

@@ -39,7 +39,8 @@ public class AdminWalletController {
         return ApiResponse.ok(walletService.approve(AuthContext.currentUserId(), id,
                 req == null ? null : req.approvedAmount(),
                 req == null ? null : req.confirmLarge(),
-                req == null ? null : req.remark()));
+                req == null ? null : req.remark(),
+                req == null ? null : req.adminPassword()));
     }
 
     /** 批量审核通过：请求体 {items:[{id, approvedAmount}], confirmLarge, remark} */

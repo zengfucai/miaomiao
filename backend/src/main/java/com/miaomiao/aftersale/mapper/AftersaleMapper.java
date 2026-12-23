@@ -62,6 +62,13 @@ public interface AftersaleMapper {
     int applyPlatform(@Param("id") Long id, @Param("userId") Long userId, @Param("remark") String remark);
 
     @Update("""
+            UPDATE aftersale SET status = 'PLATFORM', platform_result = 'TIMEOUT', platform_remark = #{remark},
+                   platform_time = #{now}
+            WHERE id = #{id} AND status = 'PENDING'
+            """)
+    int merchantTimeoutToPlatform(@Param("id") Long id, @Param("remark") String remark, @Param("now") LocalDateTime now);
+
+    @Update("""
             UPDATE aftersale SET status = #{to}, platform_result = #{result}, platform_remark = #{remark},
                    platform_operator_id = #{operatorId}, platform_time = #{now}
             WHERE id = #{id} AND status = 'PLATFORM'

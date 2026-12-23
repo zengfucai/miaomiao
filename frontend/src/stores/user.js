@@ -2,10 +2,27 @@ import { defineStore } from 'pinia'
 import { authApi, merchantApi } from '../api'
 import { connectChatSocket, disconnectChatSocket } from '../utils/chatSocket'
 
+function currentPortal () {
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'mall'
+}
+
+function sessionKey (portal) {
+  return `mm.session.${portal}`
+}
+
+function readSessionHint (portal = currentPortal()) {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(sessionKey(portal)) === '1'
+  } catch (e) {
+    return false
+  }
+}
+
 export const useUserStore = defineStore('user', {
   state: () => ({
     loaded: false,
-    sessionHint: typeof localStorage !== 'undefined' && localStorage.getItem('mm.session') === '1',
+    portal: null,
+    sessionHint: readSessionHint(),
     user: null,
     roles: [],
     permissions: [],
@@ -19,6 +36,8 @@ export const useUserStore = defineStore('user', {
   },
   actions: {
     setSession (data) {
+      const portal = data.portal || currentPortal()
+      this.portal = portal
       this.user = {
         userId: data.userId,
         username: data.username,
@@ -32,21 +51,26 @@ export const useUserStore = defineStore('user', {
       this.permissions = data.permissions || []
       this.loaded = true
       this.sessionHint = true
-      try { localStorage.setItem('mm.session', '1') } catch (e) { /* ignore */ }
-      connectChatSocket(this.user.userId)
+      try { localStorage.setItem(sessionKey(portal), '1') } catch (e) { /* ignore */ }
+      // 管理后台不接入买家聊天长连接，避免两个入口互相影响
+      if (portal === 'mall') connectChatSocket(this.user.userId)
+      else disconnectChatSocket()
     },
     async fetchMe (force = false) {
-      if (this.loaded && !force) {
+      const portal = currentPortal()
+      if (this.loaded && !force && this.portal === portal) {
         return this.user
       }
+      const hint = readSessionHint(portal)
+      this.sessionHint = hint
       // 游客首次进入不请求 /auth/me，避免每个页面都打一条 401 并在控制台刷错
-      if (!this.sessionHint && !force) {
-        this.loaded = true
+      if (!hint && !force) {
+        this.clear()
         return null
       }
       try {
         const data = await authApi.me()
-        this.setSession(data)
+        this.setSession({ ...data, portal })
         return this.user
       } catch (e) {
         this.clear()
@@ -86,7 +110,9 @@ export const useUserStore = defineStore('user', {
       return this.permissions.includes(code)
     },
     clear () {
+      const portal = currentPortal()
       disconnectChatSocket()
+      this.portal = portal
       this.user = null
       this.roles = []
       this.permissions = []
@@ -94,7 +120,7 @@ export const useUserStore = defineStore('user', {
       this.merchant = null
       this.loaded = true
       this.sessionHint = false
-      try { localStorage.removeItem('mm.session') } catch (e) { /* ignore */ }
+      try { localStorage.removeItem(sessionKey(portal)) } catch (e) { /* ignore */ }
     },
     async logout () {
       try {

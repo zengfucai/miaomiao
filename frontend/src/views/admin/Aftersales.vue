@@ -82,6 +82,20 @@ async function openDetail (row) {
     detailRow.value = await adminAftersaleApi.detail(row.id)
   } finally { detailLoading.value = false }
 }
+function evidenceImages (row) {
+  return String(row?.evidence || '').split(/\s+/).filter(x => /^(https?:\/\/|\/api\/|\/uploads\/|\/files\/)/.test(x))
+}
+function evidenceText (row) {
+  return String(row?.evidence || '').split(/\s+/).filter(x => x && !/^(https?:\/\/|\/api\/|\/uploads\/|\/files\/)/.test(x)).join(' ')
+}
+function remainText (row) {
+  if (!row || row.remainingSeconds == null) return ''
+  if (row.overdue) return '已超时，平台可直接处理'
+  const s = Number(row.remainingSeconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return `剩余 ${h} 小时 ${m} 分`
+}
 
 function openResolve (row, result) {
   resolveRow.value = row
@@ -164,7 +178,13 @@ onMounted(load)
 
         <div class="as-reason">
           <div><span class="lbl">买家原因</span>{{ row.reason }}<template v-if="row.description">；{{ row.description }}</template></div>
-          <div v-if="row.evidence"><span class="lbl">买家凭证</span>{{ row.evidence }}</div>
+          <div v-if="row.evidence"><span class="lbl">买家凭证</span>
+            <div class="evidence-box">
+              <el-image v-for="(img, i) in evidenceImages(row)" :key="img + i" :src="resolveFileUrl(img)" :preview-src-list="evidenceImages(row).map(resolveFileUrl)" :initial-index="i" fit="cover" class="evidence-img" preview-teleported />
+              <span v-if="evidenceText(row)" class="evidence-note">{{ evidenceText(row) }}</span>
+              <span v-if="!evidenceImages(row).length && !evidenceText(row)" class="mm-muted">-</span>
+            </div>
+          </div>
           <div v-if="row.rejectReason" class="danger"><span class="lbl">商家驳回</span>{{ row.rejectReason }}</div>
           <div v-if="row.returnTrackingNo" class="info"><span class="lbl">买家退货</span>{{ row.returnCarrier }} {{ row.returnTrackingNo }}</div>
           <div v-if="row.exchangeTrackingNo" class="ok"><span class="lbl">换货寄出</span>{{ row.exchangeCarrier }} {{ row.exchangeTrackingNo }}</div>
@@ -198,6 +218,7 @@ onMounted(load)
             <div><span class="mm-muted">状态</span><b>{{ detailRow.statusText }}</b></div>
             <div><span class="mm-muted">商品</span><b>{{ detailRow.spuName }} × {{ detailRow.quantity }}</b></div>
             <div><span class="mm-muted">退款金额</span><b class="amount">¥{{ Number(detailRow.refundAmount).toFixed(2) }}</b></div>
+            <div v-if="remainText(detailRow)"><span class="mm-muted">处理时限</span><b :class="{ overdue: detailRow.overdue }">{{ remainText(detailRow) }}</b></div>
           </div>
           <div class="timeline">
             <div v-for="(l, idx) in detailRow.logs" :key="l.id" class="tl-item" :class="{ last: idx === detailRow.logs.length - 1 }">
@@ -266,6 +287,9 @@ onMounted(load)
 .metric b { font-size: 15px; }
 .amount { color: #d94b4b; }
 .as-reason { margin-top: 10px; font-size: 13px; display: flex; flex-direction: column; gap: 5px; line-height: 1.6; }
+.evidence-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.evidence-img { width: 56px; height: 56px; border-radius: 8px; border: 1px solid var(--mm-border); overflow: hidden; }
+.evidence-note { font-size: 12px; color: var(--mm-text-secondary); }
 .lbl { display: inline-block; width: 72px; color: var(--mm-text-secondary); }
 .danger { color: #c0392b; }
 .info { color: #2b6cb0; }
@@ -279,6 +303,7 @@ onMounted(load)
 .pager { display: flex; justify-content: center; margin-top: 16px; }
 .detail-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 16px; background: #fafafa; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 13px; }
 .detail-grid div { display: flex; flex-direction: column; gap: 2px; }
+.detail-grid b.overdue { color: #c2410c; }
 .timeline { display: flex; flex-direction: column; gap: 14px; border-left: 2px solid var(--mm-border); margin-left: 6px; padding-left: 16px; }
 .tl-item { position: relative; }
 .tl-dot { position: absolute; left: -23px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #c9cdd4; }

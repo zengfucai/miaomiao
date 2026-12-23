@@ -44,6 +44,15 @@ http.interceptors.response.use(
       }
       return Promise.reject(new Error(message))
     }
+    // 写操作成功后广播，布局与列表页据此刷新角标/数据，避免用户手动刷新
+    const method = String(response.config?.method || 'get').toLowerCase()
+    const url = String(response.config?.url || '')
+    if (method !== 'get' && !url.includes('/auth/') && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mm:data-changed', { detail: { method, url } }))
+      window.dispatchEvent(new Event(window.location.pathname.startsWith('/admin')
+        ? 'mm:admin-badges-refresh'
+        : 'mm:badges-refresh'))
+    }
     return data.data
   },
   (error) => {

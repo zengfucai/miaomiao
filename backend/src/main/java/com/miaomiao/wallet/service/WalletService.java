@@ -5,13 +5,16 @@ import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.common.WebUtils;
 import com.miaomiao.operation.service.OperationService;
+import com.miaomiao.user.entity.SysUser;
 import com.miaomiao.user.mapper.RoleMapper;
+import com.miaomiao.user.mapper.UserMapper;
 import com.miaomiao.wallet.entity.RechargeOrder;
 import com.miaomiao.wallet.entity.UserWallet;
 import com.miaomiao.wallet.entity.WalletRecord;
 import com.miaomiao.wallet.mapper.WalletMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,6 +54,8 @@ public class WalletService {
     private final OperationService operationService;
     private final RoleMapper roleMapper;
     private final AuditService auditService;
+    private final UserMapper userMapper;
+    private final BCryptPasswordEncoder passwordEncoder;
 
     // ==================================================================
     // 用户端：钱包概览 / 流水 / 充值
@@ -231,12 +236,13 @@ public class WalletService {
      * 校验转账备注单号唯一核销；大额充值需超级管理员二次确认。
      */
     @Transactional
-    public RechargeOrder approve(Long adminId, Long rechargeId, BigDecimal approvedAmount, Boolean confirmLarge, String reviewRemark) {
-        return approveInternal(adminId, rechargeId, approvedAmount, confirmLarge, reviewRemark);
+    public RechargeOrder approve(Long adminId, Long rechargeId, BigDecimal approvedAmount, Boolean confirmLarge,
+                                 String reviewRemark, String adminPassword) {
+        return approveInternal(adminId, rechargeId, approvedAmount, confirmLarge, reviewRemark, adminPassword);
     }
 
     private RechargeOrder approveInternal(Long adminId, Long rechargeId, BigDecimal approvedAmount,
-                                          Boolean confirmLarge, String reviewRemark) {
+                                          Boolean confirmLarge, String reviewRemark, String adminPassword) {
         RechargeOrder order = lockForReview(rechargeId);
         if (order.getTransferRemark() == null || order.getTransferRemark().isBlank()) {
             throw new BusinessException(409, "该充值单未填写转账备注/流水号，无法核销；请驳回并让用户重新提交转账信息");
@@ -276,12 +282,25 @@ public class WalletService {
             first.setReviewRemark("已由管理员 #" + adminId + " 首审，等待另一名超级管理员终审");
             return first;
         }
+        boolean sameAdminConfirmed = false;
         if (large && "FIRST_APPROVED".equals(order.getStatus())) {
             if (!superAdmin) {
                 throw new BusinessException(403, "大额充值终审必须由超级管理员完成");
             }
             if (order.getFirstReviewer() != null && order.getFirstReviewer().equals(adminId)) {
-                throw new BusinessException(403, "大额充值需双人复核，终审人不能与首审人相同");
+                // 站点只有一名超管时不能卡死：允许同一超管输入本人密码二次确认后终审
+                boolean onlyOneSuperAdmin = roleMapper.countUsersByRoleCode("SUPER_ADMIN") <= 1;
+                if (!onlyOneSuperAdmin) {
+                    throw new BusinessException(403, "大额充值需双人复核，终审人不能与首审人相同");
+                }
+                if (adminPassword == null || adminPassword.isBlank()) {
+                    throw new BusinessException(403, "本站仅一名超级管理员，请输入当前账号密码完成二次确认后终审");
+                }
+                SysUser operator = userMapper.findById(adminId);
+                if (operator == null || !passwordEncoder.matches(adminPassword, operator.getPassword())) {
+                    throw new BusinessException(403, "密码不正确，无法完成大额充值终审");
+                }
+                sameAdminConfirmed = true;
             }
         }
         if (walletMapper.finalReview(rechargeId, adminId, now, amt, remark) != 1) {
@@ -307,7 +326,8 @@ public class WalletService {
                         + ", firstReviewer=" + order.getFirstReviewer() + ", requested=" + fmt(requested)
                         + ", transfer=" + fmt(order.getTransferAmount()) + ", approved=" + fmt(amt)
                         + ", remark=" + order.getTransferRemark()
-                        + (Boolean.TRUE.equals(confirmLarge) ? ", largeConfirmed=true" : ""),
+                        + (Boolean.TRUE.equals(confirmLarge) ? ", largeConfirmed=true" : "")
+                        + (sameAdminConfirmed ? ", sameAdminConfirmed=true" : ""),
                 WebUtils.currentIp());
         notify(order.getUserId(), "WALLET", "喵币充值到账",
                 "充值单 " + order.getRechargeNo() + " 审核通过，按实际到账 ¥" + fmt(amt)
@@ -336,7 +356,7 @@ public class WalletService {
                 if (item.get("approvedAmount") != null && !item.get("approvedAmount").toString().isBlank()) {
                     amount = new BigDecimal(item.get("approvedAmount").toString());
                 }
-                approveInternal(adminId, id, amount, confirmLarge, reviewRemark);
+                approveInternal(adminId, id, amount, confirmLarge, reviewRemark, null);
                 success++;
                 r.put("id", id);
                 r.put("success", true);

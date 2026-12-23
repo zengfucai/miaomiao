@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import {
@@ -31,7 +31,15 @@ const badgeMap = {
   '/admin/orders': 'refunds'
 }
 
-onMounted(loadPending)
+let adminBadgesHandler = null
+onMounted(() => {
+  loadPending()
+  adminBadgesHandler = () => loadPending()
+  window.addEventListener('mm:admin-badges-refresh', adminBadgesHandler)
+})
+onUnmounted(() => {
+  if (adminBadgesHandler) window.removeEventListener('mm:admin-badges-refresh', adminBadgesHandler)
+})
 watch(() => route.path, loadPending)
 
 const allGroups = [

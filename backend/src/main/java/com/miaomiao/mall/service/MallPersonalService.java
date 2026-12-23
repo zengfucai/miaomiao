@@ -177,6 +177,7 @@ public class MallPersonalService {
                 FROM search_keyword_log
                 WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
                 GROUP BY keyword
+                HAVING COUNT(*) >= 3
                 ORDER BY count DESC, MAX(created_at) DESC
                 LIMIT 100
                 """);
@@ -202,6 +203,11 @@ public class MallPersonalService {
     private boolean isValidHotKeyword(String keyword) {
         if (keyword == null || keyword.length() < 1 || keyword.length() > 30) return false;
         if (!keyword.matches("[\\p{IsHan}A-Za-z0-9 ]+")) return false;
+        String lower = keyword.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("测试") || lower.contains("复测") || lower.contains("冒烟")
+                || lower.contains("验收") || lower.contains("test") || lower.contains("demo")) {
+            return false;
+        }
         try {
             Integer cnt = jdbcTemplate.queryForObject("""
                     SELECT COUNT(*) FROM product_spu s

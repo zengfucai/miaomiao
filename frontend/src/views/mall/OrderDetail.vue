@@ -155,13 +155,13 @@ const asDialog = ref(false)
 const asItem = ref(null)
 const asSub = ref(null)
 const asSubmitting = ref(false)
-const asForm = reactive({ type: 'REFUND_ONLY', quantity: 1, reason: '', description: '', evidence: '' })
+const asForm = reactive({ type: 'REFUND_ONLY', quantity: 1, reason: '', description: '', evidenceUrls: [] })
 const asEvidenceUploading = ref(false)
 async function uploadEvidence(options) {
   asEvidenceUploading.value = true
   try {
     const url = await uploadImageFile(options.file)
-    asForm.evidence = asForm.evidence ? `${asForm.evidence} ${url}` : url
+    asForm.evidenceUrls.push(url)
     ElMessage.success('凭证图片上传成功')
     options.onSuccess?.(url)
   } catch (e) {
@@ -170,6 +170,9 @@ async function uploadEvidence(options) {
   } finally {
     asEvidenceUploading.value = false
   }
+}
+function removeEvidence (idx) {
+  asForm.evidenceUrls.splice(idx, 1)
 }
 const asTypeOptions = computed(() => {
   const isVirtual = asItem.value?.productType === 'VIRTUAL'
@@ -197,8 +200,25 @@ const asRefundPreview = computed(() => {
   }
   const paid = Math.max(0, Number(it.totalAmount || 0) - itemCoupon)
   const remainingPaid = Math.max(0, paid - Number(it.refundedAmount || 0))
-  const refundable = qty >= remainingQty ? remainingPaid : remainingPaid * (qty / remainingQty)
+  let refundable = qty >= remainingQty ? remainingPaid : remainingPaid * (qty / remainingQty)
+  // 未发货整单退款：商品实付 + 实付运费，与后端和三端展示保持一致
+  if (asIncludesFreight.value) {
+    refundable += Math.max(0, Number(asSub.value?.freightAmount || 0))
+  }
   return Math.round(refundable * 100) / 100
+})
+
+const asIncludesFreight = computed(() => {
+  if (asForm.type !== 'REFUND_ONLY' || !asSub.value || !asItem.value) return false
+  const sub = asSub.value
+  if (String(sub.status || '') !== 'PAID') return false
+  const qty = Number(asForm.quantity || 1)
+  const remainingQty = Math.max(1, Number(asItem.value.quantity || 1) - Number(asItem.value.refundedQuantity || 0))
+  if (qty < remainingQty) return false
+  if (Number(asItem.value.shippedQuantity || 0) > 0) return false
+  const items = sub.items || []
+  return items.every((row) => Number(row.id) === Number(asItem.value.id)
+    || Number(row.refundedQuantity || 0) >= Number(row.quantity || 1))
 })
 
 const reviewDialog = ref(false)
@@ -418,7 +438,7 @@ function openAftersale (item, sub) {
   asForm.quantity = maxQty
   asForm.reason = ''
   asForm.description = ''
-  asForm.evidence = ''
+  asForm.evidenceUrls = []
   asDialog.value = true
 }
 
@@ -439,7 +459,7 @@ async function submitAftersale () {
       quantity: asForm.quantity,
       reason: asForm.reason.trim(),
       description: asForm.description.trim() || undefined,
-      evidence: asForm.evidence.trim() || undefined
+      evidence: asForm.evidenceUrls.length ? asForm.evidenceUrls.join(' ') : undefined
     })
     asDialog.value = false
     ElMessage.success('售后申请已提交，请等待商家处理')
@@ -822,16 +842,20 @@ onBeforeUnmount(() => {
         <el-form-item label="问题描述（选填）">
           <el-input v-model="asForm.description" type="textarea" :rows="2" maxlength="200" show-word-limit placeholder="补充说明问题情况，便于商家核实" />
         </el-form-item>
-        <el-form-item label="凭证与说明（选填）">
+        <el-form-item label="凭证图片（选填）">
           <div style="display:flex;flex-direction:column;gap:8px;width:100%">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <el-upload :show-file-list="false" :http-request="uploadEvidence" accept="image/*">
                 <el-button size="small" :loading="asEvidenceUploading">上传凭证图片</el-button>
               </el-upload>
-              <span class="mm-muted" style="font-size:12px">支持 JPG/PNG/WEBP，单张不超过 5MB</span>
-              <img v-if="/^(\/|https?:\/\/)/.test(asForm.evidence.split(' ').pop() || '')" :src="resolveFileUrl(asForm.evidence.split(' ').pop())" style="width:56px;height:56px;object-fit:cover;border-radius:8px" alt="凭证预览" />
+              <span class="mm-muted" style="font-size:12px">支持 JPG/PNG/WEBP，单张不超过 5MB；图片与问题描述分开保存</span>
             </div>
-            <el-input v-model="asForm.evidence" maxlength="300" placeholder="可补充照片说明或聊天记录等凭证" />
+            <div v-if="asForm.evidenceUrls.length" class="evidence-thumbs">
+              <div v-for="(url, idx) in asForm.evidenceUrls" :key="url" class="evidence-thumb">
+                <el-image :src="resolveFileUrl(url)" :preview-src-list="asForm.evidenceUrls.map(resolveFileUrl)" :initial-index="idx" fit="cover" preview-teleported />
+                <button type="button" class="evidence-remove" @click="removeEvidence(idx)">×</button>
+              </div>
+            </div>
           </div>
         </el-form-item>
       </el-form>
@@ -840,8 +864,8 @@ onBeforeUnmount(() => {
           换货：商家同意后买家寄回商品，商家确认收货并重新寄出换货商品，不产生退款。
         </template>
         <template v-else>
-          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退）。<br />
-          优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：包邮订单退款不扣运费，不满足包邮门槛的按原运费规则处理。<br />
+          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asIncludesFreight">，未发货整单退款含实付运费 ¥{{ Number(asSub?.freightAmount || 0).toFixed(2) }}</span>）。<br />
+          优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费，已发货退款仅退商品实付、运费按平台规则不退。<br />
           {{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后款项将退回您的喵币钱包。' }}
         </template>
       </div>
@@ -1122,6 +1146,13 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   font-size: 13px;
   line-height: 1.6;
+}
+.evidence-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.evidence-thumb { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--mm-border); }
+.evidence-thumb :deep(.el-image) { width: 100%; height: 100%; display: block; }
+.evidence-remove {
+  position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: none; border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6); color: #fff; line-height: 16px; font-size: 14px; cursor: pointer; padding: 0;
 }
 .as-refund-tip b {
   color: var(--mm-color-error);

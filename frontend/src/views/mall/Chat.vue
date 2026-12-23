@@ -33,7 +33,7 @@
               </div>
               <div class="conv-last">
                 <span v-if="c.shopName" class="shop-tag">{{ c.shopName }}</span>
-                {{ c.isMine ? '我：' : '' }}{{ c.content }}
+                {{ c.isMine ? '我：' : '' }}{{ /^\[IMG\]/.test(c.content || '') ? '[图片]' : c.content }}
               </div>
             </div>
           </div>

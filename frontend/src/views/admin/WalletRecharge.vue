@@ -97,14 +97,18 @@ async function refreshAfterAction () {
 const approveDialog = ref(false)
 const approving = ref(false)
 const approveRow = ref(null)
-const approveForm = reactive({ approvedAmount: '', remark: '' })
+const approveForm = reactive({ approvedAmount: '', remark: '', adminPassword: '' })
 const approveIsLarge = computed(() => !!approveRow.value && isLarge(approveRow.value))
 const approveIsFinalReview = computed(() => approveRow.value?.status === 'FIRST_APPROVED')
+const approveSameAdmin = computed(() => approveIsFinalReview.value
+  && approveRow.value?.firstReviewer != null
+  && Number(approveRow.value.firstReviewer) === Number(userStore.user?.id))
 
 function openApprove (row) {
   approveRow.value = row
   approveForm.approvedAmount = String(row.transferAmount ?? row.amount ?? '')
   approveForm.remark = ''
+  approveForm.adminPassword = ''
   approveDialog.value = true
 }
 async function submitApprove () {
@@ -119,12 +123,18 @@ async function submitApprove () {
     ElMessage.error('大额充值已完成首审，终审必须由超级管理员完成')
     return
   }
+  if (approveSameAdmin.value && !approveForm.adminPassword.trim()) {
+    ElMessage.warning('本站仅一名超管，请输入当前账号密码完成大额充值二次确认')
+    return
+  }
   let confirmLarge = false
   if (isLarge(approveRow.value)) {
     try {
       await ElMessageBox.confirm(
         isFinalReview
-          ? `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），终审通过后将立即入账 ¥${fmt(raw)}。终审人不能与首审人相同。`
+          ? (approveSameAdmin.value
+              ? `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），本站仅一名超管，将通过本人密码二次确认后终审并入账 ¥${fmt(raw)}。`
+              : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），终审通过后将立即入账 ¥${fmt(raw)}。终审人不能与首审人相同。`)
           : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}）。本次仅完成首审，不会立即入账，还需另一名超级管理员终审。请确认已核对真实到账记录。`,
         isFinalReview ? '大额充值终审确认' : '大额充值首审确认',
         { type: 'warning', confirmButtonText: isFinalReview ? '确认终审入账' : '确认首审', cancelButtonText: '取消' }
@@ -139,7 +149,8 @@ async function submitApprove () {
     const res = await adminWalletApi.approve(approveRow.value.id, {
       approvedAmount: Number(raw),
       confirmLarge,
-      remark: approveForm.remark
+      remark: approveForm.remark,
+      adminPassword: approveSameAdmin.value ? approveForm.adminPassword : undefined
     })
     if (res?.status === 'FIRST_APPROVED') ElMessage.success('已完成首审，等待另一名超级管理员终审后才会入账')
     else ElMessage.success(`审核通过，已按 ¥${fmt(raw)} 入账`)
@@ -395,10 +406,15 @@ onMounted(load)
         </div>
         <div v-if="approveIsLarge" class="large-tip">
           <template v-if="approveIsFinalReview">
-            大额充值终审：仅超级管理员可提交，且终审人不能与首审人相同；通过后立即入账{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权终审' }}
+            <template v-if="approveSameAdmin">
+              本站仅一名超级管理员：请输入当前账号密码完成二次确认，通过后立即入账，审计日志会记录“同人二次确认”。
+            </template>
+            <template v-else>
+              大额充值终审：仅超级管理员可提交，且终审人不能与首审人相同；通过后立即入账{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权终审' }}
+            </template>
           </template>
           <template v-else>
-            大额充值首审：本次只记录复核人，不会立即入账；之后必须由另一名超级管理员终审。
+            大额充值首审：本次只记录复核人，不会立即入账；之后必须由另一名超级管理员终审（单超管站点由同一超管输密码二次确认）。
           </template>
         </div>
       </div>
@@ -408,6 +424,10 @@ onMounted(load)
             <template #prefix>¥</template>
           </el-input>
           <div class="hint">例：用户申请 100，实际到账 1，则填 1 并按 1 入账；剩余不补。</div>
+        </el-form-item>
+        <el-form-item v-if="approveSameAdmin" label="当前账号密码（单超管二次确认）" required>
+          <el-input v-model="approveForm.adminPassword" type="password" show-password autocomplete="new-password" placeholder="输入当前登录超管密码" />
+          <div class="hint">仅用于本次终审身份核验，不会写入日志或明文保存。</div>
         </el-form-item>
         <el-form-item label="审核备注（可选）">
           <el-input v-model="approveForm.remark" maxlength="200" show-word-limit placeholder="如：银行流水已核对" />

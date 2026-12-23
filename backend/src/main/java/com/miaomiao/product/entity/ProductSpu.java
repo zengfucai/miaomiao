@@ -48,5 +48,7 @@ public class ProductSpu {
     private String shopName;
     private BigDecimal minPrice;
     private BigDecimal maxPrice;
+    private String freightLabel;
+    private BigDecimal freightFirstPrice;
     private LocalDateTime viewedAt;
 }

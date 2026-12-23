@@ -29,6 +29,10 @@ const hasPriceRange = computed(() => {
 })
 
 const isVirtual = computed(() => props.product.productType === 'VIRTUAL')
+const freightLabel = computed(() => {
+  if (isVirtual.value) return '虚拟发货'
+  return props.product.freightLabel || '运费待确认'
+})
 const hasImage = computed(() => props.product.mainImage && !imgFailed.value)
 
 function goDetail () {
@@ -48,7 +52,7 @@ function goDetail () {
         @error="imgFailed = true"
       />
       <div v-else class="pc-cover-placeholder" aria-hidden="true">🐱</div>
-      <div class="pc-tags"><span v-if="isVirtual" class="pc-badge">虚拟发货</span><span v-else class="pc-badge pc-badge--ship">实体包邮</span><span class="pc-badge pc-badge--safe">正品保障</span></div>
+      <div class="pc-tags"><span class="pc-badge" :class="{ 'pc-badge--ship': freightLabel === '包邮' }">{{ freightLabel }}</span><span class="pc-badge pc-badge--safe">正品保障</span></div>
     </div>
     <div class="pc-body">
       <h3 class="pc-name" :title="product.name">{{ product.name }}</h3>

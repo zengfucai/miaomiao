@@ -53,6 +53,8 @@ public class AftersaleService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Set<String> ELIGIBLE_SUB_STATUS = Set.of("PAID", "SHIPPED", "COMPLETED");
     private static final Set<String> ACTIVE_STATUS = Set.of("PENDING", "WAIT_RETURN", "RETURNED", "REJECTED", "PLATFORM");
+    /** 售后处理时限：商家/平台各 24 小时，超时自动流转 */
+    private static final int TIMEOUT_HOURS = 24;
 
     private final AftersaleMapper mapper;
     private final FulfillmentMapper fulfillmentMapper;
@@ -179,6 +181,7 @@ public class AftersaleService {
     }
 
     public PageResult<Map<String, Object>> listMy(Long userId, String status, int page, int size) {
+        applyTimeoutRulesQuietly();
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 50);
         String st = normalizeFilter(status);
@@ -191,6 +194,7 @@ public class AftersaleService {
     }
 
     public Map<String, Object> getMy(Long userId, Long id) {
+        applyTimeoutRulesQuietly();
         AfterSale a = mapper.findById(id);
         if (a == null || !a.getUserId().equals(userId)) {
             throw new BusinessException(404, "售后单不存在");
@@ -259,6 +263,7 @@ public class AftersaleService {
     public PageResult<Map<String, Object>> listByShop(Long userId, Long shopId, String status,
                                                       String keyword, int page, int size) {
         shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        applyTimeoutRulesQuietly();
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 50);
         String st = normalizeFilter(status);
@@ -273,6 +278,7 @@ public class AftersaleService {
 
     public Map<String, Object> getShopAfterSale(Long userId, Long shopId, Long id) {
         shopAccess.requireShopPermission(userId, shopId, "shop:aftersale:manage");
+        applyTimeoutRulesQuietly();
         AfterSale a = mapper.findById(id);
         if (a == null || !shopId.equals(a.getShopId())) {
             throw new BusinessException(404, "售后单不存在");
@@ -371,6 +377,7 @@ public class AftersaleService {
     // ==================================================================
 
     public PageResult<Map<String, Object>> adminList(String status, int page, int size) {
+        applyTimeoutRulesQuietly();
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         String st = normalizeFilter(status);
@@ -383,6 +390,7 @@ public class AftersaleService {
     }
 
     public Map<String, Object> adminDetail(Long id) {
+        applyTimeoutRulesQuietly();
         if (mapper.findById(id) == null) throw new BusinessException(404, "售后单不存在");
         return findViewById(id);
     }
@@ -553,9 +561,19 @@ public class AftersaleService {
         m.put("createdAt", a.getCreatedAt());
         m.put("updatedAt", a.getUpdatedAt());
         if (a.getCreatedAt() != null) {
-            m.put("merchantDeadline", a.getCreatedAt().plusHours(48));
-            m.put("platformDeadline", a.getCreatedAt().plusHours(96));
-            m.put("timedOut", a.getCreatedAt().isBefore(LocalDateTime.now().minusHours(48)));
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime merchantDeadline = a.getCreatedAt().plusHours(TIMEOUT_HOURS);
+            LocalDateTime platformBase = a.getPlatformTime() != null ? a.getPlatformTime() : merchantDeadline;
+            LocalDateTime platformDeadline = platformBase.plusHours(TIMEOUT_HOURS);
+            m.put("timeoutHours", TIMEOUT_HOURS);
+            m.put("merchantDeadline", merchantDeadline);
+            m.put("platformDeadline", platformDeadline);
+            m.put("timedOut", "PENDING".equals(a.getStatus()) && merchantDeadline.isBefore(now));
+            LocalDateTime activeDeadline = "PLATFORM".equals(a.getStatus()) ? platformDeadline
+                    : ("PENDING".equals(a.getStatus()) ? merchantDeadline : null);
+            m.put("remainingSeconds", activeDeadline == null ? null
+                    : Math.max(0, java.time.Duration.between(now, activeDeadline).getSeconds()));
+            m.put("overdue", activeDeadline != null && activeDeadline.isBefore(now));
         }
         if (withDetail) {
             List<Map<String, Object>> logs = new ArrayList<>();
@@ -630,28 +648,38 @@ public class AftersaleService {
         statusLogMapper.insert(l);
     }
 
-    /** 售后超时自动处理：待商家处理超过 48 小时自动转平台介入；平台超过 48 小时未裁决自动支持退款，避免卡单 */
-    @Scheduled(fixedDelay = 300_000, initialDelay = 90_000)
+    /** 查询前先执行超时判定，避免定时任务未到时列表一直显示待商家处理 */
+    private void applyTimeoutRulesQuietly() {
+        try {
+            autoHandleTimeout();
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(AftersaleService.class)
+                    .warn("售后超时判定失败，列表继续返回", e);
+        }
+    }
+
+    /** 售后超时自动处理：待商家处理超过 24 小时自动转平台介入；平台超过 24 小时未裁决自动支持退款，避免卡单 */
+    @Scheduled(fixedDelay = 300_000, initialDelay = 30_000)
     @Transactional
     public void autoHandleTimeout() {
         LocalDateTime now = LocalDateTime.now();
         List<Long> pendingIds = jdbcTemplate.queryForList("""
                 SELECT id FROM aftersale WHERE status = 'PENDING' AND created_at < ?
-                """, Long.class, now.minusHours(48));
+                """, Long.class, now.minusHours(TIMEOUT_HOURS));
         for (Long id : pendingIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"PENDING".equals(a.getStatus())) continue;
-            if (mapper.platformResolve(id, "PLATFORM", "TIMEOUT", "商家超时未处理，系统自动转平台介入", 0L, now) == 1) {
-                log(id, "PENDING", "PLATFORM", "SYSTEM", 0L, "商家超过 48 小时未处理，系统自动转平台裁决");
+            if (mapper.merchantTimeoutToPlatform(id, "商家超时未处理，系统自动转平台介入", now) == 1) {
+                log(id, "PENDING", "PLATFORM", "SYSTEM", 0L, "商家超过 24 小时未处理，系统自动转平台裁决");
             }
         }
         List<Long> platformIds = jdbcTemplate.queryForList("""
                 SELECT id FROM aftersale WHERE status = 'PLATFORM' AND updated_at < ?
-                """, Long.class, now.minusHours(48));
+                """, Long.class, now.minusHours(TIMEOUT_HOURS));
         for (Long id : platformIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"PLATFORM".equals(a.getStatus()) || "EXCHANGE".equals(a.getType())) continue;
-            if (mapper.platformResolve(id, "REFUNDED", "APPROVE", "平台超过 48 小时未裁决，系统自动支持买家退款", 0L, now) == 1) {
+            if (mapper.platformResolve(id, "REFUNDED", "APPROVE", "平台超过 24 小时未裁决，系统自动支持买家退款", 0L, now) == 1) {
                 log(id, "PLATFORM", "REFUNDED", "SYSTEM", 0L, "平台超时未裁决，系统自动支持买家退款");
                 doRefundEffects(a, "SYSTEM", 0L, "PLATFORM", "平台超时自动退款");
             }

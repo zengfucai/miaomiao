@@ -327,7 +327,6 @@ watch(() => route.query, () => {
 onMounted(async () => {
   syncFromRoute()
   load()
-  if (filters.keyword) personalApi.logSearch(filters.keyword).catch(() => {})
   const [cats, shopList, brandList] = await Promise.allSettled([
     catalogApi.publicCategories(),
     mallApi.shops(),

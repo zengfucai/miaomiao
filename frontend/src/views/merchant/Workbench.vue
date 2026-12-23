@@ -3,11 +3,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { merchantApi } from '../../api'
+import { uploadImageFile } from '../../utils/upload'
+import { resolveFileUrl } from '../../config'
 import { useUserStore } from '../../stores/user'
 
 const store = useUserStore()
 const router = useRouter()
-const loading = ref(false)
+const loading = ref(true)
 const creating = ref(false)
 const dialogVisible = ref(false)
 const workbench = ref({ totals: {}, shops: [], recentOrders: [] })
@@ -21,6 +23,29 @@ const form = reactive({
 })
 const rules = {
   shopName: [{ required: true, message: '请输入店铺名称', trigger: 'blur' }]
+}
+const logoUploading = ref(false)
+function enterShop (shop, sub = '') {
+  if (shop.status !== 'OPEN') {
+    const label = statusMap[shop.status]?.label || shop.status
+    ElMessage.info(`店铺「${shop.shopName}」当前${label}，审核通过并营业后才能进入管理`)
+    return
+  }
+  router.push(`/merchant/shops/${shop.id}${sub}`)
+}
+async function uploadLogo(options) {
+  logoUploading.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    form.logoUrl = url
+    ElMessage.success('店铺 Logo 上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || 'Logo 上传失败')
+    options.onError?.(e)
+  } finally {
+    logoUploading.value = false
+  }
 }
 
 const statusMap = {
@@ -151,10 +176,10 @@ onMounted(async () => {
       <h3 class="sub-title">我的店铺</h3>
       <span class="mm-muted">点击店铺卡片进入店铺管理</span>
     </div>
-    <el-empty v-if="!shops.length" description="还没有店铺，点击右上角创建第一家店铺吧" />
+    <el-empty v-if="!loading && !shops.length" description="还没有店铺，点击右上角创建第一家店铺吧" />
     <div v-else class="shop-grid">
       <div v-for="shop in shops" :key="shop.id" class="shop-card">
-        <div class="shop-head" @click="router.push(`/merchant/shops/${shop.id}`)">
+        <div class="shop-head" @click="enterShop(shop)">
           <div class="shop-avatar">{{ shop.shopName.slice(0, 1) }}</div>
           <div class="shop-info">
             <div class="shop-name">{{ shop.shopName }}</div>
@@ -171,10 +196,10 @@ onMounted(async () => {
         </div>
 
         <div class="shop-actions">
-          <button v-if="canShopModule(shop, [5])" @click="router.push(`/merchant/shops/${shop.id}/products`)">商品</button>
-          <button v-if="canShopModule(shop, [6, 8])" @click="router.push(`/merchant/shops/${shop.id}/orders`)">订单</button>
-          <button v-if="canShopModule(shop, [6, 8])" @click="router.push(`/merchant/shops/${shop.id}/aftersales`)">售后</button>
-          <button v-if="canShopModule(shop, [7])" @click="router.push(`/merchant/shops/${shop.id}/finance`)">财务</button>
+          <button v-if="canShopModule(shop, [5])" @click="enterShop(shop, '/products')">商品</button>
+          <button v-if="canShopModule(shop, [6, 8])" @click="enterShop(shop, '/orders')">订单</button>
+          <button v-if="canShopModule(shop, [6, 8])" @click="enterShop(shop, '/aftersales')">售后</button>
+          <button v-if="canShopModule(shop, [7])" @click="enterShop(shop, '/finance')">财务</button>
         </div>
 
         <el-alert
@@ -221,8 +246,14 @@ onMounted(async () => {
         <el-form-item label="店铺名称" prop="shopName">
           <el-input v-model="form.shopName" maxlength="100" placeholder="例如：小猫严选数码店" />
         </el-form-item>
-        <el-form-item label="Logo 地址">
-          <el-input v-model="form.logoUrl" placeholder="图片 URL（选填）" />
+        <el-form-item label="店铺 Logo">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <el-upload :show-file-list="false" :http-request="uploadLogo" accept="image/*">
+              <el-button size="small" :loading="logoUploading">上传 Logo</el-button>
+            </el-upload>
+            <img v-if="form.logoUrl" :src="resolveFileUrl(form.logoUrl)" style="width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid var(--mm-border)" alt="Logo 预览" />
+            <span class="mm-muted" style="font-size:12px">建议 1:1 高清图片，JPG/PNG/WEBP ≤ 5MB</span>
+          </div>
         </el-form-item>
         <el-form-item label="Banner 地址">
           <el-input v-model="form.bannerUrl" placeholder="图片 URL（选填）" />

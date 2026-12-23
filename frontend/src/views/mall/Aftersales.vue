@@ -131,6 +131,14 @@ async function openDetail (row) {
   detailLoading.value = true
   try { detailRow.value = await aftersaleApi.detail(row.id) } finally { detailLoading.value = false }
 }
+function remainText (row) {
+  if (!row || row.remainingSeconds == null) return ''
+  if (row.overdue) return '已超时，平台将自动介入'
+  const s = Number(row.remainingSeconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return `剩余处理时间 ${h} 小时 ${m} 分`
+}
 
 watch(page, load)
 onMounted(load)
@@ -254,6 +262,7 @@ onMounted(load)
           <div class="progress-status">
             <el-tag :type="statusMeta[detailRow.status]?.type || 'info'" effect="dark" round>{{ statusMeta[detailRow.status]?.text || detailRow.statusText }}</el-tag>
             <span class="mm-muted">{{ typeMeta[detailRow.type]?.text }} · 退款 ¥{{ Number(detailRow.refundAmount).toFixed(2) }}</span>
+            <span v-if="remainText(detailRow)" class="as-deadline" :class="{ overdue: detailRow.overdue }">{{ remainText(detailRow) }}</span>
           </div>
           <div class="timeline">
             <div v-for="(l, idx) in detailRow.logs" :key="l.id" class="tl-item" :class="{ last: idx === detailRow.logs.length - 1 }">
@@ -314,6 +323,8 @@ onMounted(load)
 .empty-title { font-size: 16px; font-weight: 600; margin: 8px 0 4px; }
 .pager { display: flex; justify-content: center; margin-top: 16px; }
 .progress-status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.as-deadline { font-size: 12px; color: var(--mm-text-secondary); background: #f5f6f8; border-radius: 999px; padding: 2px 8px; }
+.as-deadline.overdue { color: #c2410c; background: #fff1e7; }
 .timeline { display: flex; flex-direction: column; gap: 14px; border-left: 2px solid var(--mm-border); margin-left: 6px; padding-left: 16px; }
 .tl-item { position: relative; }
 .tl-dot { position: absolute; left: -23px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--mm-border-strong); }

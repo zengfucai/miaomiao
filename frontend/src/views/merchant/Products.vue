@@ -572,7 +572,7 @@ onMounted(async () => {
         :title="`库存预警：本页有 ${lowStockCount} 个商品库存 ≤ 5，请及时补货`"
       />
 
-      <el-table v-loading="loading" :data="list" size="small" @selection-change="onSelectionChange">
+      <el-table class="product-table" v-loading="loading" :data="list" size="small" scrollbar-always-on @selection-change="onSelectionChange">
         <el-table-column type="selection" width="42" />
         <el-table-column label="商品" min-width="220">
           <template #default="{ row }">
@@ -616,6 +616,33 @@ onMounted(async () => {
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="product-cards">
+        <div v-if="!loading && !list.length" class="product-empty" style="padding:16px;text-align:center;color:var(--mm-text-secondary)">暂无商品，点击“新建商品”开始上架</div>
+        <div v-for="row in list" :key="row.id" class="product-card">
+          <div class="product-card-head">
+            <div class="name">{{ row.name }}</div>
+            <el-tag :type="statusMap[row.status]?.type" size="small">{{ statusMap[row.status]?.label || row.status }}</el-tag>
+          </div>
+          <div class="mm-muted product-meta">
+            {{ row.productType === 'VIRTUAL' ? `虚拟 · ${row.virtualDeliveryType}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
+          </div>
+          <div v-for="s in row.skus" :key="s.id" class="sku-line">
+            {{ s.skuCode }}：￥{{ s.price }}
+            <el-tag v-if="s.status === 'DISABLED'" size="small" type="info">停用</el-tag>
+            <el-tag v-if="Number(s.stockAvailable ?? s.stock ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.stock ?? 0) }}</el-tag>
+          </div>
+          <div v-if="row.status === 'REJECTED' && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
+          <div class="product-card-actions">
+            <el-button v-if="['DRAFT', 'REJECTED', 'APPROVED', 'OFF_SALE', 'ON_SALE'].includes(row.status)" link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="['DRAFT', 'REJECTED'].includes(row.status) || (row.status === 'OFF_SALE' && !row.approved)" link type="primary" @click="doSubmit(row)">提交审核</el-button>
+            <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
+            <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
+            <el-button link @click="openStock(row)">库存</el-button>
+            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">卡密</el-button>
+          </div>
+        </div>
+      </div>
 
       <div class="pager">
         <el-pagination
@@ -748,7 +775,7 @@ onMounted(async () => {
         </div>
 
         <el-divider content-position="left">SKU 列表</el-divider>
-        <el-table :data="form.skus" size="small">
+        <el-table :data="form.skus" size="small" scrollbar-always-on>
           <el-table-column label="SKU 编码" width="140">
             <template #default="{ row }"><el-input v-model="row.skuCode" size="small" /></template>
           </el-table-column>
@@ -798,7 +825,7 @@ onMounted(async () => {
 
     <!-- 库存弹窗 -->
     <el-dialog v-model="stockVisible" :title="`库存管理 - ${stockProduct?.name || ''}`" width="820px">
-      <el-table :data="stockSkus" size="small">
+      <el-table :data="stockSkus" size="small" scrollbar-always-on>
         <el-table-column label="SKU" min-width="160">
           <template #default="{ row }">
             <div>{{ row.skuCode }}</div>
@@ -845,7 +872,7 @@ onMounted(async () => {
     </el-dialog>
 
     <el-dialog v-model="flowsVisible" :title="`库存流水 - ${flowsSku?.skuCode || ''}`" width="820px">
-      <el-table :data="flows" size="small">
+      <el-table :data="flows" size="small" scrollbar-always-on>
         <el-table-column prop="type" label="类型" width="130" />
         <el-table-column prop="deltaAvailable" label="可售变化" width="80" />
         <el-table-column prop="deltaReserved" label="预占变化" width="80" />
@@ -882,7 +909,7 @@ onMounted(async () => {
       <div style="margin: 10px 0">
         <el-button type="primary" :loading="cardImporting" @click="importCards">批量导入卡密</el-button>
       </div>
-      <el-table :data="cardList" size="small" max-height="320">
+      <el-table :data="cardList" size="small" max-height="320" scrollbar-always-on>
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="cardContent" label="卡密内容" min-width="220" show-overflow-tooltip />
         <el-table-column label="状态" width="90">
@@ -1128,5 +1155,35 @@ onMounted(async () => {
   .spec-tools {
     flex-wrap: wrap;
   }
+}
+
+
+.product-cards { display: none; }
+@media (max-width: 1000px) {
+  .product-table { display: none; }
+  .product-cards { display: grid; gap: 10px; }
+  .product-card {
+    border: 1px solid var(--mm-border);
+    border-radius: 12px;
+    padding: 12px;
+    background: var(--mm-bg-card);
+  }
+  .product-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .product-meta { margin-top: 4px; font-size: 12px; }
+  .product-card .sku-line { margin-top: 4px; font-size: 12px; word-break: break-all; }
+  .product-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mm-border);
+  }
+  .product-card-actions .el-button { margin-left: 0; }
 }
 </style>

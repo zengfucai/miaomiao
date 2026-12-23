@@ -81,6 +81,15 @@ public class MerchantService {
     }
 
     public PageResult<MerchantApplication> listApplications(String status, int page, int size) {
+        // 历史空白资质申请不再进入待审队列：缺证件号或缺资质图自动驳回并说明原因
+        jdbcTemplate.update("""
+                UPDATE merchant_application
+                SET status = 'REJECTED',
+                    reject_reason = '历史申请缺少营业执照编号或资质照片，已自动驳回，请补充资质后重新提交',
+                    reviewed_at = NOW()
+                WHERE status = 'PENDING'
+                  AND (license_no IS NULL OR TRIM(license_no) = '' OR license_image IS NULL OR TRIM(license_image) = '')
+                """);
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), 100);
         List<MerchantApplication> list = applicationMapper.search(status, (safePage - 1) * safeSize, safeSize);

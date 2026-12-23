@@ -176,7 +176,7 @@ onMounted(() => {
             >
               <span class="cat-emoji" aria-hidden="true"><el-icon><Grid /></el-icon></span>
               <span class="cat-name">{{ cat.name }}</span>
-              <span class="cat-count">{{ cat.children.length ? cat.children.length + ' 个子分类' : '精选好物' }}</span>
+              <span class="cat-count">{{ cat.productCount != null ? cat.productCount + ' 件' : (cat.children.length ? cat.children.length + ' 个子分类' : '精选好物') }}</span>
             </button>
           </div>
           <MmEmpty v-else icon="box" title="暂无分类" description="分类整理中，先去全部商品逛逛吧">
@@ -218,7 +218,7 @@ onMounted(() => {
         <section class="section">
           <div class="section-head">
             <h2>精选店铺</h2>
-            <span class="mm-muted">共 {{ shops.length }} 家营业中店铺</span>
+            <span class="mm-muted">共 {{ shops.length }} 家营业中且有在售商品的店铺</span>
           </div>
           <div class="shop-grid" v-if="shops.length">
             <button

@@ -28,8 +28,8 @@ const cards = computed(() => [
   { label: '待审核商家申请', value: data.value.pendingMerchantApplications ?? 0, icon: Document, color: '#f59e0b', perm: 'admin:merchant:review', to: '/admin/merchants' },
   { label: '已合作商家主体', value: data.value.totalMerchants ?? 0, icon: Shop, color: '#3b82f6', perm: 'admin:merchant:review', to: '/admin/merchants' },
   { label: '待审核店铺', value: data.value.pendingShops ?? 0, icon: House, color: '#f59e0b', perm: 'admin:shop:manage', to: '/admin/shops' },
-  { label: '正常营业店铺', value: data.value.openShops ?? 0, icon: DataLine, color: '#22c55e', perm: 'admin:shop:manage', to: '/admin/shops' },
-  { label: '店铺总数', value: data.value.totalShops ?? 0, icon: Grid, color: '#8b5cf6', perm: 'admin:shop:manage', to: '/admin/shops' }
+  { label: '营业中店铺（含无在售商品）', value: data.value.openShops ?? 0, icon: DataLine, color: '#22c55e', perm: 'admin:shop:manage', to: '/admin/shops' },
+  { label: '店铺总数（含已关闭/待审核）', value: data.value.totalShops ?? 0, icon: Grid, color: '#8b5cf6', perm: 'admin:shop:manage', to: '/admin/shops' }
 ])
 const visibleCards = computed(() => cards.value.filter((c) => store.hasPermission(c.perm)))
 
@@ -128,7 +128,7 @@ onMounted(async () => {
       <div class="kpi-card">
         <div class="kpi-label">待处理售后</div>
         <div class="kpi-value">{{ ov.pendingAftersales ?? 0 }}</div>
-        <div class="kpi-sub">在售商品 {{ ov.onSaleProducts ?? 0 }}</div>
+        <div class="kpi-sub">在售商品 {{ ov.onSaleProducts ?? 0 }}（全部在售，含无库存；前台仅展示有库存）</div>
       </div>
     </div>
 

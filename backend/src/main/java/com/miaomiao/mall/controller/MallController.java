@@ -127,23 +127,46 @@ public class MallController {
     }
 
     private List<ProductCategory> filterNonEmptyCategories(List<ProductCategory> roots) {
-        Set<Long> nonEmpty = new HashSet<>(jdbcTemplate.queryForList(
-                "SELECT DISTINCT category_id FROM product_spu WHERE status = 'ON_SALE'", Long.class));
+        // 与商品列表/首页总数使用同一口径：在售 + 店铺营业中 + 至少一个启用 SKU
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT s.category_id AS category_id, COUNT(*) AS cnt
+                FROM product_spu s
+                JOIN shop sh ON sh.id = s.shop_id AND sh.status = 'OPEN'
+                WHERE s.status = 'ON_SALE'
+                  AND EXISTS (SELECT 1 FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE')
+                GROUP BY s.category_id
+                """);
+        Map<Long, Long> direct = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Object id = row.get("category_id");
+            if (id != null) direct.put(((Number) id).longValue(), ((Number) row.get("cnt")).longValue());
+        }
         List<ProductCategory> out = new ArrayList<>();
         if (roots == null) return out;
-        for (ProductCategory c : roots) {
-            List<ProductCategory> children = new ArrayList<>();
-            if (c.getChildren() != null) {
-                for (ProductCategory child : c.getChildren()) {
-                    if (nonEmpty.contains(child.getId())) children.add(child);
-                }
-            }
-            if (nonEmpty.contains(c.getId()) || !children.isEmpty()) {
-                c.setChildren(children);
-                out.add(c);
-            }
+        for (ProductCategory root : roots) {
+            ProductCategory decorated = decorateCategory(root, direct);
+            if (decorated != null) out.add(decorated);
         }
         return out;
+    }
+
+    /** 递归统计分类子树在售数，并剪掉没有在售商品的空分类 */
+    private ProductCategory decorateCategory(ProductCategory category, Map<Long, Long> direct) {
+        long total = direct.getOrDefault(category.getId(), 0L);
+        List<ProductCategory> children = new ArrayList<>();
+        if (category.getChildren() != null) {
+            for (ProductCategory child : category.getChildren()) {
+                ProductCategory decorated = decorateCategory(child, direct);
+                if (decorated != null) {
+                    children.add(decorated);
+                    total += decorated.getProductCount() == null ? 0 : decorated.getProductCount();
+                }
+            }
+        }
+        if (total <= 0) return null;
+        category.setChildren(children);
+        category.setProductCount(total);
+        return category;
     }
 
     private List<Map<String, Object>> listOpenShops(int limit) {

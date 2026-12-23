@@ -31,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -442,6 +443,7 @@ public class ProductService {
         List<ProductSpu> list = productMapper.searchPublic(categoryId, shopId, brandId, kw, minPrice, maxPrice,
                 inStock, freeShipping, ship, selfShop, returnable, sort, (p - 1) * s, s);
         attachSkusAndStock(list);
+        attachFreightLabels(list);
         long total = productMapper.countPublic(categoryId, shopId, brandId, kw, minPrice, maxPrice,
                 inStock, freeShipping, ship, selfShop, returnable);
         return new PageResult<>(list, total, p, s);
@@ -862,6 +864,55 @@ public class ProductService {
             }
             spu.setMinPrice(min);
             spu.setMaxPrice(max);
+        }
+    }
+
+    /** 公开列表补充运费标签：包邮或首件运费，避免卡片把有运费商品误标为包邮 */
+    private void attachFreightLabels(List<ProductSpu> list) {
+        Map<String, String> cache = new HashMap<>();
+        for (ProductSpu spu : list) {
+            if ("VIRTUAL".equals(spu.getProductType())) {
+                spu.setFreightLabel("虚拟发货");
+                continue;
+            }
+            if (spu.getFreightTemplateId() == null) {
+                spu.setFreightLabel("运费待确认");
+                continue;
+            }
+            String key = spu.getShopId() + ":" + spu.getFreightTemplateId();
+            String label = cache.get(key);
+            if (label == null) {
+                try {
+                    var t = freightService.requireActiveTemplate(spu.getShopId(), spu.getFreightTemplateId());
+                    BigDecimal minFirst = null;
+                    if (t.getRules() != null) {
+                        for (var rule : t.getRules()) {
+                            if (rule.getFirstPrice() == null) continue;
+                            if (minFirst == null || rule.getFirstPrice().compareTo(minFirst) < 0) {
+                                minFirst = rule.getFirstPrice();
+                            }
+                        }
+                    }
+                    boolean free = Boolean.TRUE.equals(t.getFreeEnabled())
+                            && (t.getFreeAmount() == null || t.getFreeAmount().compareTo(BigDecimal.ZERO) <= 0)
+                            && (minFirst == null || minFirst.compareTo(BigDecimal.ZERO) <= 0);
+                    if (free || (minFirst != null && minFirst.compareTo(BigDecimal.ZERO) <= 0)) {
+                        label = "包邮";
+                        spu.setFreightFirstPrice(BigDecimal.ZERO);
+                    } else if (minFirst != null) {
+                        label = "运费 ¥" + minFirst.setScale(2, RoundingMode.HALF_UP).toPlainString();
+                        spu.setFreightFirstPrice(minFirst);
+                    } else if (Boolean.TRUE.equals(t.getFreeEnabled()) && t.getFreeAmount() != null) {
+                        label = "满 ¥" + t.getFreeAmount().stripTrailingZeros().toPlainString() + " 包邮";
+                    } else {
+                        label = "运费待确认";
+                    }
+                } catch (Exception e) {
+                    label = "运费待确认";
+                }
+                cache.put(key, label);
+            }
+            spu.setFreightLabel(label);
         }
     }
 

@@ -55,13 +55,7 @@ public class AuthInterceptor implements HandlerInterceptor {
                 }
             }
             userId = sessionTokenService.resolveAdmin(token);
-            if (userId == null && token == null && session != null) {
-                Object userIdObj = session.getAttribute("userId");
-                if (userIdObj != null) {
-                    userId = Long.valueOf(userIdObj.toString());
-                    sid = session.getId();
-                }
-            } else if (userId != null) {
+            if (userId != null) {
                 sid = token;
             }
             if (userId == null) {

@@ -57,6 +57,10 @@ const staffStatusMap = {
   REMOVED: { label: '已移除', type: 'info' }
 }
 
+function invitedRoleLabel (row) {
+  const label = row.roleNames || row.roleName || '员工'
+  return String(label).includes('店铺负责人') ? '员工' : label
+}
 function staffStatus (row) {
   return staffStatusMap[row.status] || { label: row.status, type: 'info' }
 }
@@ -248,20 +252,20 @@ onMounted(load)
       />
 
       <el-alert v-if="staffError" :title="staffError" type="warning" :closable="false" show-icon />
-      <el-table v-else :data="staffList" size="small">
-        <el-table-column label="员工" min-width="140">
+      <el-table v-else :data="staffList" size="small" scrollbar-always-on>
+        <el-table-column label="员工" min-width="118">
           <template #default="{ row }">
             <div>{{ row.nickname || row.username }}</div>
             <div class="mm-muted">@{{ row.username }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="title" label="岗位" width="120">
+        <el-table-column prop="title" label="岗位" width="96">
           <template #default="{ row }">{{ row.title || '-' }}</template>
         </el-table-column>
-        <el-table-column label="角色（权限组）" min-width="160">
+        <el-table-column label="角色（权限组）" min-width="142">
           <template #default="{ row }">
-            <el-tag v-if="row.roleCode !== 'SHOP_OWNER' && row.status === 'INVITED'" type="warning">
-              {{ row.roleName || row.roleCode }} · 待确认
+            <el-tag v-if="row.status === 'INVITED'" type="warning">
+              {{ invitedRoleLabel(row) }} · 待确认
             </el-tag>
             <el-select
               v-else-if="has('shop:staff:manage') && row.roleCode !== 'SHOP_OWNER' && row.status === 'ACTIVE'"
@@ -274,18 +278,18 @@ onMounted(load)
             <el-tag v-else>{{ row.roleName }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="邀请时间" width="170">
+        <el-table-column label="邀请时间" width="142">
           <template #default="{ row }">
             <div>{{ formatTime(row.invitedAt || row.createdAt) }}</div>
             <div v-if="row.status === 'INVITED' && row.expiresAt" class="mm-muted">{{ inviteRemaining(row) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="110">
+        <el-table-column label="状态" width="94">
           <template #default="{ row }">
             <el-tag :type="staffStatus(row).type">{{ staffStatus(row).label }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column v-if="has('shop:staff:manage')" label="操作" width="110">
+        <el-table-column v-if="has('shop:staff:manage')" label="操作" width="92">
           <template #default="{ row }">
             <el-button v-if="row.roleCode !== 'SHOP_OWNER'" link type="primary" @click="toggleStaff(row)">
               {{ row.status === 'ACTIVE' ? '移除' : row.status === 'INVITED' ? '重发邀请' : '重新邀请' }}
@@ -293,6 +297,41 @@ onMounted(load)
           </template>
         </el-table-column>
       </el-table>
+
+      <div v-if="!staffError" class="staff-cards">
+        <div v-for="row in staffList" :key="row.id" class="staff-card">
+          <div class="staff-card-head">
+            <div>
+              <div class="staff-name">{{ row.nickname || row.username }}</div>
+              <div class="mm-muted">@{{ row.username }}<template v-if="row.title"> · {{ row.title }}</template></div>
+            </div>
+            <el-tag :type="staffStatus(row).type">{{ staffStatus(row).label }}</el-tag>
+          </div>
+          <div class="staff-role">
+            <el-tag v-if="row.status === 'INVITED'" type="warning">
+              {{ invitedRoleLabel(row) }} · 待确认
+            </el-tag>
+            <el-select
+              v-else-if="has('shop:staff:manage') && row.roleCode !== 'SHOP_OWNER' && row.status === 'ACTIVE'"
+              :model-value="row.roleCode"
+              size="small"
+              @change="(val) => changeStaffRole(row, val)"
+            >
+              <el-option v-for="r in roles" :key="r.code" :label="r.name" :value="r.code" :disabled="r.code === 'SHOP_OWNER'" />
+            </el-select>
+            <el-tag v-else>{{ row.roleName }}</el-tag>
+          </div>
+          <div class="staff-time">
+            {{ formatTime(row.invitedAt || row.createdAt) }}
+            <span v-if="row.status === 'INVITED' && row.expiresAt"> · {{ inviteRemaining(row) }}</span>
+          </div>
+          <div class="staff-actions">
+            <el-button v-if="row.roleCode !== 'SHOP_OWNER'" link type="primary" @click="toggleStaff(row)">
+              {{ row.status === 'ACTIVE' ? '移除' : row.status === 'INVITED' ? '重发邀请' : '重新邀请' }}
+            </el-button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <el-dialog v-model="inviteVisible" title="邀请员工加入店铺" width="460px">
@@ -372,5 +411,30 @@ onMounted(load)
 
 .staff-tip {
   margin-bottom: 12px;
+}
+
+.staff-cards { display: none; }
+@media (max-width: 1000px) {
+  .el-table { display: none; }
+  .staff-cards { display: grid; gap: 10px; margin-top: 10px; }
+  .staff-card {
+    border: 1px solid var(--mm-border);
+    border-radius: 12px;
+    padding: 12px;
+    background: var(--mm-bg-card);
+  }
+  .staff-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .staff-name { font-weight: 600; }
+  .staff-role, .staff-time { margin-top: 6px; font-size: 12px; }
+  .staff-actions {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mm-border);
+  }
 }
 </style>

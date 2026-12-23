@@ -88,14 +88,20 @@ public class AuthController {
         String type = adminPortal ? "ADMIN" : "MALL";
         String sid = "";
         if (adminPortal) {
-            // 管理后台仍是独立 Cookie 令牌；同时写入同一个 HttpSession，
-            // 保证「后台登录后前台也是同一账号」，不再出现前后台两套身份。
+            // 管理后台只签发独立的管理端 Cookie，不再写入/复用商城 HttpSession。
+            // 前后台可同时在线，后台登录不会把前台身份改成超级管理员。
             String token = sessionTokenService.issueAdmin(loginUser.getUserId(), remember, rememberDays);
             ResponseCookie cookie = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, token)
                     .path("/").httpOnly(true).sameSite("Lax")
                     .maxAge(remember ? Duration.ofDays(rememberDays) : Duration.ofSeconds(-1)).build();
             response.addHeader("Set-Cookie", cookie.toString());
             sid = token;
+            sessionRegistryService.register(loginUser.getUserId(), sid, type, remember, rememberDays,
+                    WebUtils.currentIp(), request.getHeader("User-Agent"));
+            Map<String, Object> adminVo = toVo(loginUser);
+            adminVo.put("portal", "admin");
+            adminVo.put("rememberMe", remember);
+            return ApiResponse.ok(adminVo);
         }
         HttpSession session = request.getSession(true);
         // 防会话固定攻击：登录成功后更换 session id
@@ -118,13 +124,11 @@ public class AuthController {
                     .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
             response.addHeader("Set-Cookie", clearMall.toString());
         }
-        if (!adminPortal) {
-            sid = remember ? mallToken : session.getId();
-        }
+        sid = remember ? mallToken : session.getId();
         sessionRegistryService.register(loginUser.getUserId(), sid, type, remember, rememberDays,
                 WebUtils.currentIp(), request.getHeader("User-Agent"));
         Map<String, Object> vo = toVo(loginUser);
-        vo.put("portal", adminPortal ? "admin" : "mall");
+        vo.put("portal", "mall");
         vo.put("rememberMe", remember);
         return ApiResponse.ok(vo);
     }
@@ -179,13 +183,20 @@ public class AuthController {
     @PublicApi
     @PostMapping("/logout")
     public ApiResponse<Void> logout(HttpServletRequest request, HttpServletResponse response) {
-        // 统一退出：无论从商城、商家还是后台退出，都清掉同一浏览器的管理端令牌与会话，
-        // 避免「后台退出后前台仍是超级管理员」。
-        String token = readAdminToken(request);
-        if (token != null) {
-            Long tokenUserId = sessionTokenService.resolveAdmin(token);
-            if (tokenUserId != null) sessionRegistryService.kick(tokenUserId, token);
-            sessionTokenService.revokeAdmin(token);
+        // 退出只作用于当前入口：前台退出不清后台管理端令牌，后台退出也不动前台会话。
+        boolean adminPortal = "admin".equalsIgnoreCase(request.getHeader("X-Portal"))
+                || request.getRequestURI().startsWith("/api/admin");
+        if (adminPortal) {
+            String token = readAdminToken(request);
+            if (token != null) {
+                Long tokenUserId = sessionTokenService.resolveAdmin(token);
+                if (tokenUserId != null) sessionRegistryService.kick(tokenUserId, token);
+                sessionTokenService.revokeAdmin(token);
+            }
+            ResponseCookie clearAdmin = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
+                    .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
+            response.addHeader("Set-Cookie", clearAdmin.toString());
+            return ApiResponse.ok();
         }
         String mallToken = readCookie(request, SessionTokenService.MALL_COOKIE);
         if (mallToken != null) {
@@ -199,9 +210,6 @@ public class AuthController {
             if (uid != null) sessionRegistryService.kick(Long.valueOf(uid.toString()), session.getId());
             session.invalidate();
         }
-        ResponseCookie clearAdmin = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
-                .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
-        response.addHeader("Set-Cookie", clearAdmin.toString());
         ResponseCookie clearMallToken = ResponseCookie.from(SessionTokenService.MALL_COOKIE, "")
                 .path("/").httpOnly(true).sameSite("Lax").maxAge(0).build();
         response.addHeader("Set-Cookie", clearMallToken.toString());
@@ -283,6 +291,7 @@ public class AuthController {
         if (adminPortal) {
             String token = readAdminToken(request);
             if (token != null) return token;
+            return "";
         } else {
             String mallToken = readCookie(request, SessionTokenService.MALL_COOKIE);
             if (mallToken != null && sessionTokenService.resolveMall(mallToken) != null) return mallToken;
