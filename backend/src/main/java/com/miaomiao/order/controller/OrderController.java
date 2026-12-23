@@ -9,9 +9,15 @@ import com.miaomiao.payment.service.PaymentService;
 import com.miaomiao.security.AuthContext;
 import com.miaomiao.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -55,7 +61,86 @@ public class OrderController {
             detail.put("invoice", inv);
         } catch (Exception ignored) {
         }
+        List<Map<String, Object>> invoices = jdbcTemplate.queryForList("""
+                SELECT i.id, i.sub_order_id AS subOrderId, i.shop_id AS shopId, s.shop_name AS shopName,
+                       i.title, i.tax_no AS taxNo, i.email, i.amount, i.status,
+                       i.invoice_no AS invoiceNo, i.remark,
+                       DATE_FORMAT(i.created_at, '%Y-%m-%d %H:%i') AS createdAt,
+                       DATE_FORMAT(i.issued_at, '%Y-%m-%d %H:%i') AS issuedAt
+                FROM order_invoice i
+                LEFT JOIN shop s ON s.id = i.shop_id
+                WHERE i.order_id = ? ORDER BY i.id
+                """, id);
+        detail.put("invoiceList", invoices);
+        detail.put("invoiceStatus", invoices.isEmpty() ? null
+                : (invoices.stream().anyMatch(r -> "ISSUED".equals(String.valueOf(r.get("status")))) ? "ISSUED" : "PENDING"));
         return ApiResponse.ok(detail);
+    }
+
+    /** 发票查看/下载：返回可打印的发票 HTML，买家可另存为 PDF */
+    @GetMapping(value = "/{id}/invoice/{invoiceId}/view", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<byte[]> viewInvoice(@PathVariable Long id, @PathVariable Long invoiceId,
+                                              @RequestParam(defaultValue = "0") int download) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT i.id, i.title, i.tax_no AS taxNo, i.email, i.amount, i.status,
+                       i.invoice_no AS invoiceNo, i.remark,
+                       DATE_FORMAT(i.issued_at, '%Y-%m-%d %H:%i') AS issuedAt,
+                       o.order_no AS orderNo, s.shop_name AS shopName
+                FROM order_invoice i
+                LEFT JOIN order_main o ON o.id = i.order_id
+                LEFT JOIN shop s ON s.id = i.shop_id
+                WHERE i.id = ? AND i.order_id = ? AND i.buyer_user_id = ?
+                """, invoiceId, id, AuthContext.currentUserId());
+        if (rows.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        Map<String, Object> r = rows.get(0);
+        String title = esc(String.valueOf(r.get("title")));
+        String taxNo = esc(r.get("taxNo") == null ? "-" : String.valueOf(r.get("taxNo")));
+        String invoiceNo = esc(r.get("invoiceNo") == null ? "待商家回填" : String.valueOf(r.get("invoiceNo")));
+        String orderNo = esc(String.valueOf(r.get("orderNo")));
+        String shopName = esc(String.valueOf(r.get("shopName")));
+        String issuedAt = esc(r.get("issuedAt") == null ? "-" : String.valueOf(r.get("issuedAt")));
+        String amount = r.get("amount") == null ? "0.00" : String.valueOf(r.get("amount"));
+        String status = "ISSUED".equals(String.valueOf(r.get("status"))) ? "已开具" : "待商家开票";
+        String html = """
+                <!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>电子发票 %s</title>
+                <style>
+                body{font-family:-apple-system,BlinkMacSystemFont,"Microsoft YaHei",sans-serif;background:#f5f5f5;margin:0;padding:24px;color:#222}
+                .bill{max-width:720px;margin:0 auto;background:#fff;border:1px solid #e5e5e5;padding:32px;border-radius:10px}
+                h1{font-size:22px;text-align:center;margin:0 0 6px}.sub{text-align:center;color:#888;margin-bottom:24px}
+                .row{display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px dashed #eee}
+                .row span:first-child{color:#666}.total{font-size:24px;font-weight:700;color:#e54d42;text-align:right;margin:24px 0}
+                .tip{color:#999;font-size:12px;line-height:1.7;margin-top:20px}
+                .print{display:block;margin:20px auto 0;padding:10px 22px;border:0;border-radius:20px;background:#ff6b35;color:#fff;cursor:pointer}
+                @media print{body{background:#fff;padding:0}.bill{border:0}.print{display:none}}
+                </style></head><body><div class="bill">
+                <h1>电子发票</h1><div class="sub">%s · %s</div>
+                <div class="row"><span>发票号</span><strong>%s</strong></div>
+                <div class="row"><span>订单号</span><span>%s</span></div>
+                <div class="row"><span>店铺</span><span>%s</span></div>
+                <div class="row"><span>发票抬头</span><span>%s</span></div>
+                <div class="row"><span>税号</span><span>%s</span></div>
+                <div class="row"><span>开票状态</span><span>%s</span></div>
+                <div class="row"><span>开票时间</span><span>%s</span></div>
+                <div class="total">¥%s</div>
+                <div class="tip">本页为平台根据订单开票信息生成的发票凭证，可点击下方按钮打印或另存为 PDF。发票真伪以商家实际开具结果为准。</div>
+                <button class="print" onclick="window.print()">打印 / 另存为 PDF</button>
+                </div></body></html>
+                """.formatted(invoiceNo, shopName, status, invoiceNo, orderNo, shopName, title, taxNo, status, issuedAt, amount);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "html", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.builder(download == 1 ? "attachment" : "inline")
+                .filename("invoice-" + invoiceNo + ".html", StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(html.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
     @PostMapping("/{id}/invoice")

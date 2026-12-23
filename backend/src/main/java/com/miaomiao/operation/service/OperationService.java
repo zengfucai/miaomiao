@@ -752,7 +752,12 @@ public class OperationService {
         m.put("productCount", qLong("SELECT COUNT(*) FROM product_spu WHERE status = 'ON_SALE'"));
         m.put("orderCount", qLong("SELECT COUNT(*) FROM order_main"));
         m.put("paidOrderCount", qLong("SELECT COUNT(*) FROM order_main WHERE paid_at IS NOT NULL"));
-        m.put("gmv", qDec("SELECT COALESCE(SUM(paid_amount - refunded_amount),0) FROM order_main WHERE paid_at IS NOT NULL"));
+        // 与数据看板统一：GMV 按订单项商品成交额统计，不含运费
+        m.put("gmv", qDec("""
+                SELECT COALESCE(SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)),0)
+                FROM order_item oi JOIN order_main o ON o.id = oi.order_id
+                WHERE o.paid_at IS NOT NULL
+                """));
         m.put("refundAmount", qDec("SELECT COALESCE(SUM(amount),0) FROM refund_record WHERE status = 'SUCCESS'"));
         m.put("commissionAmount", qDec("SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission"));
         m.put("reviewCount", qLong("SELECT COUNT(*) FROM product_review"));
@@ -762,8 +767,9 @@ public class OperationService {
         LocalDate today = LocalDate.now();
         m.put("todayOrderCount", jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_main WHERE paid_at >= ?", Long.class, today.atStartOfDay()));
         m.put("todayGmv", jdbcTemplate.queryForObject("""
-                SELECT COALESCE(SUM(paid_amount - refunded_amount),0) FROM order_main
-                WHERE paid_at >= ? AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
+                SELECT COALESCE(SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)),0)
+                FROM order_item oi JOIN order_main o ON o.id = oi.order_id
+                WHERE o.paid_at >= ? AND o.status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
                 """, BigDecimal.class, today.atStartOfDay()));
         m.put("topSpu", jdbcTemplate.queryForList("""
                 SELECT oi.spu_id AS spuId, p.name AS spuName,

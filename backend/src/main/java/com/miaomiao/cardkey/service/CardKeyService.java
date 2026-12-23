@@ -203,8 +203,9 @@ public class CardKeyService {
         if (spu == null) {
             throw new BusinessException("商品不存在");
         }
-        if (!"VIRTUAL".equals(spu.getProductType()) || !"CARD_KEY".equals(spu.getVirtualDeliveryType())) {
-            throw new BusinessException("仅虚拟商品且交付方式为卡密的商品支持卡密库存");
+        if (!"VIRTUAL".equals(spu.getProductType())
+                || (!"CARD_KEY".equals(spu.getVirtualDeliveryType()) && !"REDEEM_CODE".equals(spu.getVirtualDeliveryType()))) {
+            throw new BusinessException("仅虚拟商品且交付方式为卡密/兑换码的商品支持卡密库存");
         }
         return spu;
     }

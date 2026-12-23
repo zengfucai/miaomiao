@@ -28,6 +28,13 @@ public interface OrderSubMapper {
     @Update("UPDATE order_sub SET status = #{to} WHERE order_id = #{orderId} AND status = #{from}")
     int updateStatusByOrder(@Param("orderId") Long orderId, @Param("from") String from, @Param("to") String to);
 
+    @Update("""
+            UPDATE order_sub SET status = #{to}, completed_at = #{completedAt}
+            WHERE id = #{id} AND status = #{from}
+            """)
+    int updateStatusById(@Param("id") Long id, @Param("from") String from, @Param("to") String to,
+                         @Param("completedAt") java.time.LocalDateTime completedAt);
+
     @Update("UPDATE order_sub SET status = #{to} WHERE order_id = #{orderId}")
     int forceStatusByOrder(@Param("orderId") Long orderId, @Param("to") String to);
 }

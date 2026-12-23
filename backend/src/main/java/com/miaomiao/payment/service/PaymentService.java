@@ -139,7 +139,8 @@ public class PaymentService {
         List<OrderItem> items = orderItemMapper.listByOrderId(order.getId());
         for (OrderItem item : items) {
             inventoryService.confirmByRef("ORDER_ITEM", item.getId());
-            if ("VIRTUAL".equals(item.getProductType()) && "CARD_KEY".equals(item.getVirtualDeliveryType())) {
+            if ("VIRTUAL".equals(item.getProductType())
+                    && ("CARD_KEY".equals(item.getVirtualDeliveryType()) || "REDEEM_CODE".equals(item.getVirtualDeliveryType()))) {
                 if (orderCardMapper.countByOrderItem(item.getId()) > 0) continue;
                 List<CardKey> cards = cardKeyService.allocateMany(item.getSkuId(), item.getQuantity(),
                         "ORDER_ITEM", item.getId());
@@ -168,10 +169,28 @@ public class PaymentService {
                     item.getQuantity(), item.getSpuId());
         }
         log(order.getId(), fromStatus, "PAID", operatorType, operatorId, remark);
+        // 纯虚拟子订单（卡密/兑换码/数字文件/会员）支付即交付完成，不再进入待发货。
+        Map<Long, List<OrderItem>> bySub = new LinkedHashMap<>();
+        for (OrderItem item : items) bySub.computeIfAbsent(item.getSubOrderId(), k -> new java.util.ArrayList<>()).add(item);
+        boolean allVirtualOrder = !items.isEmpty();
+        for (Map.Entry<Long, List<OrderItem>> entry : bySub.entrySet()) {
+            boolean allVirtual = entry.getValue().stream().allMatch(it -> "VIRTUAL".equals(it.getProductType()));
+            if (allVirtual) {
+                orderSubMapper.updateStatusById(entry.getKey(), "PAID", "COMPLETED", paidAt);
+            } else {
+                allVirtualOrder = false;
+            }
+        }
+        if (allVirtualOrder) {
+            fulfillmentService.recomputeMainStatus(order.getId(), "SYSTEM", null, "虚拟商品支付成功，已自动交付并完成订单");
+        }
         financeService.onOrderPaid(order, items);
         invoiceService.generateForPaidOrder(order);
         operationService.notify(order.getUserId(), "PAYMENT", "订单支付成功",
-                "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，商家将尽快发货", "ORDER", order.getId());
+                allVirtualOrder
+                        ? "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，卡密/虚拟内容已发放，请到订单详情查看并复制使用"
+                        : "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，商家将尽快发货",
+                "ORDER", order.getId());
     }
 
     private void log(Long orderId, String from, String to, String operatorType, Long operatorId, String remark) {

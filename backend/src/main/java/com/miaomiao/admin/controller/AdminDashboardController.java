@@ -29,19 +29,31 @@ public class AdminDashboardController {
         Map<String, Object> result = new LinkedHashMap<>();
         String paidStatuses = "('PAID','SHIPPED','COMPLETED','REFUNDED')";
 
+        // 看板统一按商品成交额口径：只统计订单项商品金额（扣除优惠券与退款），不含运费
         Map<String, Object> total = jdbc.queryForMap("""
-                SELECT COUNT(*) AS orderCount,
-                       COALESCE(SUM(paid_amount),0) AS paidAmount,
-                       COALESCE(SUM(refunded_amount),0) AS refundedAmount,
-                       COALESCE(SUM(paid_amount - refunded_amount),0) AS netSales
-                FROM order_main WHERE paid_at IS NOT NULL AND status IN %s
+                SELECT COUNT(DISTINCT o.id) AS orderCount,
+                       COALESCE(SUM(x.gross),0) AS paidAmount,
+                       COALESCE(SUM(x.refunded),0) AS refundedAmount,
+                       COALESCE(SUM(x.gross - x.refunded),0) AS netSales
+                FROM order_main o
+                JOIN (
+                    SELECT order_id, SUM(total_amount - COALESCE(coupon_amount,0)) AS gross,
+                           SUM(COALESCE(refunded_amount,0)) AS refunded
+                    FROM order_item GROUP BY order_id
+                ) x ON x.order_id = o.id
+                WHERE o.paid_at IS NOT NULL AND o.status IN %s
                 """.formatted(paidStatuses));
         Map<String, Object> today = jdbc.queryForMap("""
-                SELECT COUNT(*) AS orderCount,
-                       COALESCE(SUM(paid_amount - refunded_amount),0) AS netSales
-                FROM order_main
-                WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
-                  AND status IN %s
+                SELECT COUNT(DISTINCT o.id) AS orderCount,
+                       COALESCE(SUM(x.gross - x.refunded),0) AS netSales
+                FROM order_main o
+                JOIN (
+                    SELECT order_id, SUM(total_amount - COALESCE(coupon_amount,0)) AS gross,
+                           SUM(COALESCE(refunded_amount,0)) AS refunded
+                    FROM order_item GROUP BY order_id
+                ) x ON x.order_id = o.id
+                WHERE o.paid_at >= CURDATE() AND o.paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                  AND o.status IN %s
                 """.formatted(paidStatuses));
         int orderCount = ((Number) total.get("orderCount")).intValue();
         BigDecimal netSales = dec(total.get("netSales"));
@@ -62,13 +74,14 @@ public class AdminDashboardController {
         overview.put("newUsers7d", count("SELECT COUNT(*) FROM sys_user WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)"));
         overview.put("pendingAftersales", count("SELECT COUNT(*) FROM aftersale WHERE status IN ('PENDING','PLATFORM')"));
         overview.put("onSaleProducts", count("SELECT COUNT(*) FROM product_spu WHERE status = 'ON_SALE'"));
-        // 统一财务口径：GMV=已支付实付总额；净GMV=实付-退款；佣金=订单佣金净额；今日仅统计已支付订单
+        // 统一财务口径：GMV=已支付商品金额（不含运费）；净GMV=商品金额-商品退款；佣金=订单佣金净额
         overview.put("totalGmv", paid);
         overview.put("netGmv", netSales);
         overview.put("todayGmv", dec(jdbc.queryForObject("""
-                SELECT COALESCE(SUM(paid_amount - refunded_amount),0) FROM order_main
-                WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
-                  AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
+                SELECT COALESCE(SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)),0)
+                FROM order_item oi JOIN order_main o ON o.id = oi.order_id
+                WHERE o.paid_at >= CURDATE() AND o.paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                  AND o.status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
                 """, BigDecimal.class)));
         overview.put("totalCommission", dec(jdbc.queryForObject("""
                 SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission
@@ -78,11 +91,11 @@ public class AdminDashboardController {
         // 近 14 天成交趋势（补齐无成交日期）
         Map<LocalDate, Map<String, Object>> trendMap = new HashMap<>();
         List<Map<String, Object>> rawTrend = jdbc.queryForList("""
-                SELECT DATE(paid_at) AS d, COUNT(*) AS orders,
-                       COALESCE(SUM(paid_amount - refunded_amount),0) AS sales
-                FROM order_main
-                WHERE paid_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY) AND status IN %s
-                GROUP BY DATE(paid_at)
+                SELECT DATE(o.paid_at) AS d, COUNT(DISTINCT o.id) AS orders,
+                       COALESCE(SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)),0) AS sales
+                FROM order_main o JOIN order_item oi ON oi.order_id = o.id
+                WHERE o.paid_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY) AND o.status IN %s
+                GROUP BY DATE(o.paid_at)
                 """.formatted(paidStatuses));
         for (Map<String, Object> r : rawTrend) trendMap.put(toLocalDate(r.get("d")), r);
         List<Map<String, Object>> trend = new ArrayList<>();

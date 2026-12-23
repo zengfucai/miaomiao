@@ -476,6 +476,9 @@ export const orderApi = {
   detail (id) {
     return http.get(`/orders/${id}`)
   },
+  invoiceFile (id, invoiceId, download = 0) {
+    return http.get(`/orders/${id}/invoice/${invoiceId}/view`, { params: { download }, responseType: 'blob' })
+  },
   logisticsTrack (orderId, deliveryId) {
     return http.get(`/orders/${orderId}/deliveries/${deliveryId}/track`)
   },

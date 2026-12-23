@@ -96,6 +96,31 @@ async function guideRechargeWallet () {
 const invoiceVisible = ref(false)
 const invoiceSubmitting = ref(false)
 const invoiceForm = reactive({ title: '', taxNo: '', email: '' })
+const invoiceFileLoading = ref(null)
+async function openInvoiceFile (row, download = 0) {
+  if (invoiceFileLoading.value) return
+  invoiceFileLoading.value = row.id
+  try {
+    const blob = await orderApi.invoiceFile(order.value.id, row.id, download)
+    const url = URL.createObjectURL(new Blob([blob], { type: 'text/html;charset=utf-8' }))
+    if (download) {
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `发票-${row.invoiceNo || row.id}.html`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      ElMessage.success('发票文件已下载，可用浏览器打开后另存为 PDF')
+    } else {
+      window.open(url, '_blank')
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  } catch (e) {
+    ElMessage.error(e?.message || '发票文件获取失败')
+  } finally {
+    invoiceFileLoading.value = null
+  }
+}
 function openInvoice () {
   invoiceForm.title = store.user?.nickname || store.user?.username || ''
   invoiceForm.taxNo = ''
@@ -283,7 +308,20 @@ async function submitReview () {
   }
 }
 
-const meta = computed(() => statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '单', desc: '' })
+const virtualOnly = computed(() => {
+  const subs = order.value?.subOrders || []
+  const items = subs.flatMap((s) => s.items || [])
+  return items.length > 0 && items.every((it) => it.productType === 'VIRTUAL')
+})
+function subIsVirtual (sub) {
+  return (sub.items || []).length > 0 && (sub.items || []).every((it) => it.productType === 'VIRTUAL')
+}
+const meta = computed(() => {
+  if (order.value?.status === 'COMPLETED' && virtualOnly.value) {
+    return { text: '已完成', type: 'success', icon: '成', desc: '卡密/虚拟内容已发放，请在本页复制使用；如有问题可联系店铺客服。' }
+  }
+  return statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '单', desc: '' }
+})
 const remaining = computed(() => {
   if (!order.value || order.value.status !== 'PENDING_PAYMENT' || !deadline.value) return 0
   return Math.max(0, Math.floor((deadline.value - nowTs.value) / 1000))
@@ -562,8 +600,8 @@ onBeforeUnmount(() => {
 
       <div class="detail-grid">
         <div class="detail-main">
-          <!-- 收货信息 -->
-          <div class="mm-card">
+          <!-- 收货信息（纯虚拟商品无需收货地址） -->
+          <div v-if="!virtualOnly" class="mm-card">
             <h2 class="section-title"> 收货信息</h2>
             <div class="receiver-box">
               <div class="receiver-line">
@@ -590,7 +628,7 @@ onBeforeUnmount(() => {
                 <div class="sub-head-right">
                   <el-tag size="small" effect="plain" round>{{ sub.statusText }}</el-tag>
                   <el-button
-                    v-if="sub.status === 'PAID'"
+                    v-if="sub.status === 'PAID' && !subIsVirtual(sub)"
                     size="small"
                     round
                     plain
@@ -620,7 +658,7 @@ onBeforeUnmount(() => {
                       <span v-if="specText(item.spec)">{{ specText(item.spec) }}</span>
                       <span v-else class="mm-muted">默认规格</span>
                       <span v-if="item.productType === 'VIRTUAL'" class="virtual-chip">
-                        虚拟{{ item.virtualDeliveryType === 'CARD_KEY' ? ' · 卡密' : '' }}
+                        虚拟{{ item.virtualDeliveryType === 'CARD_KEY' ? ' · 卡密' : (item.virtualDeliveryType === 'REDEEM_CODE' ? ' · 兑换码' : '') }}
                       </span>
                     </div>
                   </div>
@@ -630,14 +668,14 @@ onBeforeUnmount(() => {
                 </div>
                 <!-- 已发放卡密 -->
                 <div v-if="item.cards && item.cards.length" class="cards-box">
-                  <div class="cards-label"> 已发放卡密（{{ item.cards.length }} 张）</div>
+                  <div class="cards-label"> 已发放{{ item.virtualDeliveryType === 'REDEEM_CODE' ? '兑换码' : '卡密' }}（{{ item.cards.length }} 张）</div>
                   <div v-for="c in item.cards" :key="c.id" class="card-row">
                     <code class="card-content">{{ c.cardContent }}</code>
-                    <el-button text size="small" :icon="CopyDocument" @click="copy(c.cardContent, '卡密')">复制</el-button>
+                    <el-button text size="small" :icon="CopyDocument" @click="copy(c.cardContent, item.virtualDeliveryType === 'REDEEM_CODE' ? '兑换码' : '卡密')">复制</el-button>
                   </div>
                 </div>
-                <!-- 虚拟商品交付内容 -->
-                <div v-if="item.virtualDelivery" class="virtual-box">
+                <!-- 虚拟商品交付内容（卡密/兑换码已在上方逐条展示） -->
+                <div v-if="item.virtualDelivery && !(item.cards && item.cards.length)" class="virtual-box">
                   <div class="vb-label"> 虚拟商品已交付（{{ item.virtualDelivery.deliveredAt?.replace('T', ' ') }}）</div>
                   <div class="vb-content">{{ item.virtualDelivery.deliveryContent }}</div>
                 </div>
@@ -704,7 +742,8 @@ onBeforeUnmount(() => {
               <div class="sub-foot">
                 <span>货款 ¥{{ Number(sub.goodsAmount).toFixed(2) }}</span>
                 <span v-if="Number(sub.couponAmount) > 0" class="sub-discount">优惠券 ¥{{ Number(sub.couponAmount).toFixed(2) }}</span>
-                <span>运费 {{ Number(sub.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(sub.freightAmount).toFixed(2) }}</span>
+                <span v-if="!subIsVirtual(sub)">运费 {{ Number(sub.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(sub.freightAmount).toFixed(2) }}</span>
+                <span v-else class="mm-muted">虚拟商品 · 无需运费</span>
                 <span>小计 <b>¥{{ Number(sub.payableAmount).toFixed(2) }}</b></span>
               </div>
             </div>
@@ -734,7 +773,7 @@ onBeforeUnmount(() => {
           <div class="mm-card">
             <h2 class="section-title"> 金额明细</h2>
             <div class="amount-line"><span>商品总额</span><span>¥{{ Number(order.goodsAmount).toFixed(2) }}</span></div>
-            <div class="amount-line"><span>运费总额</span><span>{{ Number(order.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(order.freightAmount).toFixed(2) }}</span></div>
+            <div class="amount-line" v-if="!virtualOnly"><span>运费总额</span><span>{{ Number(order.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(order.freightAmount).toFixed(2) }}</span></div>
             <div v-if="Number(order.coupon?.discountAmount || 0) > 0" class="amount-line discount">
               <span>优惠券{{ order.coupon?.couponName ? '·' + order.coupon.couponName : '' }}</span>
               <span>- ¥{{ Number(order.coupon.discountAmount).toFixed(2) }}</span>
@@ -747,14 +786,36 @@ onBeforeUnmount(() => {
               <div v-if="order.paidAt"><span>支付时间</span><span>{{ order.paidAt.replace('T', ' ') }}</span></div>
               <div v-if="order.paymentMethod"><span>支付方式</span><span>{{ order.paymentMethodText }}</span></div>
             </div>
-            <div v-if="order.invoice && order.invoice.title" class="invoice-box">
-              <div class="inv-title">电子发票已申请</div>
+            <div v-if="order.invoiceList && order.invoiceList.length" class="invoice-box">
+              <div class="inv-title">电子发票 · {{ order.invoiceStatus === 'ISSUED' ? '已开具' : '商家开票中' }}</div>
+              <div v-for="inv in order.invoiceList" :key="inv.id" class="invoice-record">
+                <div class="inv-shop">
+                  <b>{{ inv.shopName }}</b>
+                  <el-tag size="small" :type="inv.status === 'ISSUED' ? 'success' : 'warning'" effect="plain">{{ inv.status === 'ISSUED' ? '已开具' : '待开票' }}</el-tag>
+                </div>
+                <div class="meta-lines">
+                  <div><span>发票抬头</span><span>{{ inv.title }}</span></div>
+                  <div v-if="inv.taxNo"><span>税号</span><span>{{ inv.taxNo }}</span></div>
+                  <div><span>发票号</span><span>{{ inv.invoiceNo || '商家开票后自动回填' }}</span></div>
+                  <div><span>金额</span><span>¥{{ Number(inv.amount || 0).toFixed(2) }}</span></div>
+                  <div v-if="inv.issuedAt"><span>开票时间</span><span>{{ inv.issuedAt }}</span></div>
+                </div>
+                <div v-if="inv.status === 'ISSUED'" class="inv-actions">
+                  <el-button size="small" plain :loading="invoiceFileLoading === inv.id" @click="openInvoiceFile(inv, 0)">查看发票</el-button>
+                  <el-button size="small" type="primary" plain :loading="invoiceFileLoading === inv.id" @click="openInvoiceFile(inv, 1)">下载发票</el-button>
+                </div>
+                <div v-else class="mm-muted inv-pending">商家开具后会自动回填发票号并通知您，无需重复申请。</div>
+              </div>
+            </div>
+            <div v-else-if="order.invoice && order.invoice.title" class="invoice-box">
+              <div class="inv-title">电子发票信息已提交</div>
               <div class="meta-lines">
                 <div><span>发票抬头</span><span>{{ order.invoice.title }}</span></div>
                 <div v-if="order.invoice.taxNo"><span>税号</span><span>{{ order.invoice.taxNo }}</span></div>
                 <div><span>接收邮箱</span><span>{{ order.invoice.email }}</span></div>
-                <div><span>申请时间</span><span>{{ formatTime(order.invoice.appliedAt) }}</span></div>
+                <div><span>提交时间</span><span>{{ formatTime(order.invoice.appliedAt) }}</span></div>
               </div>
+              <div class="mm-muted inv-pending">发票信息已随订单提交，支付成功后系统自动生成开票单，无需再次申请。</div>
             </div>
             <el-button v-else-if="['PAID','SHIPPED','COMPLETED'].includes(order.status)" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
           </div>
@@ -866,7 +927,11 @@ onBeforeUnmount(() => {
         <template v-else>
           预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asIncludesFreight">，未发货整单退款含实付运费 ¥{{ Number(asSub?.freightAmount || 0).toFixed(2) }}</span>）。<br />
           优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费，已发货退款仅退商品实付、运费按平台规则不退。<br />
-          {{ asForm.type === 'RETURN_REFUND' ? '商家同意后需填写退货物流，商家确认收货后退款。' : '商家同意后款项将退回您的喵币钱包。' }}
+          {{ asForm.type === 'RETURN_REFUND'
+            ? '提交后先由商家处理；商家同意后填写退货物流，签收后 48 小时未处理系统自动退款。'
+            : (asSub?.status === 'PAID'
+                ? '未发货仅退款提交后系统自动退款，无需商家同意。'
+                : '提交后按平台规则自动审核：小额仅退款自动到账；需商家处理的会在售后详情显示剩余时间。') }}
         </template>
       </div>
       <template #footer>
@@ -907,6 +972,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .invoice-box { margin-top: 14px; padding: 12px; border-radius: 10px; background: #fff7f2; border: 1px solid #ffe3d4; }
 .inv-title { font-weight: 700; margin-bottom: 6px; color: #ff6b35; }
+.invoice-record { padding: 10px 0; border-top: 1px dashed #f0d4c3; }
+.invoice-record:first-of-type { border-top: 0; padding-top: 2px; }
+.inv-shop { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.inv-actions { display: flex; gap: 8px; margin-top: 8px; }
+.inv-pending { margin-top: 8px; font-size: 12px; }
 
 .order-steps { display: flex; align-items: center; gap: 12px; padding: 16px 22px; margin-bottom: 14px; }
 .os-step { display: flex; align-items: center; gap: 8px; color: var(--mm-text-3); font-size: 14px; }

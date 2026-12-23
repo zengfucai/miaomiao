@@ -492,7 +492,8 @@ public class ProductService {
         detail.put("spu", spu);
         List<ProductSku> skus = productMapper.listSkusBySpu(spuId);
         List<Map<String, Object>> skuViews = new ArrayList<>();
-        boolean cardKey = "VIRTUAL".equals(spu.getProductType()) && "CARD_KEY".equals(spu.getVirtualDeliveryType());
+        boolean cardKey = "VIRTUAL".equals(spu.getProductType())
+                && ("CARD_KEY".equals(spu.getVirtualDeliveryType()) || "REDEEM_CODE".equals(spu.getVirtualDeliveryType()));
         for (ProductSku sku : skus) {
             if (!"ACTIVE".equals(sku.getStatus())) {
                 continue;
@@ -607,7 +608,7 @@ public class ProductService {
                 throw new BusinessException("数字文件交付必须填写文件存储标识");
             }
             spu.setVirtualDeliveryType(delivery);
-            spu.setAutoDelivery(Boolean.TRUE.equals(req.getAutoDelivery()) || "CARD_KEY".equals(delivery));
+            spu.setAutoDelivery(Boolean.TRUE.equals(req.getAutoDelivery()) || "CARD_KEY".equals(delivery) || "REDEEM_CODE".equals(delivery));
             spu.setVirtualFileUrl(blankToNull(req.getVirtualFileUrl()));
             req.setFreightTemplateId(null);
         }
@@ -762,21 +763,30 @@ public class ProductService {
 
         String manualReason = manualReviewReason(spu, shop);
         if (manualReason != null) {
-            productMapper.updateSpuStatus(spu.getId(), "PENDING_REVIEW", false, null);
+            productMapper.updateSpuStatus(spu.getId(), "PENDING_REVIEW", false, manualReason);
             productMapper.insertReview(systemReviewRecord(spu.getId(), "SUBMIT", "转人工审核：" + manualReason));
-            riskService.notifyShop(shop.getId(), "商品已发布，等待人工审核",
-                    "「" + spu.getName() + "」已提交：" + manualReason + "。审核通过后无需再次上架。", "PRODUCT", spu.getId());
+            riskService.notifyShop(shop.getId(), "商品已提交，等待人工复核",
+                    "「" + spu.getName() + "」暂不可售：" + manualReason + "。复核通过后会自动上架，无需再次提交。",
+                    "PRODUCT", spu.getId());
             return;
         }
         try {
             checkPublishable(spu);
         } catch (BusinessException e) {
-            productMapper.updateSpuStatus(spu.getId(), "PENDING_REVIEW", false, null);
+            productMapper.updateSpuStatus(spu.getId(), "PENDING_REVIEW", false, e.getMessage());
             productMapper.insertReview(systemReviewRecord(spu.getId(), "SUBMIT", "转人工审核：" + e.getMessage()));
+            riskService.notifyShop(shop.getId(), "商品已提交，等待人工复核",
+                    "「" + spu.getName() + "」暂不可售：" + e.getMessage() + "。复核通过后会自动上架。",
+                    "PRODUCT", spu.getId());
             return;
         }
         productMapper.updateSpuStatus(spu.getId(), "ON_SALE", true, null);
         productMapper.markOnSale(spu.getId());
+        if (spu.getDescription() == null || spu.getDescription().trim().length() < 20) {
+            riskService.recordException("PRODUCT_CONTENT_INCOMPLETE", "LOW", "商品描述过短待抽检",
+                    "商品「" + spu.getName() + "」已自动上架，但描述少于 20 字，请抽检商品信息完整性。",
+                    "PRODUCT", spu.getId(), shop.getId());
+        }
         String reason = "机器审核通过：标题/主图/价格/类目检查正常，系统自动上架";
         productMapper.insertReview(systemReviewRecord(spu.getId(), "AUTO_APPROVE", reason));
         auditService.record("PRODUCT_AUTO_APPROVE", "PRODUCT", spu.getId(),
@@ -833,9 +843,6 @@ public class ProductService {
                 + (spu.getDescription() == null ? "" : spu.getDescription())).toLowerCase();
         for (String word : AUTO_REVIEW_BLOCK_WORDS) {
             if (text.contains(word)) return "命中高风险经营词「" + word + "」";
-        }
-        if (spu.getDescription() == null || spu.getDescription().trim().length() < 20) {
-            return "商品描述不完整，需人工确认";
         }
         return null;
     }
@@ -1032,7 +1039,7 @@ public class ProductService {
                 throw new BusinessException("实体商品未配置运费模板，不能上架");
             }
             freightService.requireActiveTemplate(spu.getShopId(), spu.getFreightTemplateId());
-        } else if ("CARD_KEY".equals(spu.getVirtualDeliveryType())) {
+        } else if ("CARD_KEY".equals(spu.getVirtualDeliveryType()) || "REDEEM_CODE".equals(spu.getVirtualDeliveryType())) {
             List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId());
             boolean any = false;
             for (ProductSku sku : skus) {
@@ -1042,7 +1049,7 @@ public class ProductService {
                 }
             }
             if (!any) {
-                throw new BusinessException("卡密商品至少需要导入可用卡密后才能上架");
+                throw new BusinessException("卡密/兑换码商品至少需要导入可用库存后才能上架");
             }
         }
     }
@@ -1059,7 +1066,8 @@ public class ProductService {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("spu", spu);
         List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId());
-        boolean cardKey = "VIRTUAL".equals(spu.getProductType()) && "CARD_KEY".equals(spu.getVirtualDeliveryType());
+        boolean cardKey = "VIRTUAL".equals(spu.getProductType())
+                && ("CARD_KEY".equals(spu.getVirtualDeliveryType()) || "REDEEM_CODE".equals(spu.getVirtualDeliveryType()));
         List<Map<String, Object>> skuViews = new ArrayList<>();
         for (ProductSku sku : skus) {
             SkuInventory inv = inventoryMapper.findBySkuId(sku.getId());

@@ -102,7 +102,7 @@ const approveIsLarge = computed(() => !!approveRow.value && isLarge(approveRow.v
 const approveIsFinalReview = computed(() => approveRow.value?.status === 'FIRST_APPROVED')
 const approveSameAdmin = computed(() => approveIsFinalReview.value
   && approveRow.value?.firstReviewer != null
-  && Number(approveRow.value.firstReviewer) === Number(userStore.user?.id))
+  && Number(approveRow.value.firstReviewer) === Number(userStore.user?.userId))
 
 function openApprove (row) {
   approveRow.value = row
@@ -134,8 +134,8 @@ async function submitApprove () {
         isFinalReview
           ? (approveSameAdmin.value
               ? `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），本站仅一名超管，将通过本人密码二次确认后终审并入账 ¥${fmt(raw)}。`
-              : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），终审通过后将立即入账 ¥${fmt(raw)}。终审人不能与首审人相同。`)
-          : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}）。本次仅完成首审，不会立即入账，还需另一名超级管理员终审。请确认已核对真实到账记录。`,
+              : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），终审通过后将立即入账 ¥${fmt(raw)}。单超管站点需输入当前账号密码完成二次确认。`)
+          : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}）。本次仅完成首审，不会立即入账；单超管站点随后由当前超管输入密码完成终审。请确认已核对真实到账记录。`,
         isFinalReview ? '大额充值终审确认' : '大额充值首审确认',
         { type: 'warning', confirmButtonText: isFinalReview ? '确认终审入账' : '确认首审', cancelButtonText: '取消' }
       )
@@ -152,7 +152,7 @@ async function submitApprove () {
       remark: approveForm.remark,
       adminPassword: approveSameAdmin.value ? approveForm.adminPassword : undefined
     })
-    if (res?.status === 'FIRST_APPROVED') ElMessage.success('已完成首审，等待另一名超级管理员终审后才会入账')
+    if (res?.status === 'FIRST_APPROVED') ElMessage.success('已完成首审，待当前超管输入密码终审后入账')
     else ElMessage.success(`审核通过，已按 ¥${fmt(raw)} 入账`)
     approveDialog.value = false
     await refreshAfterAction()
@@ -290,7 +290,7 @@ onMounted(load)
     <div class="page-head">
       <div>
         <h2>喵币充值审核</h2>
-        <p class="sub">只认真实到账记录：按实际到账金额批准入账；转账备注/流水号全局唯一核销；大额充值（≥ ¥500）首审后须另一名超级管理员终审，终审通过才入账。</p>
+        <p class="sub">只认真实到账记录：按实际到账金额批准入账；转账备注/流水号全局唯一核销；大额充值（≥ ¥500）首审后由当前超管输入密码二次确认终审，终审通过才入账。</p>
       </div>
       <div class="head-actions">
         <el-button :loading="refreshing" @click="refreshAfterAction">刷新</el-button>
@@ -410,11 +410,11 @@ onMounted(load)
               本站仅一名超级管理员：请输入当前账号密码完成二次确认，通过后立即入账，审计日志会记录“同人二次确认”。
             </template>
             <template v-else>
-              大额充值终审：仅超级管理员可提交，且终审人不能与首审人相同；通过后立即入账{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权终审' }}
+              大额充值终审：仅超级管理员可提交；单超管站点输入当前账号密码完成二次确认，通过后立即入账{{ isSuperAdmin ? '' : '，当前账号无权终审' }}
             </template>
           </template>
           <template v-else>
-            大额充值首审：本次只记录复核人，不会立即入账；之后必须由另一名超级管理员终审（单超管站点由同一超管输密码二次确认）。
+            大额充值首审：本次只记录复核人，不会立即入账；随后由当前超管输入账号密码完成二次确认终审。
           </template>
         </div>
       </div>

@@ -22,7 +22,7 @@ const router = useRouter()
 
 const statusMap = {
   DRAFT: { label: '草稿', type: 'info' },
-  PENDING_REVIEW: { label: '人工复核中（旧版不影响）', type: 'warning' },
+  PENDING_REVIEW: { label: '人工复核中 · 暂不可售', type: 'warning' },
   APPROVED: { label: '已通过待上架', type: 'success' },
   ON_SALE: { label: '销售中', type: 'success' },
   OFF_SALE: { label: '已下架', type: 'info' },
@@ -40,8 +40,8 @@ const lowStockCount = computed(() => list.value.filter((r) => stockLeft(r) <= 5)
 
 function stockLeft (row) {
   const skus = Array.isArray(row?.skus) ? row.skus : []
-  if (!skus.length) return Number(row?.stockAvailable ?? row?.stock ?? 0)
-  return skus.reduce((sum, s) => sum + Number(s.stockAvailable ?? s.stock ?? 0), 0)
+  if (!skus.length) return Number(row?.stockAvailable ?? row?.available ?? 0)
+  return skus.reduce((sum, s) => sum + Number(s.stockAvailable ?? s.available ?? 0), 0)
 }
 function onSelectionChange (rows) { selectedRows.value = rows }
 function selectableForPublish (row) { return row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status) }
@@ -560,7 +560,7 @@ const cardImporting = ref(false)
 const cardStatus = ref('')
 
 function isCardProduct (row) {
-  return row.productType === 'VIRTUAL' && row.virtualDeliveryType === 'CARD_KEY'
+  return row.productType === 'VIRTUAL' && ['CARD_KEY', 'REDEEM_CODE'].includes(row.virtualDeliveryType)
 }
 
 async function openCards (row) {
@@ -593,7 +593,7 @@ async function importCards () {
     const res = await cardApi.importCards(shopId.value, cardProduct.value.id, cardSkuId.value, cardInput.value)
     ElMessage.success(`导入 ${res.imported} 条，重复跳过 ${res.duplicated} 条`)
     cardInput.value = ''
-    await loadCards()
+    await Promise.all([loadCards(), load()])
   } finally {
     cardImporting.value = false
   }
@@ -647,7 +647,7 @@ onMounted(async () => {
         class="stock-alert"
         type="info"
         :closable="false"
-        title="发布即上架：通过机器审核后立即开卖；新商家前 3 件商品会同步进入平台抽检，不影响销售，无需再点“上架”。"
+        title="发布即上架：通过机器审核后立即开卖，无需再点“上架”。新商家前 3 件实体商品同步进入平台抽检，不影响销售；虚拟/卡密、敏感类目、高价商品首次可能人工复核，复核期间暂不可售，商品列表会标注具体原因。"
       />
 
       <el-alert
@@ -673,14 +673,14 @@ onMounted(async () => {
             <div v-for="s in row.skus" :key="s.id" class="sku-line">
               {{ s.skuCode }}：￥{{ s.price }}
               <el-tag v-if="s.status === 'DISABLED'" size="small" type="info">停用</el-tag>
-              <el-tag v-if="Number(s.stockAvailable ?? s.stock ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.stock ?? 0) }}</el-tag>
+              <el-tag v-if="Number(s.stockAvailable ?? s.available ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.available ?? 0) }}</el-tag>
             </div>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="120">
           <template #default="{ row }">
             <el-tag :type="statusMap[row.status]?.type" size="small">{{ statusMap[row.status]?.label || row.status }}</el-tag>
-            <div v-if="row.status === 'REJECTED' && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
+            <div v-if="['REJECTED', 'PENDING_REVIEW'].includes(row.status) && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="300">
@@ -718,9 +718,9 @@ onMounted(async () => {
           <div v-for="s in row.skus" :key="s.id" class="sku-line">
             {{ s.skuCode }}：￥{{ s.price }}
             <el-tag v-if="s.status === 'DISABLED'" size="small" type="info">停用</el-tag>
-            <el-tag v-if="Number(s.stockAvailable ?? s.stock ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.stock ?? 0) }}</el-tag>
+            <el-tag v-if="Number(s.stockAvailable ?? s.available ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.available ?? 0) }}</el-tag>
           </div>
-          <div v-if="row.status === 'REJECTED' && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
+          <div v-if="['REJECTED', 'PENDING_REVIEW'].includes(row.status) && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
           <div class="product-card-actions">
             <el-button v-if="['DRAFT', 'REJECTED', 'APPROVED', 'OFF_SALE', 'ON_SALE'].includes(row.status)" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="['DRAFT', 'REJECTED'].includes(row.status) || (row.status === 'OFF_SALE' && !row.approved)" link type="primary" @click="doSubmit(row)">发布/重新提交</el-button>

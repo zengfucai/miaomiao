@@ -279,7 +279,7 @@ public class WalletService {
                     "rechargeNo=" + order.getRechargeNo() + ", firstReviewer=" + adminId + ", approver=" + adminId,
                     WebUtils.currentIp());
             RechargeOrder first = walletMapper.findRechargeById(rechargeId);
-            first.setReviewRemark("已由管理员 #" + adminId + " 首审，等待另一名超级管理员终审");
+            first.setReviewRemark("已由管理员 #" + adminId + " 首审，待终审（单超管站点由本人输入密码二次确认）");
             return first;
         }
         boolean sameAdminConfirmed = false;

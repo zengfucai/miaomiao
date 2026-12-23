@@ -125,7 +125,6 @@ public class OrderService {
             throw new BusinessException("下单过于频繁，请稍后再试");
         }
         Long addressId = parseLong(body == null ? null : body.get("addressId"));
-        UserAddress address = addressService.requireOwned(userId, addressId);
         String buyerRemark = body.get("buyerRemark") == null ? null : body.get("buyerRemark").toString().trim();
         if (buyerRemark != null && buyerRemark.isEmpty()) buyerRemark = null;
         if (buyerRemark != null && buyerRemark.length() > 255) {
@@ -133,11 +132,19 @@ public class OrderService {
         }
         List<Long> itemIds = parseIds(body.get("itemIds"));
         List<CartItem> items = resolveCheckoutItems(userId, itemIds);
+        boolean virtualOnly = !items.isEmpty()
+                && items.stream().allMatch(ci -> "VIRTUAL".equals(ci.getProductType()));
+        UserAddress address = null;
+        if (addressId != null) {
+            address = addressService.requireOwned(userId, addressId);
+        } else if (!virtualOnly) {
+            throw new BusinessException("请选择收货地址");
+        }
         String rawDelivery = body.get("deliveryMethod") == null ? "EXPRESS" : body.get("deliveryMethod").toString().trim().toUpperCase();
         String deliveryMethod = List.of("EXPRESS", "EXPRESS_FAST", "PICKUP").contains(rawDelivery) ? rawDelivery : "EXPRESS";
-        List<ShopGroup> groups = groupAndCalculate(items, address.getProvinceCode());
-        if ("PICKUP".equals(deliveryMethod)) {
-            // 上门自提不产生运费
+        List<ShopGroup> groups = groupAndCalculate(items, address == null ? null : address.getProvinceCode());
+        if ("PICKUP".equals(deliveryMethod) || virtualOnly) {
+            // 上门自提、纯虚拟商品不产生运费
             for (ShopGroup g : groups) g.freightAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
 
@@ -168,8 +175,8 @@ public class OrderService {
         payable = payable.subtract(couponDiscount).setScale(2, RoundingMode.HALF_UP);
         if (payable.compareTo(new BigDecimal("0.01")) < 0) payable = new BigDecimal("0.01");
 
-        String region = joinRegion(address.getProvince(), address.getCity(), address.getDistrict());
-        String fullAddress = region + " " + address.getDetail();
+        String region = address == null ? "虚拟商品" : joinRegion(address.getProvince(), address.getCity(), address.getDistrict());
+        String fullAddress = address == null ? "无需收货地址" : region + " " + address.getDetail();
 
         OrderMain order = new OrderMain();
         order.setOrderNo(generateOrderNo());
@@ -179,9 +186,9 @@ public class OrderService {
         order.setFreightAmount(totalFreight);
         order.setPayableAmount(payable);
         order.setPaidAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
-        order.setReceiverName(address.getReceiverName());
-        order.setReceiverPhone(address.getPhone());
-        order.setReceiverProvinceCode(address.getProvinceCode());
+        order.setReceiverName(address == null ? "虚拟商品" : address.getReceiverName());
+        order.setReceiverPhone(address == null ? "-" : address.getPhone());
+        order.setReceiverProvinceCode(address == null ? "OTHER" : address.getProvinceCode());
         order.setReceiverRegion(region);
         order.setReceiverAddress(fullAddress);
         order.setBuyerRemark(buyerRemark);
@@ -221,8 +228,8 @@ public class OrderService {
             if (subPayable.compareTo(new BigDecimal("0.01")) < 0) subPayable = new BigDecimal("0.01");
             sub.setPayableAmount(subPayable);
             sub.setCouponAmount(subDiscount.setScale(2, RoundingMode.HALF_UP));
-            sub.setReceiverName(address.getReceiverName());
-            sub.setReceiverPhone(address.getPhone());
+            sub.setReceiverName(address == null ? "虚拟商品" : address.getReceiverName());
+            sub.setReceiverPhone(address == null ? "-" : address.getPhone());
             sub.setReceiverRegion(region);
             sub.setReceiverAddress(fullAddress);
             sub.setBuyerRemark(buyerRemark);
@@ -919,7 +926,8 @@ public class OrderService {
                 iv.put("aftersales", aftersalesByItem.getOrDefault(it.getId(), List.of()));
                 iv.put("canApplyAftersale", Set.of("PAID", "SHIPPED", "COMPLETED").contains(s.getStatus())
                         && refundedQty + activeAftersaleQty(aftersalesByItem.getOrDefault(it.getId(), List.of())) < it.getQuantity()
-                        && !("VIRTUAL".equals(it.getProductType()) && "CARD_KEY".equals(it.getVirtualDeliveryType())));
+                        && !("VIRTUAL".equals(it.getProductType())
+                        && ("CARD_KEY".equals(it.getVirtualDeliveryType()) || "REDEEM_CODE".equals(it.getVirtualDeliveryType()))));
                 ivs.add(iv);
             }
             sv.put("items", ivs);

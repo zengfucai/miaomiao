@@ -48,8 +48,8 @@
           <el-table-column label="操作" width="230" fixed="right">
             <template #default="{ row }">
               <template v-if="row.status === 'OPEN'">
-                <el-button v-if="row.targetType === 'PRODUCT'" link type="success" @click="resolve(row, 'RESTORE')">恢复商品</el-button>
-                <el-button v-if="row.targetType === 'PRODUCT'" link type="danger" @click="resolve(row, 'DELIST')">下架商品</el-button>
+                <el-button v-if="isProductTarget(row)" link type="success" @click="resolve(row, 'RESTORE')">恢复商品</el-button>
+                <el-button v-if="isProductTarget(row)" link type="danger" @click="resolve(row, 'DELIST')">下架商品</el-button>
                 <el-button v-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
                 <el-button v-if="row.targetType === 'SHOP'" link type="danger" @click="resolve(row, 'CLOSE')">关闭店铺</el-button>
                 <el-button link type="primary" @click="resolve(row, 'DISMISS')">标记处理</el-button>
@@ -94,7 +94,9 @@
           <el-table-column label="处理" width="220" fixed="right">
             <template #default="{ row }">
               <template v-if="row.status === 'PENDING'">
-                <el-button link type="success" @click="handleAppeal(row, true)">通过并恢复</el-button>
+                <el-button link type="success" @click="handleAppeal(row, true)">
+                  {{ row.targetType === 'PRODUCT' ? '通过并恢复商品' : (row.targetType === 'SHOP' ? '通过并恢复店铺' : '通过并恢复') }}
+                </el-button>
                 <el-button link type="danger" @click="handleAppeal(row, false)">驳回</el-button>
               </template>
               <span v-else class="muted">{{ row.resultRemark || '已处理' }}</span>
@@ -144,6 +146,10 @@ async function loadReports () {
 async function loadAppeals () {
   loading.value = true
   try { appeals.value = await riskApi.appeals({}) } finally { loading.value = false }
+}
+
+function isProductTarget (row) {
+  return row?.targetType === 'PRODUCT' || String(row?.type || '').startsWith('PRODUCT')
 }
 
 function loadTab () {

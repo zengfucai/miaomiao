@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { shopFinanceApi } from '../../api'
@@ -139,6 +139,11 @@ async function submitWithdraw () {
   }
 }
 
+let refreshTimer = null
+function refreshMoneyState () {
+  if (document.hidden) return
+  Promise.all([loadAccount(), loadWithdrawals(), loadLedger()]).catch(() => {})
+}
 onMounted(async () => {
   try {
     await loadAll()
@@ -148,6 +153,14 @@ onMounted(async () => {
       router.replace(`/merchant/shops/${shopId.value}`)
     }
   }
+  window.addEventListener('focus', refreshMoneyState)
+  document.addEventListener('visibilitychange', refreshMoneyState)
+  refreshTimer = setInterval(refreshMoneyState, 15000)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', refreshMoneyState)
+  document.removeEventListener('visibilitychange', refreshMoneyState)
+  if (refreshTimer) clearInterval(refreshTimer)
 })
 </script>
 

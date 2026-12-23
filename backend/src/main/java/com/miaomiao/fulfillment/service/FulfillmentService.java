@@ -292,7 +292,7 @@ public class FulfillmentService {
                     String url = fulfillmentMapper.findVirtualFileUrl(it.getSpuId());
                     content = (url == null || url.isBlank()) ? "数字内容已发放，请前往店铺页面获取" : url;
                 }
-                case "REDEEM_CODE" -> content = "兑换码已发放，请在订单详情联系店铺客服获取兑换方式";
+                case "REDEEM_CODE" -> content = "兑换码已发放，请在订单详情复制使用";
                 case "MEMBERSHIP" -> content = "会员权益已自动开通并绑定至当前账号";
                 default -> content = "虚拟商品已自动交付，请按商品说明使用或联系店铺客服";
             }

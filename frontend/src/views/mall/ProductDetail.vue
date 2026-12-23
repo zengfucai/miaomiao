@@ -99,6 +99,34 @@ const reviewPage = ref(1)
 const reportVisible = ref(false)
 const reportSubmitting = ref(false)
 const reportForm = reactive({ reason: '商品信息虚假', detail: '' })
+function openReport () {
+  reportForm.reason = '商品信息虚假'
+  reportForm.detail = ''
+  reportVisible.value = true
+}
+async function submitReport () {
+  const detailText = reportForm.detail.trim()
+  if (detailText.length < 2) {
+    ElMessage.warning('请填写至少 2 个字的举报说明')
+    return
+  }
+  if (reportSubmitting.value) return
+  reportSubmitting.value = true
+  try {
+    await reportApi.create({
+      targetType: 'PRODUCT',
+      targetId: Number(spu.value?.id || route.params.id),
+      reason: reportForm.reason,
+      detail: detailText
+    })
+    reportVisible.value = false
+    ElMessage.success('举报已提交，平台会核查处理，结果可在消息中心查看')
+  } catch (e) {
+    ElMessage.error(e?.message || '举报提交失败，请稍后再试')
+  } finally {
+    reportSubmitting.value = false
+  }
+}
 const reviewSize = 5
 const reviewLoading = ref(false)
 const reviewFilter = ref('all')

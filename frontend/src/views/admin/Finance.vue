@@ -11,7 +11,7 @@ const loading = ref(true)
 const exporting = ref('')
 
 const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' }, FROZEN: { label: '冻结中', type: 'danger' } }
-const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
+const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAYABLE: { label: '待打款（自动通过）', type: 'success' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
 const commissionStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, WAIVED: { label: '已冲销', type: 'info' } }
 const ledgerTypes = {
   SETTLEMENT_INCOME: '结算入账',
@@ -258,7 +258,7 @@ onMounted(loadAll)
       <div class="page-head">
         <div>
           <h2 class="mm-title">平台财务中心</h2>
-          <div class="mm-muted">统一口径：GMV=已支付订单实付总额，净 GMV=实付-退款，佣金按 5% 默认规则净额计算。支付即生成待结算；确认收货/虚拟交付后系统自动结算，无需人工逐单审批；售后纠纷自动冻结，管理员只处理冻结异常单。</div>
+          <div class="mm-muted">财务口径：结算金额=货款+运费-退款；数据看板 GMV 按商品成交额（不含运费）展示。佣金按 5% 默认规则净额计算。支付即生成待结算；确认收货/虚拟交付后系统自动结算，无需人工逐单审批；售后纠纷自动冻结，管理员只处理冻结异常单。</div>
         </div>
         <el-button @click="loadAll">刷新数据</el-button>
       </div>
@@ -369,6 +369,7 @@ onMounted(loadAll)
           <div class="toolbar">
             <el-select v-model="withdrawals.status" clearable placeholder="全部状态" style="width: 140px" @change="withdrawals.page = 1; loadWithdrawals()">
               <el-option label="待审核" value="PENDING" />
+              <el-option label="待打款（自动通过）" value="PAYABLE" />
               <el-option label="已打款" value="PAID" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
@@ -396,7 +397,7 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column label="操作" width="150">
               <template #default="{ row }">
-                <template v-if="row.status === 'PENDING'">
+                <template v-if="row.status === 'PENDING' || row.status === 'PAYABLE'">
                   <el-button link type="primary" @click="approveWithdrawal(row)">通过并打款</el-button>
                   <el-button link type="danger" @click="rejectWithdrawal(row)">驳回</el-button>
                 </template>

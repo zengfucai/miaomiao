@@ -41,7 +41,9 @@ const selectedCouponId = ref(null)
 // 支付方式：当前开放喵币支付
 const payMethod = ref('WALLET')
 const payMethods = [
-  { key: 'WALLET', name: '喵币支付', icon: '币', desc: '1 喵币 = 1 元，余额直接抵扣' }
+  { key: 'WALLET', name: '喵币支付', icon: '币', desc: '1 喵币 = 1 元，余额直接抵扣' },
+  { key: 'WECHAT', name: '微信支付', icon: '微', desc: '预留入口，暂未开放', disabled: true },
+  { key: 'ALIPAY', name: '支付宝', icon: '支', desc: '预留入口，暂未开放', disabled: true }
 ]
 const walletBalance = ref(0)
 const walletLoading = ref(false)
@@ -141,6 +143,8 @@ const itemIds = computed(() => {
 })
 
 const shops = computed(() => preview.value?.shops || [])
+const allVirtual = computed(() => shops.value.length > 0
+  && shops.value.every((shop) => (shop.items || []).length > 0 && (shop.items || []).every((item) => item.virtual)))
 const selectedAddress = computed(() => addresses.value.find((a) => a.id === selectedAddressId.value) || null)
 
 function specText (spec) {
@@ -211,11 +215,12 @@ async function onAddressSaved (saved) {
     await loadPreview()
   } else {
     await loadAddresses()
+    await loadPreview()
   }
 }
 
 async function submitOrder () {
-  if (!selectedAddress.value) {
+  if (!allVirtual.value && !selectedAddress.value) {
     ElMessage.warning('请先选择或新增收货地址')
     return
   }
@@ -237,9 +242,9 @@ async function submitOrder () {
   submitting.value = true
   try {
     const payload = {
-      addressId: selectedAddressId.value,
+      addressId: allVirtual.value ? undefined : selectedAddressId.value,
       buyerRemark: buyerRemark.value.trim() || undefined,
-      deliveryMethod: deliveryMethod.value,
+      deliveryMethod: allVirtual.value ? 'EXPRESS' : deliveryMethod.value,
       userCouponId: selectedCouponId.value || undefined,
       invoiceTitle: invoiceEnabled.value ? invoiceTitle.value.trim() : undefined,
       invoiceTaxNo: invoiceEnabled.value ? (invoiceTaxNo.value.trim() || undefined) : undefined,
@@ -293,8 +298,8 @@ onMounted(() => {
 
     <div v-else class="checkout-grid" v-loading="previewLoading">
       <div class="checkout-main">
-        <!-- 收货地址 -->
-        <div class="mm-card section-card">
+        <!-- 收货地址（纯虚拟商品无需地址） -->
+        <div v-if="!allVirtual" class="mm-card section-card">
           <div class="section-head">
             <h2> 收货地址</h2>
             <div class="head-actions">
@@ -340,7 +345,7 @@ onMounted(() => {
           <div v-for="shop in shops" :key="shop.shopId" class="shop-block">
             <div class="shop-head">
               <span class="shop-name"> {{ shop.shopName }}</span>
-              <span class="mm-muted">小计 ¥{{ Number(shop.payableAmount).toFixed(2) }}（含运费 ¥{{ Number(shop.freightAmount).toFixed(2) }}）</span>
+              <span class="mm-muted">小计 ¥{{ Number(shop.payableAmount).toFixed(2) }}<template v-if="!allVirtual">（含运费 ¥{{ Number(shop.freightAmount).toFixed(2) }}）</template></span>
             </div>
             <div v-for="item in shop.items" :key="item.cartItemId" class="goods-item">
               <div class="goods-img" @click="router.push(`/products/${item.spuId}`)">
@@ -362,12 +367,13 @@ onMounted(() => {
             <div class="shop-foot">
               <span>货款 ¥{{ Number(shop.goodsAmount).toFixed(2) }}</span>
               <span v-if="Number(shop.couponAmount) > 0" class="shop-discount">优惠券 -¥{{ Number(shop.couponAmount).toFixed(2) }}</span>
-              <span>
+              <span v-if="!allVirtual">
                 运费
                 <b :class="{ free: Number(shop.freightAmount) === 0 }">
                   {{ Number(shop.freightAmount) === 0 ? '包邮' : '¥' + Number(shop.freightAmount).toFixed(2) }}
                 </b>
               </span>
+              <span v-else class="mm-muted">虚拟商品 · 无需运费</span>
             </div>
           </div>
         </div>
@@ -459,7 +465,11 @@ onMounted(() => {
       <aside class="checkout-side">
         <div class="mm-card summary-card">
           <h2 class="summary-title">订单摘要</h2>
-          <div class="summary-address" v-if="selectedAddress">
+          <div class="summary-address" v-if="allVirtual">
+            <div class="sa-name">虚拟商品</div>
+            <div class="sa-text">无需收货地址，支付后卡密/兑换码自动发放到订单详情</div>
+          </div>
+          <div class="summary-address" v-else-if="selectedAddress">
             <div class="sa-name">{{ selectedAddress.receiverName }} {{ selectedAddress.phone }}</div>
             <div class="sa-text">{{ selectedAddress.province }} {{ selectedAddress.city }} {{ selectedAddress.district }} {{ selectedAddress.detail }}</div>
           </div>
@@ -469,7 +479,7 @@ onMounted(() => {
             <span>商品总额</span>
             <span>¥{{ Number(preview?.totalGoodsAmount || 0).toFixed(2) }}</span>
           </div>
-          <div class="amount-row">
+          <div class="amount-row" v-if="!allVirtual">
             <span>运费总额</span>
             <span>{{ Number(preview?.totalFreightAmount || 0) === 0 ? '¥0.00（包邮）' : '¥' + Number(preview?.totalFreightAmount || 0).toFixed(2) }}</span>
           </div>
@@ -492,7 +502,7 @@ onMounted(() => {
             class="remark-input"
           />
 
-          <div class="delivery-choice">
+          <div class="delivery-choice" v-if="!allVirtual">
             <div class="dc-label">配送方式</div>
             <el-radio-group v-model="deliveryMethod">
               <el-radio value="EXPRESS">普通快递（按运费模板）</el-radio>
@@ -519,7 +529,7 @@ onMounted(() => {
             round
             class="submit-btn"
             :loading="submitting"
-            :disabled="!shops.length || !selectedAddress"
+            :disabled="!shops.length || (!allVirtual && !selectedAddress)"
             @click="submitOrder"
           >
             <el-icon style="margin-right: 6px"><Lock /></el-icon>
@@ -539,7 +549,7 @@ onMounted(() => {
         <span>应付总额</span>
         <b>¥{{ Number(preview?.payableAmount || 0).toFixed(2) }}</b>
       </div>
-      <el-button type="primary" round class="mcb-submit" :loading="submitting" :disabled="!shops.length || !selectedAddress" @click="submitOrder">提交订单</el-button>
+      <el-button type="primary" round class="mcb-submit" :loading="submitting" :disabled="!shops.length || (!allVirtual && !selectedAddress)" @click="submitOrder">提交订单</el-button>
     </div>
   </div>
 </template>
