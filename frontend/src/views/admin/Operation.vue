@@ -120,8 +120,35 @@
             <el-form-item>
               <el-button type="primary" :loading="savingHome" @click="saveHome">保存首页配置</el-button>
               <el-button @click="loadHome">撤销未保存修改</el-button>
+              <el-button link @click="openMallHome">打开前台首页预览</el-button>
             </el-form-item>
           </el-form>
+
+          <el-divider content-position="left">版本历史</el-divider>
+          <div class="version-bar">
+            <span class="hint">每次保存或回滚都会生成独立快照，可先预览再回滚，最多展示最近 30 个版本。</span>
+            <el-button link :loading="versionsLoading" @click="loadVersions">刷新版本</el-button>
+          </div>
+          <el-table v-loading="versionsLoading" :data="versions" size="small" stripe>
+            <el-table-column label="版本" width="80">
+              <template #default="{ row }"><b>v{{ row.versionNo }}</b></template>
+            </el-table-column>
+            <el-table-column prop="bannerTitle" label="主标题" min-width="180" show-overflow-tooltip />
+            <el-table-column label="卡片" width="70">
+              <template #default="{ row }">{{ row.bannerCount }} 张</template>
+            </el-table-column>
+            <el-table-column prop="summary" label="说明" min-width="130" show-overflow-tooltip />
+            <el-table-column label="保存时间" width="165">
+              <template #default="{ row }">{{ fmt(row.createdAt) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="130">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="previewVersion = row; previewDialog = true">预览</el-button>
+                <el-button link type="warning" :loading="rollingBack === row.id" @click="rollbackVersion(row)">回滚</el-button>
+              </template>
+            </el-table-column>
+            <template #empty><el-empty description="还没有版本，保存一次首页配置后自动生成" :image-size="70" /></template>
+          </el-table>
         </el-card>
       </el-tab-pane>
     </el-tabs>
@@ -158,6 +185,34 @@
       </el-form>
       <template #footer><el-button @click="activityDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitActivity">创建</el-button></template>
     </el-dialog>
+
+    <!-- 装修版本预览 -->
+    <el-dialog v-model="previewDialog" :title="`预览 v${previewVersion?.versionNo || ''}`" width="720px">
+      <div v-if="previewVersion" class="version-preview">
+        <div class="vp-note">这是历史快照，不会改动当前线上配置；确定回滚后才会生效。</div>
+        <div class="vp-hero">
+          <h3>{{ previewVersion.snapshot?.['home.banner_title'] || '未填写主标题' }}</h3>
+          <p>{{ previewVersion.snapshot?.['home.banner_subtitle'] || '未填写副标题' }}</p>
+          <div v-if="previewBanners.length" class="vp-cards">
+            <div v-for="(b, i) in previewBanners" :key="i" class="vp-card" :style="{ borderColor: b.color || '#ff7a45' }">
+              <b>{{ b.title }}</b>
+              <span>{{ b.subtitle }}</span>
+            </div>
+          </div>
+          <div v-else class="vp-empty">该版本没有 Banner 卡片</div>
+        </div>
+        <div class="vp-meta">
+          <div><span>公告</span><b>{{ previewVersion.snapshot?.['home.notice'] || '无' }}</b></div>
+          <div><span>热门搜索</span><b>{{ previewVersion.snapshot?.['search.hot_keywords'] || '自动推荐' }}</b></div>
+          <div><span>精选商品 ID</span><b>{{ previewVersion.snapshot?.['home.featured_spu_ids'] || '自动推荐' }}</b></div>
+          <div><span>保存时间</span><b>{{ fmt(previewVersion.createdAt) }}</b></div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="previewDialog = false">关闭</el-button>
+        <el-button type="warning" :loading="rollingBack === previewVersion?.id" @click="rollbackVersion(previewVersion)">回滚到此版本</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -189,8 +244,20 @@ const saving = ref(false)
 const savingHome = ref(false)
 const couponDialog = ref(false)
 const activityDialog = ref(false)
+const previewDialog = ref(false)
+const previewVersion = ref(null)
+const versions = ref([])
+const versionsLoading = ref(false)
+const rollingBack = ref(null)
 const couponForm = ref({})
 const activityForm = ref({})
+
+const previewBanners = computed(() => {
+  try {
+    const list = JSON.parse(previewVersion.value?.snapshot?.['home.banners'] || '[]')
+    return Array.isArray(list) ? list.slice(0, 6) : []
+  } catch (e) { return [] }
+})
 
 function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '-' }
 function money (v) { return Number(v || 0).toFixed(2) }
@@ -234,12 +301,42 @@ async function loadHome () {
     ElMessage.error(e.message || '加载首页配置失败')
   } finally { loading.home = false }
 }
+async function loadVersions () {
+  versionsLoading.value = true
+  try {
+    versions.value = (await adminOperationApi.homeVersions()) || []
+  } catch (e) {
+    versions.value = []
+    ElMessage.error(e.message || '加载装修版本失败')
+  } finally { versionsLoading.value = false }
+}
+function openMallHome () {
+  window.open('/', '_blank', 'noopener')
+}
+async function rollbackVersion (row) {
+  if (!row?.id) return
+  try {
+    await ElMessageBox.confirm(
+      `确定回滚到 v${row.versionNo}（${fmt(row.createdAt)}）吗？回滚后会立即覆盖线上首页配置，并生成一个新版本。`,
+      '回滚装修版本',
+      { type: 'warning', confirmButtonText: '确认回滚', cancelButtonText: '取消' }
+    )
+    rollingBack.value = row.id
+    await adminOperationApi.rollbackHomeVersion(row.id)
+    ElMessage.success(`已回滚到 v${row.versionNo}`)
+    previewDialog.value = false
+    await loadHome()
+    await loadVersions()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error(e.message || '回滚失败')
+  } finally { rollingBack.value = null }
+}
 function onTab (name) { reload(name) }
 function reload (name = tab.value) {
   if (name === 'stats') loadStats()
   else if (name === 'coupons') loadCoupons()
   else if (name === 'activities') loadActivities()
-  else if (name === 'home') loadHome()
+  else if (name === 'home') { loadHome(); loadVersions() }
 }
 
 async function submitCoupon () {
@@ -315,6 +412,7 @@ async function saveHome () {
     await adminOperationApi.updateHomeConfig(home.value)
     ElMessage.success('首页配置已保存并生效')
     await loadHome()
+    await loadVersions()
   } catch (e) { ElMessage.error(e.message || '保存失败') }
   finally { savingHome.value = false }
 }
@@ -349,6 +447,21 @@ onMounted(() => {
 .banner-preview { display: flex; gap: 10px; flex-wrap: wrap; width: 100%; }
 .banner-preview-card { min-width: 170px; max-width: 240px; color: #fff; border-radius: var(--mm-radius-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
 .banner-preview-card span { font-size: 12px; opacity: .9; }
+.version-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.version-preview { display: flex; flex-direction: column; gap: 12px; }
+.vp-note { font-size: 12px; color: var(--mm-text-3); background: var(--mm-bg-muted); border-radius: 8px; padding: 8px 10px; }
+.vp-hero { background: linear-gradient(135deg, #fff5ef, #fff); border: 1px solid var(--mm-border); border-radius: 12px; padding: 18px; }
+.vp-hero h3 { margin: 0 0 6px; font-size: 22px; }
+.vp-hero p { margin: 0; color: var(--mm-text-2); font-size: 13px; }
+.vp-cards { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.vp-card { min-width: 140px; max-width: 190px; border: 1.5px solid; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; background: rgba(255,255,255,.85); }
+.vp-card b { font-size: 13px; }
+.vp-card span { font-size: 12px; color: var(--mm-text-2); }
+.vp-empty { margin-top: 10px; font-size: 12px; color: var(--mm-text-3); }
+.vp-meta { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.vp-meta div { border: 1px solid var(--mm-border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+.vp-meta span { font-size: 12px; color: var(--mm-text-3); }
+.vp-meta b { font-size: 13px; font-weight: 500; word-break: break-all; }
 :deep(.el-card) { border-radius: var(--mm-radius-lg); }
 
 @media (max-width: 768px) {

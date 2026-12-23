@@ -737,6 +737,12 @@ export const adminOperationApi = {
   updateHomeConfig (data) {
     return http.put('/admin/operation/home-config', data)
   },
+  homeVersions () {
+    return http.get('/admin/operation/home-config/versions')
+  },
+  rollbackHomeVersion (id) {
+    return http.post(`/admin/operation/home-config/versions/${id}/rollback`)
+  },
   stats () {
     return http.get('/admin/operation/stats')
   }

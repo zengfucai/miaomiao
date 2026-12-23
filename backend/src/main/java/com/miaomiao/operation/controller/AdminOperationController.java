@@ -59,7 +59,17 @@ public class AdminOperationController {
 
     @PutMapping("/home-config")
     public ApiResponse<Map<String, Object>> updateHomeConfig(@RequestBody Map<String, Object> body) {
-        return ApiResponse.ok(operationService.updateHomeConfig(body));
+        return ApiResponse.ok(operationService.updateHomeConfig(AuthContext.currentUserId(), body));
+    }
+
+    @GetMapping("/home-config/versions")
+    public ApiResponse<List<Map<String, Object>>> homeVersions() {
+        return ApiResponse.ok(operationService.listHomeVersions());
+    }
+
+    @PostMapping("/home-config/versions/{id}/rollback")
+    public ApiResponse<Map<String, Object>> rollbackHomeVersion(@PathVariable Long id) {
+        return ApiResponse.ok(operationService.rollbackHomeVersion(AuthContext.currentUserId(), id));
     }
 
     // ---- 统计 ----

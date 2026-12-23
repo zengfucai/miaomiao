@@ -9,6 +9,7 @@ import com.miaomiao.shop.mapper.ShopMapper;
 import com.miaomiao.shop.service.ShopAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -42,7 +43,10 @@ public class OperationService {
     private final ShopAccessService shopAccess;
     private final ShopMapper shopMapper;
     private final ObjectMapper objectMapper;
+    private final StringRedisTemplate redisTemplate;
     private final com.miaomiao.chat.ws.ChatWebSocketHandler chatWebSocketHandler;
+
+    private static final String HOME_CACHE_KEY = "mall:home:v1";
 
     public void verifyShopManage(Long userId, Long shopId) {
         shopAccess.requireShopPermission(userId, shopId, "shop:setting:manage");
@@ -603,7 +607,7 @@ public class OperationService {
     }
 
     @Transactional
-    public Map<String, Object> updateHomeConfig(Map<String, Object> body) {
+    public Map<String, Object> updateHomeConfig(Long userId, Map<String, Object> body) {
         if (body == null) throw new BusinessException("参数不能为空");
         for (String key : HOME_KEYS) {
             if (!body.containsKey(key)) continue;
@@ -624,7 +628,96 @@ public class OperationService {
             int n = jdbcTemplate.update("UPDATE system_config SET config_value = ? WHERE config_key = ?", val, key);
             if (n == 0) jdbcTemplate.update("INSERT INTO system_config(config_key, config_value, description) VALUES(?, ?, '首页配置')", key, val);
         }
-        return getHomeConfig();
+        evictHomeCache();
+        Map<String, Object> saved = getHomeConfig();
+        insertHomeVersion(saved, "保存首页装修", userId);
+        return saved;
+    }
+
+    /** 首页装修版本列表：每个版本保存一份完整配置快照，可直接预览与回滚。 */
+    public List<Map<String, Object>> listHomeVersions() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT id, version_no AS versionNo, snapshot_json AS snapshotJson,
+                       change_summary AS summary, created_by AS createdBy, created_at AS createdAt
+                FROM home_config_version ORDER BY version_no DESC LIMIT 30
+                """);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", row.get("id"));
+            item.put("versionNo", row.get("versionNo"));
+            item.put("summary", row.get("summary"));
+            item.put("createdBy", row.get("createdBy"));
+            item.put("createdAt", row.get("createdAt"));
+            try {
+                Map<String, Object> snapshot = objectMapper.readValue(
+                        String.valueOf(row.get("snapshotJson")), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                item.put("snapshot", snapshot);
+                item.put("bannerTitle", snapshot.getOrDefault("home.banner_title", ""));
+                item.put("bannerCount", bannerCount(String.valueOf(snapshot.getOrDefault("home.banners", "[]"))));
+            } catch (Exception e) {
+                item.put("snapshot", Map.of());
+                item.put("bannerTitle", "");
+                item.put("bannerCount", 0);
+            }
+            result.add(item);
+        }
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> rollbackHomeVersion(Long userId, Long versionId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, version_no, snapshot_json FROM home_config_version WHERE id = ?", versionId);
+        if (rows.isEmpty()) throw new BusinessException(404, "版本不存在");
+        Map<String, Object> row = rows.get(0);
+        Map<String, Object> snapshot;
+        try {
+            snapshot = objectMapper.readValue(String.valueOf(row.get("snapshot_json")),
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            throw new BusinessException("版本快照损坏，无法回滚");
+        }
+        for (String key : HOME_KEYS) {
+            if (!snapshot.containsKey(key)) continue;
+            String val = snapshot.get(key) == null ? "" : String.valueOf(snapshot.get(key));
+            int n = jdbcTemplate.update("UPDATE system_config SET config_value = ? WHERE config_key = ?", val, key);
+            if (n == 0) jdbcTemplate.update("INSERT INTO system_config(config_key, config_value, description) VALUES(?, ?, '首页配置')", key, val);
+        }
+        evictHomeCache();
+        Map<String, Object> restored = getHomeConfig();
+        insertHomeVersion(restored, "回滚至 v" + row.get("version_no"), userId);
+        return restored;
+    }
+
+    private int bannerCount(String raw) {
+        try {
+            Object parsed = objectMapper.readValue(raw == null || raw.isBlank() ? "[]" : raw, Object.class);
+            return parsed instanceof List<?> list ? list.size() : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void insertHomeVersion(Map<String, Object> config, String summary, Long userId) {
+        try {
+            Integer next = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(version_no), 0) + 1 FROM home_config_version", Integer.class);
+            jdbcTemplate.update("""
+                    INSERT INTO home_config_version(version_no, snapshot_json, change_summary, created_by)
+                    VALUES(?, ?, ?, ?)
+                    """, next == null ? 1 : next, objectMapper.writeValueAsString(config), summary, userId);
+        } catch (Exception e) {
+            throw new BusinessException("保存装修版本失败");
+        }
+    }
+
+    private void evictHomeCache() {
+        try {
+            redisTemplate.delete(HOME_CACHE_KEY);
+        } catch (Exception ignored) {
+            // 缓存不可用时依赖 30 秒 TTL 自动过期
+        }
     }
 
     public Map<String, Object> homeContent() {
