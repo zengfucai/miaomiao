@@ -42,6 +42,9 @@
 
     <el-dialog v-model="dialog" :title="`回复评价 #${current?.id || ''}`" width="520px">
       <div class="quote">{{ current?.content || '（买家未填写文字评价）' }}</div>
+      <div class="quick-replies">
+        <el-button v-for="q in quickReplies" :key="q" size="small" @click="replyText = q">{{ q }}</el-button>
+      </div>
       <el-input v-model="replyText" type="textarea" :rows="4" maxlength="1000" show-word-limit placeholder="请输入回复内容" />
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
@@ -66,6 +69,12 @@ const dialog = ref(false)
 const saving = ref(false)
 const current = ref(null)
 const replyText = ref('')
+const quickReplies = [
+  '感谢您的支持，我们会继续努力！',
+  '很抱歉给您带来不好的体验，已安排专人跟进处理。',
+  '亲，商品已按订单发出，物流信息可在订单里查看哦。',
+  '感谢反馈，已记录并优化，欢迎继续监督。'
+]
 
 function fmt (v) { return v ? String(v).replace('T', ' ').slice(0, 16) : '-' }
 async function load () {
@@ -100,5 +109,6 @@ onMounted(load)
 .sub { font-size: 12px; color: var(--mm-text-3); margin-top: 2px; }
 .reply { margin-top: 6px; padding: 6px 10px; background: var(--mm-color-primary-softer); color: var(--mm-color-primary); border-radius: var(--mm-radius-sm); font-size: 13px; border-left: 3px solid var(--mm-primary-5); }
 .pager { display: flex; justify-content: flex-end; margin-top: 16px; }
+.quick-replies { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .quote { background: var(--mm-bg-page); border-radius: var(--mm-radius-md); padding: 10px 12px; color: var(--mm-text-2); margin-bottom: 12px; font-size: 13px; }
 </style>

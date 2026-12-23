@@ -7,6 +7,7 @@ import com.miaomiao.common.WebUtils;
 import com.miaomiao.merchant.entity.Merchant;
 import com.miaomiao.merchant.mapper.MerchantMapper;
 import com.miaomiao.merchant.service.MerchantService;
+import com.miaomiao.risk.service.RiskService;
 import com.miaomiao.shop.dto.CreateShopRequest;
 import com.miaomiao.shop.dto.InviteStaffRequest;
 import com.miaomiao.shop.dto.UpdateShopRequest;
@@ -49,6 +50,7 @@ public class ShopService {
     private final UserMapper userMapper;
     private final FreightMapper freightMapper;
     private final AuditService auditService;
+    private final RiskService riskService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     // ------------------------------------------------------------------
@@ -160,7 +162,16 @@ public class ShopService {
         if ("CLOSED".equals(shop.getStatus())) {
             throw new BusinessException("店铺已关闭，无法修改资料");
         }
-        shop.setShopName(req.getShopName().trim());
+        String newName = req.getShopName().trim();
+        String hit = riskService.sensitiveHit(newName, req.getAnnouncement(), req.getDescription());
+        if (hit != null) {
+            throw new BusinessException("店铺名称/公告/简介包含敏感词「" + hit + "」，请修改后再保存");
+        }
+        Shop sameName = shopMapper.findByShopName(newName);
+        if (sameName != null && !sameName.getId().equals(shopId)) {
+            throw new BusinessException(409, "店铺名称「" + newName + "」已被使用");
+        }
+        shop.setShopName(newName);
         shop.setLogoUrl(blankToNull(req.getLogoUrl()));
         shop.setBannerUrl(blankToNull(req.getBannerUrl()));
         shop.setAnnouncement(blankToNull(req.getAnnouncement()));
@@ -428,9 +439,25 @@ public class ShopService {
         if ("SELF".equals(shop.getShopType()) && !"OPEN".equals(status)) {
             throw new BusinessException("平台自营店铺不可停用或关闭");
         }
+        if (!"OPEN".equals(status) && (reason == null || reason.isBlank())) {
+            throw new BusinessException("暂停或关闭店铺必须填写原因，商家会收到通知并可申诉");
+        }
+        String oldStatus = shop.getStatus();
         shopMapper.updateStatus(shopId, status);
+        String finalReason = reason == null || reason.isBlank() ? "平台恢复营业" : reason.trim();
+        riskService.logShopStatus(shopId, oldStatus, status, finalReason, operatorId);
+        riskService.notifyShop(shopId,
+                "OPEN".equals(status) ? "店铺已恢复营业" : "店铺已被平台" + ("CLOSED".equals(status) ? "关闭" : "暂停"),
+                "OPEN".equals(status) ? "店铺已恢复正常营业，商品重新对买家可见。"
+                        : "原因：" + finalReason + "。如有异议，可在商家端提交申诉，管理员复核后可恢复。",
+                "SHOP", shopId);
+        if (!"OPEN".equals(status)) {
+            riskService.recordException("SHOP_STATUS", "HIGH",
+                    "平台" + ("CLOSED".equals(status) ? "关闭" : "暂停") + "店铺：" + shop.getShopName(),
+                    finalReason, "SHOP", shopId, shopId);
+        }
         auditService.record("SHOP_STATUS_UPDATE", "SHOP", shopId,
-                "status=" + status + (reason == null ? "" : ", reason=" + reason), WebUtils.currentIp());
+                "status=" + status + ", reason=" + finalReason, WebUtils.currentIp());
     }
 
     // ------------------------------------------------------------------
@@ -451,6 +478,10 @@ public class ShopService {
         item.put("status", shop.getStatus());
         item.put("rejectReason", shop.getRejectReason());
         item.put("createdAt", shop.getCreatedAt());
+        item.put("autoReviewEnabled", shop.getAutoReviewEnabled());
+        item.put("violationCount", shop.getViolationCount());
+        item.put("listingLimit", shop.getListingLimit());
+        item.put("observationStartedAt", shop.getObservationStartedAt());
         return item;
     }
 

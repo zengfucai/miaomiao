@@ -21,6 +21,8 @@ public class WithdrawalRequest {
     private Long reviewedBy;
     private LocalDateTime reviewedAt;
     private String remark;
+    private Boolean autoApproved;
+    private String riskReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

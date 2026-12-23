@@ -32,6 +32,8 @@ public class ProductSpu {
     private String shipAddress;
     private String status;
     private Boolean approved;
+    private Boolean stockAutoOff;
+    private String statusBeforeFreeze;
     private String rejectReason;
     private Integer salesCount;
     private Long createdBy;
@@ -39,7 +41,7 @@ public class ProductSpu {
     private LocalDateTime updatedAt;
     private LocalDateTime publishedAt;
 
-    // 非表字段
+    // 闈炶〃瀛楁
     private Boolean autoApproved;
     private String autoReviewReason;
     private List<ProductSku> skus;

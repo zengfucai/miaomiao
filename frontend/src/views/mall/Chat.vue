@@ -78,6 +78,9 @@
           </div>
 
           <div class="composer">
+            <div class="quick-replies">
+              <el-button v-for="q in quickReplies" :key="q" size="small" @click="input = q">{{ q }}</el-button>
+            </div>
             <el-input
               v-model="input"
               type="textarea"
@@ -148,6 +151,7 @@ const activePeerName = ref('')
 const activeShopId = ref(null)
 const peerOnline = ref(false)
 const input = ref('')
+const quickReplies = ['在的，请问有什么可以帮您？', '亲，商品有现货，下单后 48 小时内发出。', '已为您登记，稍后回复处理结果。', '感谢理解，祝您生活愉快！']
 const sending = ref(false)
 const uploadingImg = ref(false)
 async function sendImage(options) {
@@ -383,6 +387,7 @@ onUnmounted(() => {
 .msg-bubble { display: inline-block; text-align: left; padding: 9px 13px; border-radius: 14px; background: var(--mm-bg-card); color: var(--mm-text-1); font-size: 14px; line-height: 1.55; box-shadow: 0 1px 4px var(--mm-overlay-soft); white-space: pre-wrap; word-break: break-word; }
 .msg-row.mine .msg-bubble { background: linear-gradient(135deg, var(--mm-primary-5), var(--mm-color-error)); color: var(--mm-bg-card); }
 .composer { padding: 12px 14px 14px; background: var(--mm-bg-card); border-top: 1px solid var(--mm-bg-subtle); }
+.quick-replies { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .composer-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .tip { font-size: 12px; color: var(--mm-text-3); }
 .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--mm-text-2); }
@@ -417,7 +422,8 @@ onUnmounted(() => {
   .msg-area { padding: 12px; gap: 10px; }
   .msg-row { max-width: 88%; }
   .composer { padding: 8px 10px 10px; }
-  .composer-foot { gap: 8px; }
+  .quick-replies { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.composer-foot { gap: 8px; }
   .tip { display: none; }
 }
 </style>

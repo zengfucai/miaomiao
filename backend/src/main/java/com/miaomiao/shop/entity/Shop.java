@@ -20,6 +20,11 @@ public class Shop {
     private String rejectReason;
     private Long reviewedBy;
     private LocalDateTime reviewedAt;
+    private Boolean autoReviewEnabled;
+    private LocalDateTime observationStartedAt;
+    private Long listingLimit;
+    private Integer violationCount;
+    private LocalDateTime qualificationExpireAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

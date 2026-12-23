@@ -51,6 +51,17 @@ public class ShopFinanceController {
         return ApiResponse.ok(financeService.applyWithdrawal(AuthContext.currentUserId(), shopId, body));
     }
 
+    @GetMapping("/payout-settings")
+    public ApiResponse<Map<String, Object>> payoutSettings(@PathVariable Long shopId) {
+        return ApiResponse.ok(financeService.payoutSettings(AuthContext.currentUserId(), shopId));
+    }
+
+    @PutMapping("/payout-settings")
+    public ApiResponse<Map<String, Object>> savePayoutSettings(@PathVariable Long shopId,
+                                                              @RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(financeService.savePayoutSettings(AuthContext.currentUserId(), shopId, body));
+    }
+
     @GetMapping("/ledger")
     public ApiResponse<PageResult<Map<String, Object>>> ledger(@PathVariable Long shopId,
                                                                @RequestParam(required = false) String type,

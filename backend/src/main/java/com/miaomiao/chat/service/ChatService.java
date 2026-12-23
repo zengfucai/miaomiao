@@ -2,6 +2,7 @@ package com.miaomiao.chat.service;
 
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.risk.service.RiskService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -22,6 +23,7 @@ import java.util.*;
 public class ChatService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final RiskService riskService;
 
     public Map<String, Object> sendMessage(Long senderId, Long receiverId, Long shopId, String content, String msgType) {
         if (receiverId == null) throw new BusinessException("请选择聊天对象");
@@ -34,28 +36,54 @@ public class ChatService {
         Integer exists = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_user WHERE id = ?", Integer.class, receiverId);
         if (exists == null || exists == 0) throw new BusinessException(404, "聊天对象不存在");
         final String finalType = type;
+        String hit = "TEXT".equals(type) ? riskService.sensitiveHit(text) : null;
+        final boolean hidden = hit != null;
         KeyHolder kh = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO chat_message(sender_id, receiver_id, shop_id, content, msg_type, read_flag) VALUES(?, ?, ?, ?, ?, 0)",
+                    "INSERT INTO chat_message(sender_id, receiver_id, shop_id, content, msg_type, read_flag, hidden) VALUES(?, ?, ?, ?, ?, 0, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setLong(1, senderId); ps.setLong(2, receiverId);
             if (shopId == null) ps.setNull(3, java.sql.Types.BIGINT); else ps.setLong(3, shopId);
             ps.setString(4, text); ps.setString(5, finalType);
+            ps.setInt(6, hidden ? 1 : 0);
             return ps;
         }, kh);
         long id = kh.getKey().longValue();
+        if (hidden) {
+            riskService.recordException("CONTENT", "MEDIUM", "聊天消息命中敏感词已自动隐藏",
+                    "消息 #" + id + " 命中「" + hit + "」，已自动隐藏，请抽查处理。",
+                    "CHAT_MESSAGE", id, shopId);
+        }
         return findMessage(id, senderId);
+    }
+
+    /** 命中敏感词的消息原内容留档给后台核查，前台统一显示占位文案，避免二次传播 */
+    private void maskHidden(Map<String, Object> m) {
+        Object hidden = m.get("hidden");
+        boolean isHidden = hidden != null
+                && (Boolean.TRUE.equals(hidden)
+                    || (hidden instanceof Number n && n.intValue() == 1)
+                    || "1".equals(String.valueOf(hidden)));
+        boolean image = "IMAGE".equals(String.valueOf(m.get("msgType")));
+        if (isHidden) {
+            m.put("content", image ? "[图片]" : "该消息涉嫌违规，已隐藏");
+            m.put("hidden", true);
+        } else {
+            if (image) m.put("content", "[图片]");
+            m.put("hidden", false);
+        }
     }
 
     private Map<String, Object> findMessage(long id, Long viewerId) {
         Map<String, Object> m = jdbcTemplate.queryForMap("""
                 SELECT m.id, m.sender_id AS senderId, m.receiver_id AS receiverId, m.shop_id AS shopId,
-                       m.content, m.msg_type AS msgType, m.read_flag AS readFlag, m.created_at AS createdAt,
+                       m.content, m.msg_type AS msgType, m.read_flag AS readFlag, m.hidden, m.created_at AS createdAt,
                        COALESCE(su.nickname, su.username) AS senderName
                 FROM chat_message m LEFT JOIN sys_user su ON su.id = m.sender_id WHERE m.id = ?
                 """, id);
         m.put("isMine", viewerId != null && viewerId.equals(((Number) m.get("senderId")).longValue()));
+        maskHidden(m);
         if (m.get("shopId") != null) {
             List<Map<String, Object>> shop = jdbcTemplate.queryForList("SELECT shop_name AS shopName FROM shop WHERE id = ?", m.get("shopId"));
             if (!shop.isEmpty()) m.put("shopName", shop.get(0).get("shopName"));
@@ -66,7 +94,7 @@ public class ChatService {
     public List<Map<String, Object>> conversations(Long userId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT c.id, c.sender_id AS senderId, c.receiver_id AS receiverId, c.shop_id AS shopId,
-                       c.content, c.msg_type AS msgType, c.read_flag AS readFlag, c.created_at AS createdAt,
+                       c.content, c.msg_type AS msgType, c.read_flag AS readFlag, c.hidden, c.created_at AS createdAt,
                        CASE WHEN c.sender_id = ? THEN c.receiver_id ELSE c.sender_id END AS peerId
                 FROM chat_message c
                 JOIN (
@@ -77,6 +105,7 @@ public class ChatService {
                 """, userId, userId, userId, userId);
         for (Map<String, Object> m : rows) {
             Long peerId = ((Number) m.get("peerId")).longValue();
+            maskHidden(m);
             m.put("peerName", displayName(peerId));
             m.put("isMine", userId.equals(((Number) m.get("senderId")).longValue()));
             Long unread = jdbcTemplate.queryForObject(
@@ -102,7 +131,7 @@ public class ChatService {
                 Long.class, userId, peerId, peerId, userId);
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT m.id, m.sender_id AS senderId, m.receiver_id AS receiverId, m.shop_id AS shopId,
-                       m.content, m.msg_type AS msgType, m.read_flag AS readFlag, m.created_at AS createdAt,
+                       m.content, m.msg_type AS msgType, m.read_flag AS readFlag, m.hidden, m.created_at AS createdAt,
                        COALESCE(su.nickname, su.username) AS senderName
                 FROM chat_message m LEFT JOIN sys_user su ON su.id = m.sender_id
                 WHERE (m.sender_id = ? AND m.receiver_id = ?) OR (m.sender_id = ? AND m.receiver_id = ?)
@@ -111,6 +140,7 @@ public class ChatService {
         Collections.reverse(rows);
         for (Map<String, Object> m : rows) {
             m.put("isMine", userId.equals(((Number) m.get("senderId")).longValue()));
+            maskHidden(m);
             m.put("senderName", displayName(((Number) m.get("senderId")).longValue()));
             if (m.get("shopId") != null) {
                 List<Map<String, Object>> shop = jdbcTemplate.queryForList("SELECT shop_name AS shopName FROM shop WHERE id = ?", m.get("shopId"));

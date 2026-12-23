@@ -10,7 +10,7 @@ const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(6)
-const status = ref('PENDING')
+const status = ref('PLATFORM')
 const keyword = ref('')
 
 const tabs = [

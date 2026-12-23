@@ -8,7 +8,9 @@ import com.miaomiao.inventory.mapper.InventoryMapper;
 import com.miaomiao.product.entity.ProductSku;
 import com.miaomiao.product.entity.ProductSpu;
 import com.miaomiao.product.mapper.ProductMapper;
+import com.miaomiao.risk.service.RiskService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,8 @@ public class InventoryService {
 
     private final InventoryMapper inventoryMapper;
     private final ProductMapper productMapper;
+    private final JdbcTemplate jdbcTemplate;
+    private final RiskService riskService;
 
     // ------------------------------------------------------------------
     // 初始化 / 查询
@@ -102,7 +106,59 @@ public class InventoryService {
             }
             default -> throw new BusinessException("库存变动类型只能为 INBOUND / OUTBOUND / ADJUST");
         }
-        return requireInventory(skuId);
+        SkuInventory after = requireInventory(skuId);
+        syncSpuStockStatus(skuId);
+        return after;
+    }
+
+    /** 库存为 0 自动下架，补货后仅恢复“因缺货自动下架”的商品；低库存提醒商家补卡 */
+    private void syncSpuStockStatus(Long skuId) {
+        ProductSku sku = productMapper.findSkuById(skuId);
+        if (sku == null) return;
+        ProductSpu spu = productMapper.findSpuById(sku.getSpuId());
+        if (spu == null) return;
+        Integer total = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(inv.available), 0) FROM product_sku k
+                LEFT JOIN sku_inventory inv ON inv.sku_id = k.id
+                WHERE k.spu_id = ? AND k.status = 'ACTIVE'
+                """, Integer.class, spu.getId());
+        int available = total == null ? 0 : total;
+        if (available <= 0 && "ON_SALE".equals(spu.getStatus())) {
+            jdbcTemplate.update("""
+                    UPDATE product_spu SET status = 'OFF_SALE', stock_auto_off = 1, updated_at = NOW() WHERE id = ?
+                    """, spu.getId());
+            jdbcTemplate.update("""
+                    INSERT INTO product_review_record(spu_id, action, operator_id, operator_name, reason)
+                    VALUES(?, 'STOCK_ZERO', 0, '系统', '库存为 0 自动下架，补货后自动恢复')
+                    """, spu.getId());
+            riskService.notifyShop(spu.getShopId(), "商品因缺货自动下架",
+                    "「" + spu.getName() + "」可售库存为 0，已自动下架防超卖；补货后自动恢复上架。",
+                    "PRODUCT", spu.getId());
+        } else if (available > 0 && "OFF_SALE".equals(spu.getStatus())
+                && Boolean.TRUE.equals(spu.getStockAutoOff())) {
+            jdbcTemplate.update("""
+                    UPDATE product_spu SET status = 'ON_SALE', stock_auto_off = 0, updated_at = NOW() WHERE id = ?
+                    """, spu.getId());
+            jdbcTemplate.update("""
+                    INSERT INTO product_review_record(spu_id, action, operator_id, operator_name, reason)
+                    VALUES(?, 'STOCK_RESTORE', 0, '系统', '补货后自动恢复上架')
+                    """, spu.getId());
+            riskService.notifyShop(spu.getShopId(), "商品已补货并自动恢复上架",
+                    "「" + spu.getName() + "」库存已恢复，商品自动重新上架。", "PRODUCT", spu.getId());
+        }
+        if (available > 0 && available <= 5) {
+            Integer notified = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM notification
+                    WHERE user_id = (SELECT user_id FROM merchant WHERE id = ?)
+                      AND title = '商品库存不足提醒' AND biz_type = 'PRODUCT' AND biz_id = ?
+                      AND created_at >= DATE_SUB(NOW(), INTERVAL 1 DAY)
+                    """, Integer.class, spu.getMerchantId(), spu.getId());
+            if (notified == null || notified == 0) {
+                riskService.notifyShop(spu.getShopId(), "商品库存不足提醒",
+                        "「" + spu.getName() + "」仅剩 " + available + " 件，请及时补货或导入卡密，避免自动下架。",
+                        "PRODUCT", spu.getId());
+            }
+        }
     }
 
     private SkuInventory requireInventory(Long skuId) {
@@ -195,6 +251,7 @@ public class InventoryService {
         }
         recordFlow(r.getSkuId(), "CONFIRM", 0, -r.getQuantity(), r.getQuantity(), 0,
                 r.getRefType(), r.getRefId(), "确认扣减（转已售）", null);
+        syncSpuStockStatus(r.getSkuId());
     }
 
     @Transactional

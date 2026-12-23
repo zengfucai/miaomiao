@@ -150,9 +150,11 @@ public interface FinanceMapper {
 
     @Insert("""
             INSERT INTO withdrawal_request(withdrawal_no, shop_id, shop_name, amount, account_name,
-                                           bank_name, account_no, status, applied_by, remark)
+                                           bank_name, account_no, status, applied_by, remark,
+                                           auto_approved, risk_reason)
             VALUES(#{withdrawalNo}, #{shopId}, #{shopName}, #{amount}, #{accountName},
-                   #{bankName}, #{accountNo}, #{status}, #{appliedBy}, #{remark})
+                   #{bankName}, #{accountNo}, #{status}, #{appliedBy}, #{remark},
+                   #{autoApproved}, #{riskReason})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertWithdrawal(WithdrawalRequest w);
@@ -163,14 +165,14 @@ public interface FinanceMapper {
     @Update("""
             UPDATE withdrawal_request
             SET status = 'PAID', reviewed_by = #{reviewedBy}, reviewed_at = #{now}
-            WHERE id = #{id} AND status = 'PENDING'
+            WHERE id = #{id} AND status IN ('PENDING','PAYABLE')
             """)
     int markWithdrawalPaid(@Param("id") Long id, @Param("reviewedBy") Long reviewedBy, @Param("now") LocalDateTime now);
 
     @Update("""
             UPDATE withdrawal_request
             SET status = 'REJECTED', reject_reason = #{reason}, reviewed_by = #{reviewedBy}, reviewed_at = #{now}
-            WHERE id = #{id} AND status = 'PENDING'
+            WHERE id = #{id} AND status IN ('PENDING','PAYABLE')
             """)
     int markWithdrawalRejected(@Param("id") Long id, @Param("reviewedBy") Long reviewedBy,
                                @Param("reason") String reason, @Param("now") LocalDateTime now);

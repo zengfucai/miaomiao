@@ -55,6 +55,7 @@ const allGroups = [
     items: [
       { label: '用户管理', path: '/admin/users', permission: 'admin:user:manage', icon: User },
       { label: '商家审核', path: '/admin/merchants', permission: 'admin:merchant:review', icon: Shop },
+      { label: '异常清单', path: '/admin/exceptions', permission: 'admin:exception:manage', icon: Warning },
       { label: '店铺管理', path: '/admin/shops', permission: 'admin:shop:manage', icon: Shop },
       { label: '商品审核', path: '/admin/products', permission: 'admin:product:review', icon: Goods },
       { label: '分类管理', path: '/admin/categories', permission: 'admin:category:manage', icon: Grid },

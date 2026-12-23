@@ -37,7 +37,10 @@ const statusMeta = {
 const shipDialog = ref(false)
 const shipSub = ref(null)
 const shipping = ref(false)
-const shipForm = reactive({ carrier: '顺丰速运', trackingNo: '', remark: '', items: [] })
+const shipForm = reactive({ carrier: localStorage.getItem('mm:lastCarrier') || '顺丰速运', trackingNo: '', remark: '', items: [] })
+const batchDialog = ref(false)
+const batchSubs = ref([])
+const batchShipping = ref(false)
 
 const carriers = ['顺丰速运', '中通快递', '圆通速递', '韵达快递', '申通快递', '邮政EMS', '京东物流']
 
@@ -73,9 +76,21 @@ function doSearch () {
   load()
 }
 
+function detectCarrier (no) {
+  const n = String(no || '').trim().toUpperCase()
+  const map = [
+    [/^SF/, '顺丰速运'], [/^ZTO/, '中通快递'], [/^YT/, '圆通速递'], [/^YD/, '韵达快递'],
+    [/^STO/, '申通快递'], [/^EMS/, '邮政EMS'], [/^JD/, '京东物流']
+  ]
+  const hit = map.find(([re]) => re.test(n))
+  if (hit) shipForm.carrier = hit[1]
+}
+
+watch(() => shipForm.trackingNo, (v) => { if (v) detectCarrier(v) })
+
 function openShip (sub) {
   shipSub.value = sub
-  shipForm.carrier = '顺丰速运'
+  shipForm.carrier = localStorage.getItem('mm:lastCarrier') || '顺丰速运'
   shipForm.trackingNo = ''
   shipForm.remark = ''
   shipForm.items = sub.items
@@ -100,11 +115,46 @@ async function submitShip () {
       remark: shipForm.remark.trim() || undefined,
       items: items.map((it) => ({ orderItemId: it.orderItemId, quantity: Number(it.quantity) }))
     })
+    localStorage.setItem('mm:lastCarrier', shipForm.carrier.trim())
     ElMessage.success('发货成功，物流轨迹已生成')
     shipDialog.value = false
     await load()
   } finally {
     shipping.value = false
+  }
+}
+
+function openBatch () {
+  batchSubs.value = list.value.filter((s) => s.canShip).map((s) => ({ ...s, trackingNo: '', checked: true }))
+  if (!batchSubs.value.length) return ElMessage.warning('当前页没有待发货订单')
+  batchDialog.value = true
+}
+
+async function submitBatch () {
+  const rows = batchSubs.value.filter((s) => s.checked)
+  if (!rows.length) return ElMessage.warning('请选择要发货的订单')
+  for (const r of rows) {
+    if (!r.trackingNo || r.trackingNo.trim().length < 4) return ElMessage.warning(`订单 ${r.subOrderNo} 请填写至少 4 位单号`)
+  }
+  batchShipping.value = true
+  let ok = 0
+  try {
+    for (const r of rows) {
+      const items = r.items
+        .filter((it) => it.productType === 'PHYSICAL' && it.remainingShippable > 0)
+        .map((it) => ({ orderItemId: it.id, quantity: it.remainingShippable }))
+      await fulfillmentApi.ship(shopId.value, r.id, {
+        carrier: shipForm.carrier || '顺丰速运',
+        trackingNo: r.trackingNo.trim(),
+        items
+      })
+      ok++
+    }
+    ElMessage.success(`批量发货成功 ${ok} 单`)
+    batchDialog.value = false
+    await load()
+  } finally {
+    batchShipping.value = false
   }
 }
 
@@ -118,6 +168,7 @@ onMounted(load)
       <div>
         <el-button text :icon="ArrowLeft" @click="router.push(`/merchant/shops/${shopId}`)">返回店铺管理</el-button>
         <h1 class="page-title" style="margin-top: 6px"> 订单履约</h1>
+        <el-button type="success" plain style="margin-top: 8px" @click="openBatch">批量发货</el-button>
         <div class="mm-muted">按店铺查看子订单，支持一单多包裹、分批发货并自动生成物流轨迹</div>
       </div>
       <div class="head-actions">
@@ -247,6 +298,31 @@ onMounted(load)
         />
       </div>
     </template>
+
+    <el-dialog v-model="batchDialog" title="批量发货（多单同一物流）" width="760px" append-to-body>
+      <div class="form-row">
+        <el-form-item label="物流公司" required style="flex: 1">
+          <el-select v-model="shipForm.carrier" filterable allow-create default-first-option style="width: 100%">
+            <el-option v-for="c in carriers" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+      </div>
+      <el-table :data="batchSubs" size="small" border>
+        <el-table-column width="50">
+          <template #default="{ row }"><el-checkbox v-model="row.checked" /></template>
+        </el-table-column>
+        <el-table-column prop="subOrderNo" label="子订单" width="160" />
+        <el-table-column prop="receiverName" label="收件人" width="100" />
+        <el-table-column prop="receiverAddress" label="地址" min-width="220" show-overflow-tooltip />
+        <el-table-column label="物流单号" width="200">
+          <template #default="{ row }"><el-input v-model="row.trackingNo" size="small" placeholder="填写单号" @input="detectCarrier" /></template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="batchDialog = false">取消</el-button>
+        <el-button type="primary" :loading="batchShipping" @click="submitBatch">批量确认发货</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 发货弹窗 -->
     <el-dialog v-model="shipDialog" :title="` 发货 · ${shipSub?.subOrderNo || ''}`" width="600px" append-to-body>

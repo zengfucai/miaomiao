@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminProductApi } from '../../api'
+import { resolveFileUrl } from '../../config'
 
 const reviewActionMap = {
   SUBMIT: '提交审核',
@@ -27,6 +28,9 @@ const statusMap = {
 
 const loading = ref(false)
 const list = ref([])
+const revisionVisible = ref(false)
+const revisionData = ref(null)
+const revisionSpuId = ref(null)
 const total = ref(0)
 const query = reactive({ status: 'PENDING_REVIEW', keyword: '', page: 1, size: 10 })
 
@@ -90,6 +94,30 @@ async function unfreeze (row) {
   await load()
 }
 
+async function openRevision (row) {
+  try {
+    const data = await adminProductApi.revision(row.id)
+    if (!data || !data.id) return ElMessage.info('该商品当前没有待审核改版')
+    revisionData.value = data
+    revisionSpuId.value = row.id
+    revisionVisible.value = true
+  } catch (e) {
+    ElMessage.info('该商品当前没有待审核改版')
+  }
+}
+
+async function reviewRevision (approve) {
+  let reason = ''
+  if (!approve) {
+    const r = await ElMessageBox.prompt('请填写驳回原因', '驳回改版', { inputValidator: (v) => !!v })
+    reason = r.value
+  }
+  await adminProductApi.reviewRevision(revisionSpuId.value, { approve, reason })
+  ElMessage.success(approve ? '新版已通过并切换，旧版停止展示' : '改版已驳回，旧版继续销售')
+  revisionVisible.value = false
+  await load()
+}
+
 onMounted(load)
 </script>
 
@@ -145,9 +173,10 @@ onMounted(load)
         </template>
       </el-table-column>
       <el-table-column prop="updatedAt" label="更新时间" width="170" />
-      <el-table-column label="操作" width="240">
+      <el-table-column label="操作" width="300">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="openRevision(row)">改版审核</el-button>
           <template v-if="row.status === 'PENDING_REVIEW'">
             <el-button link type="success" @click="approve(row)">通过</el-button>
             <el-button link type="danger" @click="reject(row)">驳回</el-button>
@@ -222,6 +251,25 @@ onMounted(load)
       </template>
     </el-drawer>
   </div>
+    <el-dialog v-model="revisionVisible" title="商品改版审核（旧版仍在销售）" width="620px" append-to-body>
+      <template v-if="revisionData">
+        <el-alert title="审核期间旧版继续正常销售，通过后自动切换新版，不会下架。" type="info" :closable="false" show-icon style="margin-bottom:12px" />
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item label="新标题">{{ revisionData.name }}</el-descriptions-item>
+          <el-descriptions-item label="新主图">
+            <el-image v-if="revisionData.mainImage" :src="resolveFileUrl(revisionData.mainImage)" fit="cover" style="width:100px;height:100px" :preview-src-list="[resolveFileUrl(revisionData.mainImage)]" />
+            <span v-else>-</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="新分类">{{ revisionData.categoryId || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="提交时间">{{ revisionData.createdAt }}</el-descriptions-item>
+        </el-descriptions>
+      </template>
+      <template #footer>
+        <el-button @click="revisionVisible = false">关闭</el-button>
+        <el-button type="danger" @click="reviewRevision(false)">驳回改版</el-button>
+        <el-button type="success" @click="reviewRevision(true)">通过并切换</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <style scoped>

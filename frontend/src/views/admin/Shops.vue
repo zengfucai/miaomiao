@@ -3,13 +3,18 @@ import { onMounted, reactive, ref } from 'vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
-import { adminApi } from '../../api'
+import { adminApi, riskApi, appealApi } from '../../api'
 import { resolveFileUrl } from '../../config'
 
 const loading = ref(true)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ status: '', keyword: '', page: 1, size: 10 })
+const governanceVisible = ref(false)
+const governanceLoading = ref(false)
+const governance = ref({})
+const appeals = ref([])
+const appealRemark = ref('')
 
 const createVisible = ref(false)
 const creating = ref(false)
@@ -87,6 +92,45 @@ async function changeStatus (row, status, label) {
   await load()
 }
 
+async function openGovernance (row) {
+  governanceVisible.value = true
+  governanceLoading.value = true
+  governance.value = {}
+  appeals.value = []
+  try {
+    const [detail, list] = await Promise.all([
+      riskApi.shopGovernance(row.id),
+      appealApi.list(row.id).catch(() => [])
+    ])
+    governance.value = detail || {}
+    appeals.value = list || []
+  } finally {
+    governanceLoading.value = false
+  }
+}
+
+async function clearListingLimit () {
+  const { value } = await ElMessageBox.prompt('请填写解除上架限制的原因（会通知商家）', '解除上架限制', {
+    inputValidator: (v) => (!!v && v.trim().length >= 2 ? true : '请至少填写 2 个字')
+  })
+  await riskApi.clearListingLimit(governance.value.id, { remark: value.trim() })
+  ElMessage.success('已解除上架限制')
+  governance.value = await riskApi.shopGovernance(governance.value.id)
+  await load()
+}
+
+async function handleAppeal (appeal, approve) {
+  try {
+    const { value } = await ElMessageBox.prompt(approve ? '通过原因' : '驳回原因', '处理申诉', { inputValidator: (v) => !!v })
+    await riskApi.resolveAppeal(appeal.id, { approve, remark: value })
+    ElMessage.success('申诉已处理')
+    appeals.value = await appealApi.list(governance.value.id)
+    await load()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error(e?.message || '处理失败')
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -119,8 +163,9 @@ onMounted(load)
       </el-table-column>
       <el-table-column prop="rejectReason" label="驳回/处理原因" min-width="140" />
       <el-table-column prop="createdAt" label="创建时间" width="170" />
-      <el-table-column label="操作" width="200">
+      <el-table-column label="操作" width="270">
         <template #default="{ row }">
+          <el-button link @click="openGovernance(row)">监管详情</el-button>
           <template v-if="row.status === 'PENDING'">
             <el-button link type="primary" @click="approve(row)">通过</el-button>
             <el-button link type="danger" @click="reject(row)">驳回</el-button>
@@ -169,4 +214,72 @@ onMounted(load)
       </template>
     </el-dialog>
   </div>
+    <el-drawer v-model="governanceVisible" title="店铺监管详情" size="720px">
+      <div v-loading="governanceLoading">
+        <template v-if="governance.id">
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="店铺">{{ governance.shopName }}（#{{ governance.id }}）</el-descriptions-item>
+            <el-descriptions-item label="状态">{{ statusMap[governance.status]?.label || governance.status }}</el-descriptions-item>
+            <el-descriptions-item label="商家主体">{{ governance.merchantName }}</el-descriptions-item>
+            <el-descriptions-item label="联系人">{{ governance.contactName }} {{ governance.contactPhone }}</el-descriptions-item>
+            <el-descriptions-item label="证件号">{{ governance.licenseNo || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="观察期">
+              {{ governance.autoReviewEnabled ? '已转全自动' : '观察期中' }} · 违规 {{ governance.violationCount || 0 }} 次
+            </el-descriptions-item>
+            <el-descriptions-item label="上架限制">
+              <span>{{ governance.listingLimit || '无' }}</span>
+              <el-button v-if="governance.listingLimit" link type="primary" style="margin-left:8px" @click="clearListingLimit">解除限制</el-button>
+            </el-descriptions-item>
+            <el-descriptions-item label="资质到期">{{ governance.qualificationExpireAt || '未设置' }}</el-descriptions-item>
+          </el-descriptions>
+          <div v-if="governance.licenseImage" class="license-box">
+            <span class="mm-muted">资质照片</span>
+            <el-image :src="resolveFileUrl(governance.licenseImage)" :preview-src-list="[resolveFileUrl(governance.licenseImage)]" fit="cover" style="width:120px;height:90px;border-radius:6px" />
+          </div>
+          <div class="gov-stats">
+            <div class="gov-stat"><span>商品</span><b>{{ governance.productStats?.total || 0 }}</b><small>在售 {{ governance.productStats?.onSale || 0 }} · 冻结 {{ governance.productStats?.frozen || 0 }}</small></div>
+            <div class="gov-stat"><span>订单</span><b>{{ governance.orderStats?.total || 0 }}</b><small>GMV ¥{{ Number(governance.orderStats?.gmv || 0).toFixed(2) }}</small></div>
+            <div class="gov-stat"><span>售后</span><b>{{ governance.aftersaleStats?.total || 0 }}</b><small>待处理 {{ governance.aftersaleStats?.pending || 0 }}</small></div>
+          </div>
+          <el-tabs>
+            <el-tab-pane label="违规记录">
+              <el-table :data="governance.violations || []" size="small" empty-text="暂无违规">
+                <el-table-column prop="type" label="类型" width="120" />
+                <el-table-column prop="reason" label="说明" min-width="300" show-overflow-tooltip />
+                <el-table-column prop="createdAt" label="时间" width="170" />
+              </el-table>
+            </el-tab-pane>
+            <el-tab-pane label="风险异常">
+              <el-table :data="governance.exceptions || []" size="small" empty-text="暂无异常">
+                <el-table-column prop="type" label="类型" width="110" />
+                <el-table-column prop="title" label="异常" min-width="240" />
+                <el-table-column prop="status" label="状态" width="90" />
+                <el-table-column prop="createdAt" label="时间" width="170" />
+              </el-table>
+            </el-tab-pane>
+            <el-tab-pane label="近期商品">
+              <el-table :data="governance.recentProducts || []" size="small">
+                <el-table-column prop="name" label="商品" min-width="200" />
+                <el-table-column prop="status" label="状态" width="120" />
+                <el-table-column prop="salesCount" label="销量" width="80" />
+              </el-table>
+            </el-tab-pane>
+            <el-tab-pane label="申诉">
+              <el-table :data="appeals" size="small" empty-text="暂无申诉">
+                <el-table-column prop="reason" label="理由" min-width="240" show-overflow-tooltip />
+                <el-table-column prop="status" label="状态" width="100" />
+                <el-table-column label="操作" width="170">
+                  <template #default="{ row }">
+                    <template v-if="row.status === 'PENDING'">
+                      <el-button link type="success" @click="handleAppeal(row, true)">通过</el-button>
+                      <el-button link type="danger" @click="handleAppeal(row, false)">驳回</el-button>
+                    </template>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-tab-pane>
+          </el-tabs>
+        </template>
+      </div>
+    </el-drawer>
 </template>

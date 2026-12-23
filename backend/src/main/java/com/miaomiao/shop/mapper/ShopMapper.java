@@ -10,9 +10,10 @@ public interface ShopMapper {
 
     @Insert("""
             INSERT INTO shop(merchant_id, shop_name, logo_url, banner_url, announcement, description,
-                             shop_type, status)
+                             shop_type, status, auto_review_enabled, observation_started_at, violation_count)
             VALUES(#{merchantId}, #{shopName}, #{logoUrl}, #{bannerUrl}, #{announcement}, #{description},
-                   #{shopType}, #{status})
+                   #{shopType}, #{status}, COALESCE(#{autoReviewEnabled}, 0), #{observationStartedAt},
+                   COALESCE(#{violationCount}, 0))
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(Shop shop);

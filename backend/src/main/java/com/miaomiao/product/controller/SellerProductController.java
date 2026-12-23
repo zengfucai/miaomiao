@@ -35,6 +35,12 @@ public class SellerProductController {
         return ApiResponse.ok(productService.createProduct(AuthContext.currentUserId(), shopId, req));
     }
 
+    @PostMapping("/brands")
+    public ApiResponse<Map<String, Object>> ensureBrand(@PathVariable Long shopId, @RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(productService.ensureBrand(AuthContext.currentUserId(), shopId,
+                body.get("name") == null ? null : String.valueOf(body.get("name"))));
+    }
+
     @GetMapping("/{spuId}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable Long shopId, @PathVariable Long spuId) {
         return ApiResponse.ok(productService.getSellerProductDetail(AuthContext.currentUserId(), shopId, spuId));

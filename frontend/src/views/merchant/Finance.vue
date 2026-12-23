@@ -13,7 +13,7 @@ const account = ref({})
 const activeTab = ref('settlements')
 
 const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
-const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
+const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAYABLE: { label: '待打款（自动通过）', type: 'success' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
 const commissionStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, WAIVED: { label: '已冲销', type: 'info' } }
 const ledgerTypes = {
   SETTLEMENT_INCOME: '结算入账',
@@ -29,6 +29,8 @@ const ledger = reactive({ list: [], total: 0, page: 1, size: 10, type: '' })
 const withdrawals = reactive({ list: [], total: 0, page: 1, size: 10, status: '' })
 
 const withdrawVisible = ref(false)
+const payout = reactive({ autoWithdrawEnabled: false, autoWithdrawThreshold: 500, payoutAccountName: '', payoutBankName: '', payoutAccountNo: '', availableBalance: 0 })
+const savingPayout = ref(false)
 const withdrawing = ref(false)
 const withdrawForm = reactive({ amount: '', accountName: '', bankName: '', accountNo: '', remark: '' })
 
@@ -38,6 +40,33 @@ const timeText = (v) => (v ? String(v).replace('T', ' ').slice(0, 19) : '-')
 
 async function loadAccount () {
   account.value = await shopFinanceApi.account(shopId.value)
+}
+
+async function loadPayout () {
+  const data = await shopFinanceApi.payoutSettings(shopId.value)
+  Object.assign(payout, data || {})
+  payout.autoWithdrawEnabled = !!data?.autoWithdrawEnabled
+}
+
+async function savePayout () {
+  if (payout.autoWithdrawEnabled && Number(payout.autoWithdrawThreshold) < 100) {
+    ElMessage.warning('自动提现门槛不能低于 100 元')
+    return
+  }
+  savingPayout.value = true
+  try {
+    await shopFinanceApi.savePayoutSettings(shopId.value, {
+      autoWithdrawEnabled: payout.autoWithdrawEnabled,
+      autoWithdrawThreshold: payout.autoWithdrawThreshold,
+      payoutAccountName: payout.payoutAccountName,
+      payoutBankName: payout.payoutBankName,
+      payoutAccountNo: payout.payoutAccountNo
+    })
+    ElMessage.success('自动提现设置已保存')
+    await loadPayout()
+  } finally {
+    savingPayout.value = false
+  }
 }
 
 async function loadSettlements () {
@@ -67,14 +96,20 @@ async function loadWithdrawals () {
 async function loadAll () {
   loading.value = true
   try {
-    await Promise.all([loadAccount(), loadSettlements(), loadCommissions(), loadLedger(), loadWithdrawals()])
+    await Promise.all([loadAccount(), loadPayout(), loadSettlements(), loadCommissions(), loadLedger(), loadWithdrawals()])
   } finally {
     loading.value = false
   }
 }
 
 function openWithdraw () {
-  Object.assign(withdrawForm, { amount: '', accountName: '', bankName: '', accountNo: '', remark: '' })
+  Object.assign(withdrawForm, {
+    amount: '',
+    accountName: payout.payoutAccountName || '',
+    bankName: payout.payoutBankName || '',
+    accountNo: payout.payoutAccountNo || '',
+    remark: ''
+  })
   withdrawVisible.value = true
 }
 
@@ -96,7 +131,7 @@ async function submitWithdraw () {
   withdrawing.value = true
   try {
     await shopFinanceApi.applyWithdrawal(shopId.value, { ...withdrawForm, amount })
-    ElMessage.success('提现申请已提交，等待平台审核')
+    ElMessage.success('提现申请已提交，系统将按规则自动审核或转人工')
     withdrawVisible.value = false
     await Promise.all([loadAccount(), loadWithdrawals(), loadLedger()])
   } finally {
@@ -157,6 +192,35 @@ onMounted(async () => {
           <div class="stat-sub">已打款金额</div>
         </div>
       </div>
+    </div>
+
+    <div class="mm-card">
+      <div class="finance-head">
+        <div>
+          <h2 class="mm-title">自动提现设置</h2>
+          <div class="mm-muted">开启后余额达到门槛，系统自动用默认账户发起提现并进入打款队列；大额或换账户仍需人工审核。默认关闭。</div>
+        </div>
+      </div>
+      <el-form label-width="120px" class="payout-form">
+        <el-form-item label="自动提现">
+          <el-switch v-model="payout.autoWithdrawEnabled" active-text="开启" inactive-text="关闭" />
+        </el-form-item>
+        <el-form-item label="余额满（元）">
+          <el-input-number v-model="payout.autoWithdrawThreshold" :min="100" :step="100" :disabled="!payout.autoWithdrawEnabled" />
+        </el-form-item>
+        <el-form-item label="默认收款户名">
+          <el-input v-model="payout.payoutAccountName" maxlength="60" placeholder="与银行卡一致" />
+        </el-form-item>
+        <el-form-item label="默认开户行">
+          <el-input v-model="payout.payoutBankName" maxlength="100" placeholder="如：招商银行惠州分行" />
+        </el-form-item>
+        <el-form-item label="默认收款账号">
+          <el-input v-model="payout.payoutAccountNo" maxlength="60" placeholder="提现时自动带入" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="savingPayout" @click="savePayout">保存设置</el-button>
+        </el-form-item>
+      </el-form>
     </div>
 
     <div class="mm-card">

@@ -9,7 +9,8 @@ import {
   freightApi,
   inventoryApi,
   cardApi,
-  fileApi
+  fileApi,
+  appealApi
 } from '../../api'
 import { resolveFileUrl } from '../../config'
 import { compressImage } from '../../utils/image'
@@ -21,7 +22,7 @@ const router = useRouter()
 
 const statusMap = {
   DRAFT: { label: '草稿', type: 'info' },
-  PENDING_REVIEW: { label: '待审核', type: 'warning' },
+  PENDING_REVIEW: { label: '人工复核中（旧版不影响）', type: 'warning' },
   APPROVED: { label: '已通过待上架', type: 'success' },
   ON_SALE: { label: '销售中', type: 'success' },
   OFF_SALE: { label: '已下架', type: 'info' },
@@ -128,6 +129,36 @@ const form = reactive({
   skus: []
 })
 
+async function onBrandChange (val) {
+  if (typeof val !== 'string' || !val.trim()) return
+  const res = await sellerProductApi.ensureBrand(shopId.value, val.trim())
+  brands.value = await catalogApi.publicBrands()
+  form.brandId = res.id
+  ElMessage.success(res.created ? '品牌已自动创建，可继续使用' : '已匹配已有品牌')
+}
+
+function recommendCategory () {
+  if (form.categoryId || !form.name.trim()) return
+  const text = form.name
+  const dict = [
+    { words: ['茶', '咖啡', '零食', '食品', '水果', '生鲜', '饮料'], name: '食品生鲜' },
+    { words: ['衣', '裤', '裙', '鞋', '包', '帽'], name: '服饰鞋包' },
+    { words: ['手机', '电脑', '耳机', '电器', '数码', '充电'], name: '数码电器' },
+    { words: ['家居', '日用', '清洁', '收纳', '纸', '杯'], name: '家居生活' },
+    { words: ['会员', '卡密', '虚拟', '兑换码', '激活码'], name: '虚拟商品' }
+  ]
+  const hit = dict.find((d) => d.words.some((w) => text.includes(w)))
+  if (!hit) return
+  const flat = []
+  const walk = (nodes) => (nodes || []).forEach((n) => { flat.push(n); walk(n.children) })
+  walk(categories.value)
+  const cat = flat.find((c) => c.name === hit.name)
+  if (cat) {
+    form.categoryId = cat.id
+    ElMessage.info(`已按标题推荐分类：${cat.name}`)
+  }
+}
+
 function newSku () {
   return { id: null, skuCode: '', spec: {}, _specText: '', price: 0, originalPrice: null, imageUrl: '', initialStock: 0 }
 }
@@ -165,6 +196,41 @@ function openCreate () {
     specDefs: [],
     skus: [{ ...newSku(), skuCode: 'DEFAULT', price: 9.9, initialStock: 10 }]
   })
+  editorVisible.value = true
+}
+
+async function copyProduct (row) {
+  const detail = await sellerProductApi.detail(shopId.value, row.id)
+  const spu = detail.spu
+  editingId.value = null
+  Object.assign(form, {
+    categoryId: spu.categoryId,
+    brandId: spu.brandId,
+    name: `${spu.name}（复制）`,
+    subtitle: spu.subtitle || '',
+    mainImage: spu.mainImage || '',
+    images: Array.isArray(spu.images) ? [...spu.images] : [],
+    description: spu.description || '',
+    productType: spu.productType,
+    freightTemplateId: spu.freightTemplateId,
+    weightGrams: spu.weightGrams || 500,
+    shipAddress: spu.shipAddress || '',
+    virtualDeliveryType: spu.virtualDeliveryType || 'CARD_KEY',
+    autoDelivery: spu.autoDelivery !== false,
+    virtualFileUrl: spu.virtualFileUrl || '',
+    specDefs: [],
+    skus: (detail.skus || []).filter((s) => s.status !== 'DELETED').map((s, i) => ({
+      id: null,
+      skuCode: `${s.skuCode || 'SKU'}-${Date.now().toString().slice(-4)}${i}`,
+      spec: s.spec || {},
+      _specText: specToText(s.spec || {}),
+      price: Number(s.price || 0),
+      originalPrice: s.originalPrice || null,
+      imageUrl: s.imageUrl || '',
+      initialStock: Number(s.available || 0)
+    }))
+  })
+  if (!form.skus.length) form.skus = [{ ...newSku(), skuCode: 'DEFAULT', price: 9.9, initialStock: 10 }]
   editorVisible.value = true
 }
 
@@ -383,7 +449,7 @@ async function saveProduct () {
       ElMessage.success('商品已保存')
     } else {
       await sellerProductApi.create(shopId.value, payload)
-      ElMessage.success('商品已创建（草稿）')
+      ElMessage.success('商品已发布，系统审核通过后立即上架')
     }
     editorVisible.value = false
     await load()
@@ -397,10 +463,14 @@ async function saveProduct () {
 // ------------------------------------------------------------------
 async function doSubmit (row) {
   const res = await sellerProductApi.submit(shopId.value, row.id)
-  if (res?.spu?.status === 'APPROVED') {
-    ElMessage.success('已自动通过审核，可直接上架')
+  if (res?.status === 'ON_SALE') {
+    ElMessage.success('系统审核已通过，商品已自动上架，无需再点上架')
+  } else if (res?.status === 'PENDING_REVIEW') {
+    ElMessage.success('已进入人工复核，复核通过后自动上架')
+  } else if (res?.status === 'REJECTED') {
+    ElMessage.error(res?.rejectReason || '商品被系统拦截，请按提示修改后重试')
   } else {
-    ElMessage.success('已提交审核')
+    ElMessage.success('已提交')
   }
   await load()
 }
@@ -416,6 +486,15 @@ async function doOffSale (row) {
   await sellerProductApi.offSale(shopId.value, row.id)
   ElMessage.success('已下架')
   await load()
+}
+
+async function appealProduct (row) {
+  const { value } = await ElMessageBox.prompt('请写明商品被拦截/冻结的情况和申诉理由，平台复核后会回复。', `商品申诉 · ${row.name}`, {
+    inputType: 'textarea',
+    inputValidator: (v) => (v && v.trim().length >= 10) || '请至少填写 10 个字的申诉理由'
+  })
+  await appealApi.submit(shopId.value, { targetType: 'PRODUCT', targetId: row.id, reason: value.trim() })
+  ElMessage.success('申诉已提交，平台会尽快处理')
 }
 
 // ------------------------------------------------------------------
@@ -560,7 +639,7 @@ onMounted(async () => {
           @keyup.enter="() => { query.page = 1; load() }"
         />
         <el-button @click="() => { query.page = 1; load() }">搜索</el-button>
-        <el-button type="success" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchPublish">批量上架</el-button>
+        <el-button type="success" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchPublish">批量上架（历史待上架）</el-button>
         <el-button type="warning" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchOffSale">批量下架</el-button>
       </div>
 
@@ -608,11 +687,13 @@ onMounted(async () => {
               v-if="['DRAFT', 'REJECTED'].includes(row.status) || (row.status === 'OFF_SALE' && !row.approved)"
               link type="primary"
               @click="doSubmit(row)"
-            >提交审核</el-button>
+            >发布/重新提交</el-button>
             <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
             <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
             <el-button link @click="openStock(row)">库存</el-button>
             <el-button v-if="isCardProduct(row)" link @click="openCards(row)">卡密</el-button>
+            <el-button v-if="row.rejectReason || ['REJECTED', 'FROZEN'].includes(row.status)" link type="warning" @click="appealProduct(row)">申诉</el-button>
+            <el-button link @click="copyProduct(row)">复制</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -635,11 +716,13 @@ onMounted(async () => {
           <div v-if="row.status === 'REJECTED' && row.rejectReason" class="reject-reason">{{ row.rejectReason }}</div>
           <div class="product-card-actions">
             <el-button v-if="['DRAFT', 'REJECTED', 'APPROVED', 'OFF_SALE', 'ON_SALE'].includes(row.status)" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="['DRAFT', 'REJECTED'].includes(row.status) || (row.status === 'OFF_SALE' && !row.approved)" link type="primary" @click="doSubmit(row)">提交审核</el-button>
+            <el-button v-if="['DRAFT', 'REJECTED'].includes(row.status) || (row.status === 'OFF_SALE' && !row.approved)" link type="primary" @click="doSubmit(row)">发布/重新提交</el-button>
             <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
             <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
             <el-button link @click="openStock(row)">库存</el-button>
             <el-button v-if="isCardProduct(row)" link @click="openCards(row)">卡密</el-button>
+            <el-button v-if="row.rejectReason || ['REJECTED', 'FROZEN'].includes(row.status)" link type="warning" @click="appealProduct(row)">申诉</el-button>
+            <el-button link @click="copyProduct(row)">复制</el-button>
           </div>
         </div>
       </div>
@@ -659,7 +742,7 @@ onMounted(async () => {
     <el-dialog v-model="editorVisible" :title="editingId ? '编辑商品' : '新建商品'" width="900px" top="4vh">
       <el-form label-width="100px">
         <el-form-item label="商品名称">
-          <el-input v-model="form.name" maxlength="150" />
+          <el-input v-model="form.name" maxlength="150" @blur="recommendCategory" />
         </el-form-item>
         <el-form-item label="副标题">
           <el-input v-model="form.subtitle" maxlength="255" />
@@ -674,9 +757,12 @@ onMounted(async () => {
           </el-col>
           <el-col :span="12">
             <el-form-item label="品牌">
-              <el-select v-model="form.brandId" placeholder="可不选" clearable style="width: 100%">
-                <el-option v-for="b in brands" :key="b.id" :label="b.name" :value="b.id" />
-              </el-select>
+              <div style="display:flex;gap:6px;width:100%">
+                <el-select v-model="form.brandId" placeholder="可不选" clearable filterable allow-create default-first-option style="flex:1" @change="onBrandChange">
+                  <el-option v-for="b in brands" :key="b.id" :label="b.name" :value="b.id" />
+                </el-select>
+              </div>
+              <div class="brand-tip">没有品牌？直接输入新品牌名并回车，系统自动建「待完善」品牌。</div>
             </el-form-item>
           </el-col>
         </el-row>
@@ -968,6 +1054,7 @@ onMounted(async () => {
 }
 
 .stock-alert { margin-bottom: 10px; }
+.brand-tip { font-size: 12px; color: var(--mm-text-3); margin-top: 4px; }
 .pager {
   display: flex;
   justify-content: flex-end;

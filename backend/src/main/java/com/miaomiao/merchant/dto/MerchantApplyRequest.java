@@ -31,4 +31,11 @@ public class MerchantApplyRequest {
 
     @Size(max = 500, message = "说明不能超过500个字符")
     private String description;
+
+    @NotBlank(message = "请填写店铺名称")
+    @Size(min = 2, max = 60, message = "店铺名称需 2~60 个字符")
+    private String shopName;
+
+    @Size(max = 500)
+    private String shopLogo;
 }

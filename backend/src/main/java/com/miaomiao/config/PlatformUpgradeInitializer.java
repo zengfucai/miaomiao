@@ -39,6 +39,150 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         addColumnIfMissing("order_main", "invoice_tax_no", "VARCHAR(50) NULL COMMENT '税号'");
         addColumnIfMissing("order_main", "invoice_email", "VARCHAR(120) NULL COMMENT '发票接收邮箱'");
         addColumnIfMissing("order_main", "invoice_applied_at", "DATETIME NULL COMMENT '申请开票时间'");
+
+        // ---- 自动审核 / 监管改造（2026-12） ----
+        addColumnIfMissing("merchant_application", "shop_name", "VARCHAR(100) NULL COMMENT '入驻时一并提交的首店名称'");
+        addColumnIfMissing("merchant_application", "shop_logo", "VARCHAR(500) NULL COMMENT '首店 Logo'");
+        addColumnIfMissing("shop", "auto_review_enabled", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已转全自动上架'");
+        addColumnIfMissing("shop", "observation_started_at", "DATETIME NULL COMMENT '新商家观察期开始时间'");
+        addColumnIfMissing("shop", "listing_limit", "INT NULL COMMENT '违规限制的在售商品上限，NULL 为不限'");
+        addColumnIfMissing("shop", "violation_count", "INT NOT NULL DEFAULT 0 COMMENT '累计违规次数'");
+        addColumnIfMissing("shop", "qualification_expire_at", "DATETIME NULL COMMENT '资质到期时间'");
+        addColumnIfMissing("product_spu", "stock_auto_off", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '因库存为0自动下架'");
+        addColumnIfMissing("product_spu", "status_before_freeze", "VARCHAR(20) NULL COMMENT '冻结前状态，用于解冻恢复'");
+        addColumnIfMissing("merchant_account", "payout_account_name", "VARCHAR(80) NULL COMMENT '默认收款户名'");
+        addColumnIfMissing("merchant_account", "payout_bank_name", "VARCHAR(120) NULL COMMENT '默认收款开户行'");
+        addColumnIfMissing("merchant_account", "payout_account_no", "VARCHAR(80) NULL COMMENT '默认收款账号'");
+        addColumnIfMissing("merchant_account", "auto_withdraw_enabled", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '余额满额自动提现开关'");
+        addColumnIfMissing("merchant_account", "auto_withdraw_threshold", "DECIMAL(14,2) NULL COMMENT '自动提现触发余额'");
+        addColumnIfMissing("withdrawal_request", "auto_approved", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '系统自动通过'");
+        addColumnIfMissing("withdrawal_request", "risk_reason", "VARCHAR(255) NULL COMMENT '需人工复核原因'");
+        addColumnIfMissing("product_review", "hidden", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '敏感词自动隐藏'");
+        addColumnIfMissing("chat_message", "hidden", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '敏感词自动隐藏'");
+
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS risk_exception (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  type VARCHAR(30) NOT NULL,
+                  level VARCHAR(10) NOT NULL DEFAULT 'MEDIUM',
+                  title VARCHAR(200) NOT NULL,
+                  detail TEXT NULL,
+                  target_type VARCHAR(30) NULL,
+                  target_id BIGINT NULL,
+                  shop_id BIGINT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+                  action VARCHAR(30) NULL,
+                  resolution VARCHAR(500) NULL,
+                  handled_by BIGINT NULL,
+                  handled_at DATETIME NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  KEY idx_risk_exception_status (status, created_at),
+                  KEY idx_risk_exception_shop (shop_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='系统拦截与监管异常清单'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS merchant_violation (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  shop_id BIGINT NOT NULL,
+                  type VARCHAR(40) NOT NULL,
+                  target_type VARCHAR(30) NULL,
+                  target_id BIGINT NULL,
+                  reason VARCHAR(500) NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  KEY idx_violation_shop (shop_id, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家违规记录'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS merchant_appeal (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  shop_id BIGINT NOT NULL,
+                  target_type VARCHAR(30) NOT NULL,
+                  target_id BIGINT NULL,
+                  reason VARCHAR(1000) NOT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  result VARCHAR(500) NULL,
+                  handled_by BIGINT NULL,
+                  handled_at DATETIME NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  KEY idx_appeal_shop (shop_id, created_at),
+                  KEY idx_appeal_status (status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商家申诉'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS shop_status_log (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  shop_id BIGINT NOT NULL,
+                  from_status VARCHAR(20) NULL,
+                  to_status VARCHAR(20) NOT NULL,
+                  reason VARCHAR(500) NULL,
+                  operator_id BIGINT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  KEY idx_shop_status_log (shop_id, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='店铺状态变更日志'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS product_revision (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  spu_id BIGINT NOT NULL,
+                  shop_id BIGINT NOT NULL,
+                  new_name VARCHAR(200) NULL,
+                  new_subtitle VARCHAR(300) NULL,
+                  new_main_image VARCHAR(500) NULL,
+                  new_images TEXT NULL,
+                  new_category_id BIGINT NULL,
+                  new_brand_id BIGINT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  reason VARCHAR(500) NULL,
+                  submitted_by BIGINT NULL,
+                  reviewed_by BIGINT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  reviewed_at DATETIME NULL,
+                  KEY idx_revision_spu (spu_id, status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='已上架商品重要信息改版，旧版继续销售'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS product_report (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  target_type VARCHAR(20) NOT NULL,
+                  target_id BIGINT NOT NULL,
+                  shop_id BIGINT NULL,
+                  user_id BIGINT NOT NULL,
+                  reason VARCHAR(50) NOT NULL,
+                  detail VARCHAR(1000) NULL,
+                  evidence VARCHAR(1000) NULL,
+                  risk_level VARCHAR(10) NOT NULL DEFAULT 'MEDIUM',
+                  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  KEY idx_report_target (target_type, target_id),
+                  KEY idx_report_status (status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品/店铺举报'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS sensitive_word (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  word VARCHAR(60) NOT NULL,
+                  category VARCHAR(30) NOT NULL DEFAULT 'GENERAL',
+                  enabled TINYINT(1) NOT NULL DEFAULT 1,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_sensitive_word (word)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='敏感词库'
+                """);
+        for (String[] w : new String[][]{
+                {"违禁", "PROHIBITED"}, {"毒品", "PROHIBITED"}, {"冰毒", "PROHIBITED"}, {"海洛因", "PROHIBITED"},
+                {"大麻", "PROHIBITED"}, {"枪支", "PROHIBITED"}, {"弹药", "PROHIBITED"}, {"炸药", "PROHIBITED"},
+                {"雷管", "PROHIBITED"}, {"仿真枪", "PROHIBITED"}, {"管制刀具", "PROHIBITED"}, {"假币", "PROHIBITED"},
+                {"假钞", "PROHIBITED"}, {"假证", "PROHIBITED"}, {"办证", "PROHIBITED"}, {"代开发票", "PROHIBITED"},
+                {"赌博", "PROHIBITED"}, {"博彩", "PROHIBITED"}, {"洗钱", "PROHIBITED"}, {"诈骗", "PROHIBITED"},
+                {"传销", "PROHIBITED"}, {"淫秽", "PROHIBITED"}, {"色情", "PROHIBITED"}, {"招嫖", "PROHIBITED"},
+                {"卖淫", "PROHIBITED"}, {"裸聊", "PROHIBITED"}, {"迷药", "PROHIBITED"}, {"窃听器", "PROHIBITED"},
+                {"黑客", "PROHIBITED"}, {"木马", "PROHIBITED"}, {"刷单", "PROHIBITED"}, {"代孕", "PROHIBITED"},
+                {"器官买卖", "PROHIBITED"}, {"高利贷", "PROHIBITED"}, {"处方药", "RESTRICTED"}
+        }) {
+            jdbc.update("INSERT IGNORE INTO sensitive_word(word, category) VALUES(?, ?)", w[0], w[1]);
+        }
+
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS user_notification_setting (
                   user_id BIGINT PRIMARY KEY,
@@ -76,6 +220,11 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
 
         // 权限矩阵：运营负责内容/营销/经营统计，不碰财务对账、系统运维；财务可做退款/结算/充值审核但不调钱包
         ensurePermission("admin:operation:manage", "运营中心管理", "admin");
+        ensurePermission("admin:exception:manage", "异常清单与监管处置", "admin");
+        grantPermission("SUPER_ADMIN", "admin:exception:manage");
+        for (String role : new String[]{"ADMIN", "PLATFORM_OPERATOR", "PLATFORM_FINANCE"}) {
+            grantPermission(role, "admin:exception:manage");
+        }
         grantPermission("SUPER_ADMIN", "admin:operation:manage");
         grantPermission("PLATFORM_OPERATOR", "admin:operation:manage");
         grantPermission("PLATFORM_OPERATOR", "admin:overview:view");
@@ -110,6 +259,16 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         } catch (Exception ignored) { }
         try {
             jdbc.update("UPDATE coupon_template SET status = 'PAUSED' WHERE name REGEXP '测试|阶段[0-9]|冒烟|E2E|smoke|test' AND status <> 'PAUSED'");
+        } catch (Exception ignored) { }
+        // 历史空白资质申请不再进入审核队列：无资质图直接自动驳回并说明原因
+        try {
+            jdbc.update("""
+                    UPDATE merchant_application
+                    SET status = 'REJECTED', reject_reason = '资质照片缺失，系统自动驳回，请补齐后重新提交',
+                        reviewed_by = 0, reviewed_at = NOW()
+                    WHERE status = 'PENDING'
+                      AND (license_image IS NULL OR TRIM(license_image) = '' OR license_image LIKE '%[object%')
+                    """);
         } catch (Exception ignored) { }
         // 同名店铺去重后建立全局唯一索引，并同步店铺销量/评分展示数据
         try {

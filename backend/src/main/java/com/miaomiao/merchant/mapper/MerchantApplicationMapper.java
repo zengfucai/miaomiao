@@ -11,10 +11,10 @@ public interface MerchantApplicationMapper {
     @Insert("""
             INSERT INTO merchant_application(
                 user_id, merchant_name, merchant_type, contact_name, contact_phone,
-                license_no, license_image, description, status)
+                license_no, license_image, description, shop_name, shop_logo, status)
             VALUES(
                 #{userId}, #{merchantName}, #{merchantType}, #{contactName}, #{contactPhone},
-                #{licenseNo}, #{licenseImage}, #{description}, #{status})
+                #{licenseNo}, #{licenseImage}, #{description}, #{shopName}, #{shopLogo}, #{status})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(MerchantApplication application);

@@ -14,6 +14,11 @@ public class MerchantAccount {
     private BigDecimal frozenBalance;
     private BigDecimal totalIncome;
     private BigDecimal totalWithdrawn;
+    private String payoutAccountName;
+    private String payoutBankName;
+    private String payoutAccountNo;
+    private Boolean autoWithdrawEnabled;
+    private BigDecimal autoWithdrawThreshold;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { resolveFileUrl } from '../../config'
-import { mallApi, chatApi, personalApi } from '../../api'
+import { mallApi, chatApi, personalApi, reportApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import ProductCard from '../../components/ProductCard.vue'
@@ -36,6 +36,9 @@ const shopData = ref(null)
 const following = ref(false)
 const followers = ref(0)
 const followLoading = ref(false)
+const reportVisible = ref(false)
+const reportSubmitting = ref(false)
+const reportForm = reactive({ reason: '店铺售假', detail: '' })
 const products = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -62,6 +65,28 @@ async function loadFollowState () {
     following.value = !!data.following
     followers.value = Number(data.followers || 0)
   } catch (e) { /* 关注态失败不阻断店铺浏览 */ }
+}
+
+function openReport () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再举报')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  reportForm.reason = '店铺售假'
+  reportForm.detail = ''
+  reportVisible.value = true
+}
+
+async function submitReport () {
+  reportSubmitting.value = true
+  try {
+    await reportApi.create({ targetType: 'SHOP', targetId: Number(route.params.id), reason: reportForm.reason, detail: reportForm.detail })
+    ElMessage.success('举报已提交，平台会尽快核查')
+    reportVisible.value = false
+  } finally {
+    reportSubmitting.value = false
+  }
 }
 
 async function toggleFollow () {
@@ -191,6 +216,7 @@ onMounted(loadShop)
                 :disabled="followLoading"
                 @click="toggleFollow"
               >{{ following ? '已关注' : '+ 关注' }} <em>{{ followers }}</em></button>
+              <el-button text size="small" @click="openReport">举报店铺</el-button>
             </div>
             <div class="shop-meta">
               <span>评分 {{ shop.rating || '暂无' }}</span>
@@ -262,6 +288,25 @@ onMounted(loadShop)
       </div>
     </template>
   </div>
+    <el-dialog v-model="reportVisible" title="举报店铺" width="420px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="举报原因" required>
+          <el-select v-model="reportForm.reason" style="width: 100%">
+            <el-option label="店铺售假" value="店铺售假" />
+            <el-option label="诈骗" value="诈骗" />
+            <el-option label="违禁品" value="违禁品" />
+            <el-option label="服务违规" value="服务违规" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="补充说明">
+          <el-input v-model="reportForm.detail" type="textarea" :rows="3" maxlength="300" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reportVisible = false">取消</el-button>
+        <el-button type="primary" :loading="reportSubmitting" @click="submitReport">提交举报</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <style scoped>

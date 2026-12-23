@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
-import { shopApi } from '../../api'
+import { shopApi, appealApi } from '../../api'
 import { uploadImageFile } from '../../utils/upload'
 import { resolveFileUrl } from '../../config'
 import { formatTime } from '../../utils/format'
@@ -16,6 +16,9 @@ const store = useUserStore()
 
 const loading = ref(false)
 const shop = ref(null)
+const appealVisible = ref(false)
+const appealSubmitting = ref(false)
+const appealForm = reactive({ targetType: 'SHOP', targetId: null, reason: '' })
 const shopForm = reactive({ shopName: '', logoUrl: '', bannerUrl: '', announcement: '', description: '' })
 const savingShop = ref(false)
 const logoUploading = ref(false)
@@ -40,6 +43,20 @@ const staffError = ref('')
 const inviteVisible = ref(false)
 const inviteForm = reactive({ username: '', roleCodes: [], title: '' })
 const inviteSubmitting = ref(false)
+const rolePresets = [
+  { label: '商品运营', title: '商品运营', keywords: ['商品', '运营'] },
+  { label: '订单客服', title: '订单客服', keywords: ['订单', '客服', '售后', '履约'] },
+  { label: '财务', title: '财务', keywords: ['财务'] }
+]
+
+function applyRolePreset (preset) {
+  const codes = roles.value
+    .filter((r) => r.code !== 'SHOP_OWNER' && preset.keywords.some((k) => `${r.name}${r.code}`.includes(k)))
+    .map((r) => r.code)
+  if (!codes.length) return ElMessage.warning('未找到匹配的预设角色')
+  inviteForm.roleCodes = codes
+  inviteForm.title = preset.title
+}
 
 const statusMap = {
   PENDING: { label: '待审核', type: 'warning' },
@@ -109,6 +126,25 @@ async function loadStaff () {
   } catch (e) {
     staffList.value = []
     staffError.value = e.message || '无权限查看员工'
+  }
+}
+
+function openAppeal () {
+  appealForm.targetType = 'SHOP'
+  appealForm.targetId = shopId.value
+  appealForm.reason = ''
+  appealVisible.value = true
+}
+
+async function submitAppeal () {
+  if (appealForm.reason.trim().length < 10) return ElMessage.warning('请至少填写 10 个字的申诉理由')
+  appealSubmitting.value = true
+  try {
+    await appealApi.submit(shopId.value, { ...appealForm, targetId: shopId.value })
+    ElMessage.success('申诉已提交，平台会尽快处理')
+    appealVisible.value = false
+  } finally {
+    appealSubmitting.value = false
   }
 }
 
@@ -194,6 +230,7 @@ onMounted(load)
           <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
             {{ statusMap[shop.status]?.label || shop.status }}
           </el-tag>
+          <el-button v-if="shop && shop.status !== 'OPEN'" type="warning" plain @click="openAppeal">提交申诉</el-button>
         </div>
       </div>
       <el-alert
@@ -339,6 +376,9 @@ onMounted(load)
         <el-form-item label="用户名">
           <el-input v-model="inviteForm.username" placeholder="对方在喵喵购物的注册用户名" />
         </el-form-item>
+        <el-form-item label="角色预设">
+          <el-button v-for="p in rolePresets" :key="p.label" size="small" @click="applyRolePreset(p)">{{ p.label }}</el-button>
+        </el-form-item>
         <el-form-item label="角色">
           <el-select v-model="inviteForm.roleCodes" multiple collapse-tags collapse-tags-tooltip placeholder="可同时选择多个角色" style="width: 100%">
             <el-option
@@ -364,6 +404,18 @@ onMounted(load)
       </template>
     </el-dialog>
   </div>
+    <el-dialog v-model="appealVisible" title="店铺处置申诉" width="480px" append-to-body>
+      <el-alert title="请写明被处置的情况和申诉理由，平台会复核后回复。" type="info" :closable="false" class="mb16" />
+      <el-form label-position="top">
+        <el-form-item label="申诉理由" required>
+          <el-input v-model="appealForm.reason" type="textarea" :rows="5" maxlength="500" show-word-limit placeholder="例如：资质已更新，申请恢复营业" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="appealVisible = false">取消</el-button>
+        <el-button type="primary" :loading="appealSubmitting" @click="submitAppeal">提交申诉</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <style scoped>

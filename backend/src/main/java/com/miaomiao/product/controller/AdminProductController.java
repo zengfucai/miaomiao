@@ -49,4 +49,18 @@ public class AdminProductController {
         String reason = body == null || body.get("reason") == null ? null : body.get("reason").toString();
         return ApiResponse.ok(productService.unfreeze(spuId, reason));
     }
+
+    @GetMapping("/{spuId}/revision")
+    public ApiResponse<Map<String, Object>> revision(@PathVariable Long spuId) {
+        return ApiResponse.ok(productService.latestRevision(spuId));
+    }
+
+    @PostMapping("/{spuId}/revision/review")
+    public ApiResponse<Void> reviewRevision(@PathVariable Long spuId, @RequestBody Map<String, Object> body) {
+        boolean approve = Boolean.TRUE.equals(body.get("approve"))
+                || "true".equalsIgnoreCase(String.valueOf(body.get("approve")));
+        String reason = body.get("reason") == null ? null : body.get("reason").toString();
+        productService.reviewRevision(com.miaomiao.security.AuthContext.get().getUserId(), spuId, approve, reason);
+        return ApiResponse.ok(null);
+    }
 }

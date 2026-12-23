@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.order.entity.OrderMain;
+import com.miaomiao.risk.service.RiskService;
 import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.shop.mapper.ShopMapper;
 import com.miaomiao.shop.service.ShopAccessService;
@@ -43,6 +44,7 @@ public class OperationService {
     private final ShopAccessService shopAccess;
     private final ShopMapper shopMapper;
     private final ObjectMapper objectMapper;
+    private final RiskService riskService;
     private final StringRedisTemplate redisTemplate;
     private final com.miaomiao.chat.ws.ChatWebSocketHandler chatWebSocketHandler;
 
@@ -337,13 +339,20 @@ public class OperationService {
                 try { imagesJson = objectMapper.writeValueAsString(imgs); } catch (Exception ignored) {}
             }
             boolean anonymous = Boolean.parseBoolean(String.valueOf(m.get("anonymous")));
+            String hit = riskService.sensitiveHit(content);
+            boolean hidden = hit != null;
             try {
                 Long id = insertAndGetId("""
                         INSERT INTO product_review(order_id, order_item_id, user_id, shop_id, spu_id, sku_id,
-                                                   rating, content, images_json, anonymous)
-                        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                   rating, content, images_json, anonymous, hidden)
+                        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, orderId, itemId, userId, it.get("shop_id"), it.get("spu_id"), it.get("sku_id"),
-                        rating, content, imagesJson, anonymous ? 1 : 0);
+                        rating, content, imagesJson, anonymous ? 1 : 0, hidden ? 1 : 0);
+                if (hidden) {
+                    riskService.recordException("CONTENT", "MEDIUM", "评价命中敏感词已自动隐藏",
+                            "评价 #" + id + " 命中「" + hit + "」，已自动隐藏，请抽查处理。",
+                            "PRODUCT_REVIEW", id, ((Number) it.get("shop_id")).longValue());
+                }
                 created.add(reviewById(id));
             } catch (DuplicateKeyException e) {
                 throw new BusinessException("该商品已评价，请勿重复提交");
@@ -367,7 +376,7 @@ public class OperationService {
 
     public Map<String, Object> productReviews(Long spuId, int page, int size, Integer ratingMin, Integer ratingMax, Boolean hasImages) {
         int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 50);
-        StringBuilder where = new StringBuilder(" WHERE pr.spu_id = ? ");
+        StringBuilder where = new StringBuilder(" WHERE pr.spu_id = ? AND pr.hidden = 0 ");
         List<Object> args = new ArrayList<>();
         args.add(spuId);
         if (ratingMin != null) {
@@ -383,7 +392,7 @@ public class OperationService {
         }
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review pr" + where, Long.class, args.toArray());
         Map<String, Object> avgRow = jdbcTemplate.queryForMap(
-                "SELECT COALESCE(AVG(rating), 0) AS avgRating, COUNT(*) AS total FROM product_review WHERE spu_id = ?", spuId);
+                "SELECT COALESCE(AVG(rating), 0) AS avgRating, COUNT(*) AS total FROM product_review WHERE spu_id = ? AND hidden = 0", spuId);
         List<Object> listArgs = new ArrayList<>(args);
         listArgs.add((p - 1) * s);
         listArgs.add(s);
@@ -408,15 +417,15 @@ public class OperationService {
     public PageResult<Map<String, Object>> shopReviews(Long userId, Long shopId, int page, int size) {
         shopAccess.requireShopPermission(userId, shopId, "shop:setting:manage");
         int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 50);
-        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review WHERE shop_id = ?", Long.class, shopId);
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review WHERE shop_id = ? AND hidden = 0", Long.class, shopId);
         List<Map<String, Object>> list = jdbcTemplate.queryForList("""
                 SELECT pr.id, pr.order_id AS orderId, pr.spu_id AS spuId, pr.sku_id AS skuId, pr.rating,
                        pr.content, pr.images_json AS imagesJson, pr.reply, pr.replied_at AS repliedAt,
-                       pr.created_at AS createdAt, oi.spu_name AS spuName, oi.sku_code AS skuCode,
+                       pr.hidden, pr.created_at AS createdAt, oi.spu_name AS spuName, oi.sku_code AS skuCode,
                        CASE WHEN pr.anonymous = 1 THEN '匿名用户' ELSE COALESCE(u.nickname, u.username) END AS userName
                 FROM product_review pr JOIN order_item oi ON oi.id = pr.order_item_id
                 LEFT JOIN sys_user u ON u.id = pr.user_id
-                WHERE pr.shop_id = ? ORDER BY pr.id DESC LIMIT ?, ?
+                WHERE pr.shop_id = ? AND pr.hidden = 0 ORDER BY pr.id DESC LIMIT ?, ?
                 """, shopId, (p - 1) * s, s);
         for (Map<String, Object> m : list) m.put("images", parseJsonList((String) m.remove("imagesJson")));
         return new PageResult<>(list, total == null ? 0 : total, p, s);
@@ -427,6 +436,13 @@ public class OperationService {
         shopAccess.requireShopPermission(userId, shopId, "shop:setting:manage");
         if (reply == null || reply.trim().length() < 1 || reply.trim().length() > 1000) {
             throw new BusinessException("回复内容需为 1~1000 字");
+        }
+        String hit = riskService.sensitiveHit(reply);
+        if (hit != null) {
+            riskService.recordException("CONTENT", "LOW", "商家评价回复命中敏感词被拦截",
+                    "店铺 #" + shopId + " 对评价 #" + reviewId + " 的回复命中「" + hit + "」，已拒绝发布。",
+                    "PRODUCT_REVIEW", reviewId, shopId);
+            throw new BusinessException("回复包含敏感词「" + hit + "」，已被拦截，请修改后再提交");
         }
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT shop_id FROM product_review WHERE id = ?", reviewId);
         if (rows.isEmpty() || ((Number) rows.get(0).get("shop_id")).longValue() != shopId) {

@@ -239,6 +239,9 @@ export const sellerProductApi = {
   },
   offSale (shopId, spuId) {
     return http.post(`/shops/${shopId}/products/${spuId}/off-sale`)
+  },
+  ensureBrand (shopId, name) {
+    return http.post(`/shops/${shopId}/products/brands`, { name })
   }
 }
 
@@ -434,6 +437,12 @@ export const adminProductApi = {
   },
   unfreeze (spuId) {
     return http.post(`/admin/products/${spuId}/unfreeze`, {})
+  },
+  revision (spuId) {
+    return http.get(`/admin/products/${spuId}/revision`)
+  },
+  reviewRevision (spuId, data) {
+    return http.post(`/admin/products/${spuId}/revision/review`, data)
   }
 }
 export const addressApi = {
@@ -621,6 +630,12 @@ export const shopFinanceApi = {
   },
   ledger (shopId, params) {
     return http.get(`/shops/${shopId}/finance/ledger`, { params })
+  },
+  payoutSettings (shopId) {
+    return http.get(`/shops/${shopId}/finance/payout-settings`)
+  },
+  savePayoutSettings (shopId, data) {
+    return http.put(`/shops/${shopId}/finance/payout-settings`, data)
   }
 }
 
@@ -763,6 +778,52 @@ export const shopOperationApi = {
   },
   replyReview (shopId, reviewId, reply) {
     return http.post(`/shops/${shopId}/reviews/${reviewId}/reply`, { reply })
+  }
+}
+
+// ================= 审核模式改造：异常清单 / 举报 / 申诉 =================
+export const riskApi = {
+  exceptions (params) {
+    return http.get('/admin/exceptions', { params })
+  },
+  resolveException (id, data) {
+    return http.post(`/admin/exceptions/${id}/resolve`, data)
+  },
+  reports (params) {
+    return http.get('/admin/reports', { params })
+  },
+  resolveReport (id, data) {
+    return http.post(`/admin/reports/${id}/resolve`, data)
+  },
+  appeals (params) {
+    return http.get('/admin/appeals', { params })
+  },
+  resolveAppeal (id, data) {
+    return http.post(`/admin/appeals/${id}/resolve`, data)
+  },
+  shopGovernance (shopId) {
+    return http.get(`/admin/shops/${shopId}/governance`)
+  },
+  clearListingLimit (shopId, data) {
+    return http.post(`/admin/shops/${shopId}/listing-limit/clear`, data)
+  },
+  summary () {
+    return http.get('/admin/governance/summary')
+  }
+}
+
+export const reportApi = {
+  create (data) {
+    return http.post('/reports', data)
+  }
+}
+
+export const appealApi = {
+  list (shopId) {
+    return http.get(`/shops/${shopId}/appeals`)
+  },
+  submit (shopId, data) {
+    return http.post(`/shops/${shopId}/appeals`, data)
   }
 }
 

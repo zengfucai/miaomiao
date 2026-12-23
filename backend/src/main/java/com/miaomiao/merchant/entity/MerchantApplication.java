@@ -17,6 +17,8 @@ public class MerchantApplication {
     private String licenseNo;
     private String licenseImage;
     private String description;
+    private String shopName;
+    private String shopLogo;
     private String status;
     private String rejectReason;
     private Long reviewedBy;

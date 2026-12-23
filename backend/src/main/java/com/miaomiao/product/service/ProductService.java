@@ -19,6 +19,7 @@ import com.miaomiao.product.entity.ProductReviewRecord;
 import com.miaomiao.product.entity.ProductSku;
 import com.miaomiao.product.entity.ProductSpu;
 import com.miaomiao.product.mapper.ProductMapper;
+import com.miaomiao.risk.service.RiskService;
 import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.LoginUser;
 import com.miaomiao.shipping.service.FreightService;
@@ -50,10 +51,14 @@ public class ProductService {
     private static final Set<String> VIRTUAL_DELIVERY_TYPES =
             Set.of("CARD_KEY", "REDEEM_CODE", "DIGITAL_FILE", "MEMBERSHIP", "CUSTOM");
 
-    /** 自动审核：老商家需开店满 30 天，且已有至少 2 件审核通过商品，近 30 天无驳回/冻结 */
-    private static final int AUTO_REVIEW_MIN_SHOP_DAYS = 30;
-    private static final int AUTO_REVIEW_MIN_APPROVED = 2;
-    private static final BigDecimal AUTO_REVIEW_MAX_PRICE = new BigDecimal("2000");
+    /** 观察期：前 3 件人工审通过且无纠纷满 7 天后转全自动 */
+    private static final int AUTO_REVIEW_MIN_APPROVED = 3;
+    private static final int AUTO_REVIEW_OBSERVATION_DAYS = 7;
+    private static final BigDecimal MANUAL_REVIEW_MAX_PRICE = new BigDecimal("2000");
+    private static final BigDecimal HARD_MAX_PRICE = new BigDecimal("20000");
+    private static final BigDecimal MIN_ALLOWED_PRICE = new BigDecimal("0.01");
+    private static final List<String> SENSITIVE_CATEGORY_WORDS = List.of(
+            "药品", "处方", "医疗器械", "保健", "烟", "电子烟", "酒", "成人", "金融", "理财", "医疗");
     private static final List<String> AUTO_REVIEW_BLOCK_WORDS = List.of(
             "药品", "处方", "医疗器械", "烟", "电子烟", "酒", "壮阳", "减肥药", "枪支", "刀具",
             "高仿", "a货", "仿牌", "活体", "野生动物", "代币", "金融理财", "传销");
@@ -70,10 +75,35 @@ public class ProductService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final RiskService riskService;
 
     // ==================================================================
     // 商家端
     // ==================================================================
+
+    /** 商家需要新品牌时自动创建「待完善」品牌，先可用，运营事后合并去重 */
+    @Transactional
+    public Map<String, Object> ensureBrand(Long userId, Long shopId, String rawName) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:product:manage");
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.length() < 1 || name.length() > 50) throw new BusinessException("品牌名称需为 1~50 个字");
+        String hit = riskService.sensitiveHit(name);
+        if (hit != null) throw new BusinessException("品牌名称包含敏感词「" + hit + "」");
+        for (ProductBrand b : brandMapper.findAll()) {
+            if (b.getName() != null && b.getName().equalsIgnoreCase(name)) {
+                return Map.of("id", b.getId(), "name", b.getName(), "status", b.getStatus(), "created", false);
+            }
+        }
+        ProductBrand brand = new ProductBrand();
+        brand.setName(name);
+        brand.setDescription("商家新建，待运营完善");
+        brand.setStatus("ACTIVE");
+        brandMapper.insert(brand);
+        riskService.recordException("BRAND", "LOW", "商家新建了待完善品牌",
+                "店铺 #" + shopId + " 新建品牌「" + name + "」，请运营核实并合并重复品牌。",
+                "BRAND", brand.getId(), shopId);
+        return Map.of("id", brand.getId(), "name", brand.getName(), "status", brand.getStatus(), "created", true);
+    }
 
     public PageResult<ProductSpu> listShopProducts(Long userId, Long shopId, String status, String keyword,
                                                    int page, int size) {
@@ -112,7 +142,7 @@ public class ProductService {
         spu.setShopId(shopId);
         spu.setMerchantId(shop.getMerchantId());
         spu.setCreatedBy(userId);
-        spu.setStatus("DRAFT");
+        spu.setStatus("PENDING_REVIEW");
         spu.setApproved(false);
         spu.setSalesCount(0);
         applyRequest(spu, req);
@@ -136,6 +166,9 @@ public class ProductService {
             }
             inventoryService.initStock(sku.getId(), stock);
         }
+        // 发布即进入机器审核：能自动判断的直接上架，拦下的进异常清单，新商家前 3 件进人工
+        ProductSpu saved = productMapper.findSpuById(spu.getId());
+        runMachineReview(saved, shop);
         auditService.record("PRODUCT_CREATE", "PRODUCT", spu.getId(),
                 "shopId=" + shopId + ", name=" + spu.getName(), WebUtils.currentIp());
         return buildSellerDetail(productMapper.findSpuById(spu.getId()));
@@ -146,103 +179,89 @@ public class ProductService {
         shopAccess.requireShopPermission(userId, shopId, "shop:product:manage");
         ProductSpu spu = requireShopSpu(shopId, spuId);
         if ("PENDING_REVIEW".equals(spu.getStatus())) {
-            throw new BusinessException("商品正在审核中，暂不能编辑");
+            throw new BusinessException("商品正在人工审核中，暂不能编辑");
         }
         if ("FROZEN".equals(spu.getStatus())) {
-            throw new BusinessException("商品已被平台冻结，暂不能编辑");
+            throw new BusinessException("商品已被平台冻结，暂不能编辑；可先提交申诉");
         }
         Shop shop = shopMapper.findById(shopId);
         boolean self = shop != null && "SELF".equals(shop.getShopType());
         String previousStatus = spu.getStatus();
-        boolean previouslyApproved = Boolean.TRUE.equals(spu.getApproved());
+        boolean importantChanged = importantChanged(spu, req);
+
+        // 已上架商品改标题/主图/类目/品牌：旧版继续卖，新版进改版审核，不直接下架
+        if (importantChanged && !self && "ON_SALE".equals(previousStatus)) {
+            String oldName = spu.getName();
+            String oldSubtitle = spu.getSubtitle();
+            String oldMainImage = spu.getMainImage();
+            String oldImages = spu.getImages();
+            Long oldCategoryId = spu.getCategoryId();
+            Long oldBrandId = spu.getBrandId();
+
+            applyRequest(spu, req);
+            // 主表保持旧版展示，价格/库存/运费等非保护字段即时生效
+            spu.setName(oldName);
+            spu.setSubtitle(oldSubtitle);
+            spu.setMainImage(oldMainImage);
+            spu.setImages(oldImages);
+            spu.setCategoryId(oldCategoryId);
+            spu.setBrandId(oldBrandId);
+            spu.setStatus(previousStatus);
+            spu.setApproved(true);
+            productMapper.updateSpu(spu);
+            syncSkus(spuId, req);
+
+            Long revisionId = insertRevision(spuId, shopId, userId, req);
+            String block = revisionBlockReason(req);
+            if (block != null) {
+                jdbcTemplate.update("""
+                        UPDATE product_revision SET status = 'REJECTED', reason = ?, reviewed_at = NOW() WHERE id = ?
+                        """, block, revisionId);
+                riskService.recordException("PRODUCT_REVISION", "MEDIUM", "商品改版被机器拦截",
+                        "商品「" + oldName + "」改版未通过：" + block + "；旧版继续销售。",
+                        "PRODUCT", spuId, shopId);
+                riskService.notifyShop(shopId, "商品改版未通过", "「" + oldName + "」改版原因：" + block + "，旧版仍正常销售。", "PRODUCT", spuId);
+            } else if (autoEligible(shop) && !sensitiveCategory(req.getCategoryId())) {
+                applyRevision(spuId, req);
+                jdbcTemplate.update("""
+                        UPDATE product_revision SET status = 'APPROVED', reason = '系统自动通过改版，旧版无缝切换', reviewed_at = NOW()
+                        WHERE id = ?
+                        """, revisionId);
+                productMapper.insertReview(systemReviewRecord(spuId, "AUTO_APPROVE", "已上架商品改版自动通过，未下架"));
+                riskService.notifyShop(shopId, "商品改版已生效", "「" + req.getName().trim() + "」新标题/主图已自动通过并切换到新版，未影响销售。", "PRODUCT", spuId);
+            } else {
+                jdbcTemplate.update("UPDATE product_revision SET status = 'PENDING' WHERE id = ?", revisionId);
+                riskService.notifyShop(shopId, "商品改版审核中", "「" + oldName + "」的新版信息正在审核，旧版继续正常销售。", "PRODUCT", spuId);
+            }
+            auditService.record("PRODUCT_REVISION", "PRODUCT", spuId,
+                    "shopId=" + shopId + ", revisionId=" + revisionId, WebUtils.currentIp());
+            return buildSellerDetail(productMapper.findSpuById(spuId));
+        }
 
         applyRequest(spu, req);
         validateSkus(req, new HashSet<>());
-
-        // 重要信息变更后的状态流转
         if (!self) {
+            // 价格/库存/规格/运费即时生效，不重审、不下架；仅草稿和已驳回保持原状态
             if ("DRAFT".equals(previousStatus)) {
                 spu.setStatus("DRAFT");
                 spu.setApproved(false);
             } else if ("REJECTED".equals(previousStatus)) {
                 spu.setStatus("REJECTED");
                 spu.setApproved(false);
-            } else {
-                // 已上架 / 已通过 / 已下架 的商品被商家编辑后需重新审核
-                spu.setStatus("PENDING_REVIEW");
-                spu.setApproved(false);
+            } else if ("ON_SALE".equals(previousStatus)) {
+                spu.setStatus("ON_SALE");
+                spu.setApproved(true);
                 spu.setRejectReason(null);
+            } else if ("APPROVED".equals(previousStatus)) {
+                spu.setStatus("APPROVED");
+                spu.setApproved(true);
+            } else if ("OFF_SALE".equals(previousStatus)) {
+                spu.setStatus("OFF_SALE");
             }
         }
         productMapper.updateSpu(spu);
+        syncSkus(spuId, req);
 
-        // 同步 SKU：已有 id 更新、无 id 新增、未出现的置为 DISABLED（不物理删除，保护历史库存/订单引用）
-        List<ProductSku> existing = productMapper.listSkusBySpu(spuId);
-        Map<Long, ProductSku> existingMap = new LinkedHashMap<>();
-        for (ProductSku s : existing) {
-            existingMap.put(s.getId(), s);
-        }
-        Set<Long> keptIds = new HashSet<>();
-        for (ProductRequest.SkuItem item : req.getSkus()) {
-            // 传了 id 按 id 匹配；未传 id 时按 skuCode 复用已有 SKU，避免编辑时重复创建同一编码
-            ProductSku old = item.getId() != null
-                    ? existingMap.get(item.getId())
-                    : existing.stream()
-                    .filter(s -> item.getSkuCode().trim().equals(s.getSkuCode()))
-                    .findFirst().orElse(null);
-            if (item.getId() != null && old == null) {
-                throw new BusinessException("SKU 不属于该商品：" + item.getId());
-            }
-            if (old != null) {
-                ProductSku dup = productMapper.findSkuByCode(spuId, item.getSkuCode().trim(), old.getId());
-                if (dup != null) {
-                    throw new BusinessException("SKU 编码重复：" + item.getSkuCode());
-                }
-                old.setSkuCode(item.getSkuCode().trim());
-                old.setSpecJson(toJson(item.getSpec() == null ? Map.of() : item.getSpec()));
-                old.setPrice(item.getPrice());
-                old.setOriginalPrice(item.getOriginalPrice());
-                old.setImageUrl(blankToNull(item.getImageUrl()));
-                old.setStatus("ACTIVE");
-                productMapper.updateSku(old);
-                keptIds.add(old.getId());
-            } else {
-                ProductSku dup = productMapper.findSkuByCode(spuId, item.getSkuCode().trim(), -1L);
-                if (dup != null) {
-                    throw new BusinessException("SKU 编码重复：" + item.getSkuCode());
-                }
-                ProductSku sku = new ProductSku();
-                sku.setSpuId(spuId);
-                sku.setSkuCode(item.getSkuCode().trim());
-                sku.setSpecJson(toJson(item.getSpec() == null ? Map.of() : item.getSpec()));
-                sku.setPrice(item.getPrice());
-                sku.setOriginalPrice(item.getOriginalPrice());
-                sku.setImageUrl(blankToNull(item.getImageUrl()));
-                sku.setStatus("ACTIVE");
-                productMapper.insertSku(sku);
-                int stock = item.getInitialStock() == null ? 0 : item.getInitialStock();
-                if (stock < 0) {
-                    throw new BusinessException("初始库存不能为负数");
-                }
-                inventoryService.initStock(sku.getId(), stock);
-                keptIds.add(sku.getId());
-            }
-        }
-        for (ProductSku old : existing) {
-            if (!keptIds.contains(old.getId()) && !"DISABLED".equals(old.getStatus())) {
-                old.setStatus("DISABLED");
-                productMapper.updateSku(old);
-            }
-        }
-        long activeCount = productMapper.listSkusBySpu(spuId).stream()
-                .filter(s -> "ACTIVE".equals(s.getStatus())).count();
-        if (activeCount == 0) {
-            throw new BusinessException("至少需要保留一个启用中的 SKU");
-        }
-        if ("PENDING_REVIEW".equals(spu.getStatus()) && !"DRAFT".equals(previousStatus)) {
-            productMapper.insertReview(reviewRecord(spuId, "SUBMIT", "商品信息变更，重新提交审核"));
-            tryAutoApprove(spuId, shop, previouslyApproved);
-        }
         auditService.record("PRODUCT_UPDATE", "PRODUCT", spuId,
                 "shopId=" + shopId + ", status=" + previousStatus + "->" + spu.getStatus(), WebUtils.currentIp());
         return buildSellerDetail(productMapper.findSpuById(spuId));
@@ -270,8 +289,8 @@ public class ProductService {
             productMapper.insertReview(reviewRecord(spuId, "ON_SALE", "自营商品内部发布"));
         } else {
             productMapper.updateSpuStatus(spuId, "PENDING_REVIEW", false, null);
-            productMapper.insertReview(reviewRecord(spuId, "SUBMIT", null));
-            tryAutoApprove(spuId, shop, false);
+            productMapper.insertReview(reviewRecord(spuId, "SUBMIT", "商家提交发布，进入机器审核"));
+            runMachineReview(productMapper.findSpuById(spuId), shop);
         }
         auditService.record("PRODUCT_SUBMIT", "PRODUCT", spuId,
                 "shopId=" + shopId + ", self=" + self, WebUtils.currentIp());
@@ -353,8 +372,14 @@ public class ProductService {
             throw new BusinessException("驳回必须填写原因");
         }
         if (approve) {
-            productMapper.updateSpuStatus(spuId, "APPROVED", true, null);
+            // 人工审核通过即上架，不再让商家手动点第二次“上架”
+            checkPublishable(spu);
+            productMapper.updateSpuStatus(spuId, "ON_SALE", true, null);
+            productMapper.markOnSale(spuId);
             productMapper.insertReview(reviewRecord(spuId, "APPROVE", reason));
+            productMapper.insertReview(systemReviewRecord(spuId, "ON_SALE", "人工审核通过后自动上架"));
+            riskService.notifyShop(spu.getShopId(), "商品审核通过并已上架",
+                    "「" + spu.getName() + "」已通过人工审核，现已直接上架销售。", "PRODUCT", spuId);
         } else {
             productMapper.updateSpuStatus(spuId, "REJECTED", false, reason.trim());
             productMapper.insertReview(reviewRecord(spuId, "REJECT", reason.trim()));
@@ -378,8 +403,10 @@ public class ProductService {
                 || "PENDING_REVIEW".equals(spu.getStatus())) {
             throw new BusinessException("当前状态不能冻结");
         }
-        productMapper.updateSpuStatus(spuId, "FROZEN", false, reason.trim());
-        productMapper.insertReview(reviewRecord(spuId, "FREEZE", reason.trim()));
+        riskService.freezeProduct(spuId, reason.trim());
+        riskService.recordException("PRODUCT_FREEZE", "HIGH", "平台强制下架商品",
+                "商品「" + spu.getName() + "」被冻结：" + reason, "PRODUCT", spuId, spu.getShopId());
+        riskService.recordViolation(spu.getShopId(), "PRODUCT_FREEZE", reason.trim(), spuId);
         auditService.record("PRODUCT_FREEZE", "PRODUCT", spuId, "reason=" + reason, WebUtils.currentIp());
         return productMapper.findSpuById(spuId);
     }
@@ -393,9 +420,11 @@ public class ProductService {
         if (!"FROZEN".equals(spu.getStatus())) {
             throw new BusinessException("商品未处于冻结状态");
         }
-        // 解冻后回到已下架且未通过审核，需商家重新提交审核
-        productMapper.updateSpuStatus(spuId, "OFF_SALE", false, null);
+        // 解冻恢复冻结前状态（原在售则直接恢复在售），同步解除前台不可见
+        riskService.restoreProduct(spuId);
         productMapper.insertReview(reviewRecord(spuId, "UNFREEZE", reason));
+        riskService.notifyShop(spu.getShopId(), "商品已解冻",
+                "「" + spu.getName() + "」已恢复，原在售商品继续正常销售。", "PRODUCT", spuId);
         auditService.record("PRODUCT_UNFREEZE", "PRODUCT", spuId, "reason=" + reason, WebUtils.currentIp());
         return productMapper.findSpuById(spuId);
     }
@@ -693,86 +722,308 @@ public class ProductService {
     }
 
     /**
-     * 老商家低风险商品自动通过：
-     * 1) 店铺已开通满 30 天，且已有至少 2 件审核通过商品；
-     * 2) 近 30 天无驳回/冻结记录；
-     * 3) 实体商品、信息完整、价格不超过 2000 元、名称/描述无高风险词。
-     * 新商家、虚拟商品、信息不完整或高风险商品继续留在 PENDING_REVIEW 人工审核。
+     * 发布即审核：
+     * - 硬性异常（敏感词、主图缺失、0.01 元、超高价、缺运费模板、违规限制）直接拦截进异常清单；
+     * - 新商家前 3 件实体商品、敏感类目、高价商品、虚拟卡密首件进人工；
+     * - 其余由系统自动上架，不再让商家“提交审核→通过→再上架”。
      */
-    private void tryAutoApprove(Long spuId, Shop shop, boolean previouslyApproved) {
-        ProductSpu spu = productMapper.findSpuById(spuId);
-        if (spu == null || !"PENDING_REVIEW".equals(spu.getStatus())) {
+    private void runMachineReview(ProductSpu spu, Shop shop) {
+        if (spu == null) return;
+        String block = machineBlockReason(spu);
+        if (block == null && shop.getListingLimit() != null) {
+            Integer onSale = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM product_spu WHERE shop_id = ? AND status = 'ON_SALE' AND id <> ?",
+                    Integer.class, shop.getId(), spu.getId());
+            if (onSale != null && onSale >= shop.getListingLimit()) {
+                block = "店铺违规限制在售 " + shop.getListingLimit() + " 件，暂不能继续上架，可提交申诉";
+            }
+        }
+        if (block != null) {
+            productMapper.updateSpuStatus(spu.getId(), "REJECTED", false, block);
+            productMapper.insertReview(systemReviewRecord(spu.getId(), "AUTO_REJECT", block));
+            riskService.recordException("PRODUCT_BLOCK", "HIGH", "商品发布被机器拦截",
+                    "商品「" + spu.getName() + "」：" + block, "PRODUCT", spu.getId(), shop.getId());
+            riskService.recordViolation(shop.getId(), "PRODUCT_BLOCK", block, spu.getId());
+            riskService.notifyShop(shop.getId(), "商品发布被拦截",
+                    "「" + spu.getName() + "」未发布：" + block + "。修改后可重新提交，或到商家端提交申诉。",
+                    "PRODUCT", spu.getId());
             return;
         }
-        if (shop == null || !"OPEN".equals(shop.getStatus()) || "SELF".equals(shop.getShopType())) {
-            return;
+        Integer duplicate = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM product_spu
+                WHERE shop_id = ? AND id <> ? AND status <> 'DRAFT'
+                  AND (name = ? OR (main_image IS NOT NULL AND main_image = ?))
+                """, Integer.class, shop.getId(), spu.getId(), spu.getName(), spu.getMainImage());
+        if (duplicate != null && duplicate > 0) {
+            riskService.recordException("PRODUCT_DUPLICATE", "LOW", "同店商品标题或主图重复",
+                    "商品「" + spu.getName() + "」与店内已有商品标题或主图高度重复，建议合并，避免重复铺货。",
+                    "PRODUCT", spu.getId(), shop.getId());
         }
-        if (shop.getCreatedAt() == null
-                || shop.getCreatedAt().isAfter(LocalDateTime.now().minusDays(AUTO_REVIEW_MIN_SHOP_DAYS))) {
-            return;
-        }
-        int approved = productMapper.countApprovedByShop(shop.getId()) + (previouslyApproved ? 1 : 0);
-        if (approved < AUTO_REVIEW_MIN_APPROVED) {
-            return;
-        }
-        if (productMapper.countRecentRiskByShop(shop.getId()) > 0) {
-            return;
-        }
-        if (!isLowRiskProduct(spu)) {
+
+        String manualReason = manualReviewReason(spu, shop);
+        if (manualReason != null) {
+            productMapper.updateSpuStatus(spu.getId(), "PENDING_REVIEW", false, null);
+            productMapper.insertReview(systemReviewRecord(spu.getId(), "SUBMIT", "转人工审核：" + manualReason));
+            riskService.notifyShop(shop.getId(), "商品已发布，等待人工审核",
+                    "「" + spu.getName() + "」已提交：" + manualReason + "。审核通过后无需再次上架。", "PRODUCT", spu.getId());
             return;
         }
         try {
             checkPublishable(spu);
         } catch (BusinessException e) {
+            productMapper.updateSpuStatus(spu.getId(), "PENDING_REVIEW", false, null);
+            productMapper.insertReview(systemReviewRecord(spu.getId(), "SUBMIT", "转人工审核：" + e.getMessage()));
             return;
         }
-        String reason = "系统自动审核：老商家（开店满 " + AUTO_REVIEW_MIN_SHOP_DAYS
-                + " 天、已有至少 " + AUTO_REVIEW_MIN_APPROVED + " 件已通过商品、近 30 天无驳回/冻结）"
-                + " + 低风险实体商品（信息完整、价格不超过 " + AUTO_REVIEW_MAX_PRICE.stripTrailingZeros().toPlainString()
-                + " 元、无高风险词）";
-        productMapper.updateSpuStatus(spuId, "APPROVED", true, null);
-        productMapper.insertReview(systemReviewRecord(spuId, "AUTO_APPROVE", reason));
-        auditService.record("PRODUCT_AUTO_APPROVE", "PRODUCT", spuId,
+        productMapper.updateSpuStatus(spu.getId(), "ON_SALE", true, null);
+        productMapper.markOnSale(spu.getId());
+        String reason = "机器审核通过：标题/主图/价格/类目检查正常，系统自动上架";
+        productMapper.insertReview(systemReviewRecord(spu.getId(), "AUTO_APPROVE", reason));
+        auditService.record("PRODUCT_AUTO_APPROVE", "PRODUCT", spu.getId(),
                 "shopId=" + shop.getId() + ", reason=" + reason, WebUtils.currentIp(),
-                "status=" + spu.getStatus(), "status=APPROVED");
+                "status=" + spu.getStatus(), "status=ON_SALE");
+        if (productMapper.countApprovedByShop(shop.getId()) < AUTO_REVIEW_MIN_APPROVED || !autoEligible(shop, spu)) {
+            riskService.recordException("PRODUCT_SPOT_CHECK", "LOW", "新商家商品自动上架待抽检",
+                    "商品「" + spu.getName() + "」已自动上架，属于新商家前 " + AUTO_REVIEW_MIN_APPROVED + " 件，请抽检标题、主图与实物一致性。",
+                    "PRODUCT", spu.getId(), shop.getId());
+        }
+        riskService.notifyShop(shop.getId(), "商品已自动上架",
+                "「" + spu.getName() + "」已通过机器审核并直接上架，无需再点“上架”。", "PRODUCT", spu.getId());
     }
 
-    private boolean isLowRiskProduct(ProductSpu spu) {
-        if (!"PHYSICAL".equals(spu.getProductType()) || spu.getCategoryId() == null) {
-            return false;
+    private String machineBlockReason(ProductSpu spu) {
+        if (spu.getName() == null || spu.getName().trim().length() < 2) return "商品名称过短";
+        if (spu.getMainImage() == null || spu.getMainImage().isBlank() || spu.getMainImage().contains("[object")) {
+            return "缺少商品主图";
         }
-        String mainImage = spu.getMainImage();
-        if (mainImage == null || mainImage.isBlank() || mainImage.contains("[object")) {
-            return false;
+        if (spu.getCategoryId() == null) return "缺少商品分类";
+        String hit = riskService.sensitiveHit(spu.getName(), spu.getSubtitle(), spu.getDescription());
+        if (hit != null) return "标题、副标题或描述包含敏感词「" + hit + "」";
+        if ("PHYSICAL".equals(spu.getProductType()) && spu.getFreightTemplateId() == null) {
+            return "实体商品未选择运费模板";
         }
-        String description = spu.getDescription();
-        if (description == null || description.trim().length() < 20) {
-            return false;
+        List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId()).stream()
+                .filter(s -> "ACTIVE".equals(s.getStatus())).toList();
+        if (skus.isEmpty()) return "至少需要一个启用中的 SKU";
+        for (ProductSku sku : skus) {
+            if (sku.getPrice() == null || sku.getPrice().compareTo(MIN_ALLOWED_PRICE) <= 0) {
+                return "销售价必须大于 0.01 元，当前为 " + (sku.getPrice() == null ? "空" : sku.getPrice());
+            }
+            if (sku.getPrice().compareTo(HARD_MAX_PRICE) > 0) {
+                return "销售价超过平台上限 " + HARD_MAX_PRICE.toPlainString() + " 元";
+            }
         }
+        return null;
+    }
+
+    private String manualReviewReason(ProductSpu spu, Shop shop) {
+        int approved = productMapper.countApprovedByShop(shop.getId());
+        boolean virtual = "VIRTUAL".equals(spu.getProductType());
+        if (virtual && approved < 1) return "虚拟/卡密商品首次上架需人工严审";
+        // 新商家前 3 件不再卡上架：先自动上架，同步进异常清单做事后抽检
+        BigDecimal maxPrice = productMapper.listSkusBySpu(spu.getId()).stream()
+                .filter(s -> "ACTIVE".equals(s.getStatus()) && s.getPrice() != null)
+                .map(ProductSku::getPrice).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+        if (maxPrice.compareTo(MANUAL_REVIEW_MAX_PRICE) > 0) {
+            return "高价商品（" + maxPrice.toPlainString() + " 元）需人工复核";
+        }
+        if (sensitiveCategory(spu.getCategoryId())) return "敏感类目需人工审核";
         String text = ((spu.getName() == null ? "" : spu.getName()) + " "
                 + (spu.getSubtitle() == null ? "" : spu.getSubtitle()) + " "
-                + description).toLowerCase();
+                + (spu.getDescription() == null ? "" : spu.getDescription())).toLowerCase();
         for (String word : AUTO_REVIEW_BLOCK_WORDS) {
-            if (text.contains(word)) {
-                return false;
+            if (text.contains(word)) return "命中高风险经营词「" + word + "」";
+        }
+        if (spu.getDescription() == null || spu.getDescription().trim().length() < 20) {
+            return "商品描述不完整，需人工确认";
+        }
+        return null;
+    }
+
+    /** 观察期：前 3 件人工审通过且无纠纷满 7 天，自动转全自动；虚拟商品首件通过满 7 天即可 */
+    private boolean autoEligible(Shop shop, ProductSpu spu) {
+        if (shop == null) return false;
+        if (Boolean.TRUE.equals(shop.getAutoReviewEnabled())) return true;
+        int approved = productMapper.countApprovedByShop(shop.getId());
+        boolean virtual = spu != null && "VIRTUAL".equals(spu.getProductType());
+        if (virtual ? approved < 1 : approved < AUTO_REVIEW_MIN_APPROVED) return false;
+        LocalDateTime start = shop.getObservationStartedAt() != null
+                ? shop.getObservationStartedAt() : shop.getCreatedAt();
+        if (start == null || start.isAfter(LocalDateTime.now().minusDays(AUTO_REVIEW_OBSERVATION_DAYS))) {
+            return false;
+        }
+        if (productMapper.countRecentRiskByShop(shop.getId()) > 0) return false;
+        Integer disputes = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM aftersale
+                WHERE shop_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                  AND status IN ('PENDING','WAIT_RETURN','RETURNED','PLATFORM')
+                """, Integer.class, shop.getId(), AUTO_REVIEW_OBSERVATION_DAYS);
+        if (disputes != null && disputes > 0) {
+            jdbcTemplate.update("UPDATE shop SET observation_started_at = NOW() WHERE id = ?", shop.getId());
+            return false;
+        }
+        if (!virtual) {
+            jdbcTemplate.update("UPDATE shop SET auto_review_enabled = 1 WHERE id = ?", shop.getId());
+        }
+        return true;
+    }
+
+    private boolean autoEligible(Shop shop) {
+        return autoEligible(shop, null);
+    }
+
+    private boolean sensitiveCategory(Long categoryId) {
+        if (categoryId == null) return false;
+        String name = productMapper.findCategoryName(categoryId);
+        if (name == null) return false;
+        return SENSITIVE_CATEGORY_WORDS.stream().anyMatch(name::contains);
+    }
+
+    private boolean importantChanged(ProductSpu spu, ProductRequest req) {
+        if (!Objects.equals(spu.getName(), req.getName() == null ? null : req.getName().trim())) return true;
+        if (!Objects.equals(nullToEmpty(spu.getSubtitle()), nullToEmpty(req.getSubtitle()))) return true;
+        if (!Objects.equals(nullToEmpty(spu.getMainImage()), nullToEmpty(req.getMainImage()))) return true;
+        if (!Objects.equals(spu.getCategoryId(), req.getCategoryId())) return true;
+        if (!Objects.equals(spu.getBrandId(), req.getBrandId())) return true;
+        List<String> oldImages = parseImages(spu.getImages());
+        List<String> newImages = req.getImages() == null ? List.of() : req.getImages();
+        return !Objects.equals(oldImages, newImages);
+    }
+
+    private String revisionBlockReason(ProductRequest req) {
+        if (req.getName() == null || req.getName().trim().length() < 2) return "商品名称过短";
+        String mainImage = req.getMainImage() == null || req.getMainImage().isBlank()
+                ? (req.getImages() == null || req.getImages().isEmpty() ? null : req.getImages().get(0))
+                : req.getMainImage();
+        if (mainImage == null || mainImage.contains("[object")) return "缺少商品主图";
+        String hit = riskService.sensitiveHit(req.getName(), req.getSubtitle(), req.getDescription());
+        if (hit != null) return "包含敏感词「" + hit + "」";
+        return null;
+    }
+
+    private Long insertRevision(Long spuId, Long shopId, Long userId, ProductRequest req) {
+        jdbcTemplate.update("""
+                INSERT INTO product_revision(spu_id, shop_id, new_name, new_subtitle, new_main_image,
+                                             new_images, new_category_id, new_brand_id, status, submitted_by)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                """, spuId, shopId, req.getName().trim(), blankToNull(req.getSubtitle()),
+                blankToNull(req.getMainImage()), toJson(req.getImages() == null ? List.of() : req.getImages()),
+                req.getCategoryId(), req.getBrandId(), userId);
+        Long id = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        // 同一商品只保留最新一条待审改版，旧待审自动作废
+        jdbcTemplate.update("""
+                UPDATE product_revision SET status = 'SUPERSEDED', reviewed_at = NOW()
+                WHERE spu_id = ? AND id <> ? AND status = 'PENDING'
+                """, spuId, id);
+        return id;
+    }
+
+    private void applyRevision(Long spuId, ProductRequest req) {
+        jdbcTemplate.update("""
+                UPDATE product_spu SET name = ?, subtitle = ?, main_image = ?, images = ?,
+                       category_id = ?, brand_id = ?, updated_at = NOW()
+                WHERE id = ?
+                """, req.getName().trim(), blankToNull(req.getSubtitle()), blankToNull(req.getMainImage()),
+                toJson(req.getImages() == null ? List.of() : req.getImages()),
+                req.getCategoryId(), req.getBrandId(), spuId);
+    }
+
+    public Map<String, Object> latestRevision(Long spuId) {
+        List<Map<String, Object>> list = jdbcTemplate.queryForList("""
+                SELECT id, new_name AS newName, new_subtitle AS newSubtitle, new_main_image AS newMainImage,
+                       new_images AS newImages, new_category_id AS newCategoryId, new_brand_id AS newBrandId,
+                       status, reason, created_at AS createdAt
+                FROM product_revision WHERE spu_id = ? ORDER BY id DESC LIMIT 1
+                """, spuId);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    @Transactional
+    public void reviewRevision(Long adminId, Long spuId, boolean approve, String reason) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT * FROM product_revision WHERE spu_id = ? AND status = 'PENDING' ORDER BY id DESC LIMIT 1", spuId);
+        if (rows.isEmpty()) throw new BusinessException("该商品没有待审核的改版");
+        Map<String, Object> r = rows.get(0);
+        Long revId = ((Number) r.get("id")).longValue();
+        if (approve) {
+            jdbcTemplate.update("""
+                    UPDATE product_spu SET name = ?, subtitle = ?, main_image = ?, images = ?,
+                           category_id = ?, brand_id = ?, updated_at = NOW()
+                    WHERE id = ?
+                    """, r.get("new_name"), r.get("new_subtitle"), r.get("new_main_image"),
+                    r.get("new_images"), r.get("new_category_id"), r.get("new_brand_id"), spuId);
+            jdbcTemplate.update("""
+                    UPDATE product_revision SET status = 'APPROVED', reason = ?, reviewed_by = ?, reviewed_at = NOW()
+                    WHERE id = ?
+                    """, reason, adminId, revId);
+            productMapper.insertReview(reviewRecord(spuId, "REVISION_APPROVE", reason));
+            Long shopId = jdbcTemplate.queryForObject("SELECT shop_id FROM product_spu WHERE id = ?", Long.class, spuId);
+            riskService.notifyShop(shopId, "商品改版已通过", "新版标题/主图已上线，商品全程未下架。", "PRODUCT", spuId);
+        } else {
+            if (reason == null || reason.isBlank()) throw new BusinessException("驳回改版必须填写原因");
+            jdbcTemplate.update("""
+                    UPDATE product_revision SET status = 'REJECTED', reason = ?, reviewed_by = ?, reviewed_at = NOW()
+                    WHERE id = ?
+                    """, reason, adminId, revId);
+            Long shopId = jdbcTemplate.queryForObject("SELECT shop_id FROM product_spu WHERE id = ?", Long.class, spuId);
+            riskService.notifyShop(shopId, "商品改版未通过", "改版原因：" + reason + "，旧版继续销售。", "PRODUCT", spuId);
+        }
+    }
+
+    private void syncSkus(Long spuId, ProductRequest req) {
+        List<ProductSku> existing = productMapper.listSkusBySpu(spuId);
+        Map<Long, ProductSku> existingMap = new LinkedHashMap<>();
+        for (ProductSku s : existing) {
+            existingMap.put(s.getId(), s);
+        }
+        Set<Long> keptIds = new HashSet<>();
+        for (ProductRequest.SkuItem item : req.getSkus()) {
+            ProductSku old = item.getId() != null
+                    ? existingMap.get(item.getId())
+                    : existing.stream()
+                    .filter(s -> item.getSkuCode().trim().equals(s.getSkuCode()))
+                    .findFirst().orElse(null);
+            if (item.getId() != null && old == null) {
+                throw new BusinessException("SKU 不属于该商品：" + item.getId());
+            }
+            if (old != null) {
+                ProductSku dup = productMapper.findSkuByCode(spuId, item.getSkuCode().trim(), old.getId());
+                if (dup != null) throw new BusinessException("SKU 编码重复：" + item.getSkuCode());
+                old.setSkuCode(item.getSkuCode().trim());
+                old.setSpecJson(toJson(item.getSpec() == null ? Map.of() : item.getSpec()));
+                old.setPrice(item.getPrice());
+                old.setOriginalPrice(item.getOriginalPrice());
+                old.setImageUrl(blankToNull(item.getImageUrl()));
+                old.setStatus("ACTIVE");
+                productMapper.updateSku(old);
+                keptIds.add(old.getId());
+            } else {
+                ProductSku dup = productMapper.findSkuByCode(spuId, item.getSkuCode().trim(), -1L);
+                if (dup != null) throw new BusinessException("SKU 编码重复：" + item.getSkuCode());
+                ProductSku sku = new ProductSku();
+                sku.setSpuId(spuId);
+                sku.setSkuCode(item.getSkuCode().trim());
+                sku.setSpecJson(toJson(item.getSpec() == null ? Map.of() : item.getSpec()));
+                sku.setPrice(item.getPrice());
+                sku.setOriginalPrice(item.getOriginalPrice());
+                sku.setImageUrl(blankToNull(item.getImageUrl()));
+                sku.setStatus("ACTIVE");
+                productMapper.insertSku(sku);
+                int stock = item.getInitialStock() == null ? 0 : item.getInitialStock();
+                if (stock < 0) throw new BusinessException("初始库存不能为负数");
+                inventoryService.initStock(sku.getId(), stock);
+                keptIds.add(sku.getId());
             }
         }
-        List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId());
-        boolean hasActive = false;
-        BigDecimal maxPrice = null;
-        for (ProductSku sku : skus) {
-            if (!"ACTIVE".equals(sku.getStatus()) || sku.getPrice() == null) {
-                continue;
-            }
-            if (sku.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
-                return false;
-            }
-            hasActive = true;
-            if (maxPrice == null || sku.getPrice().compareTo(maxPrice) > 0) {
-                maxPrice = sku.getPrice();
+        for (ProductSku old : existing) {
+            if (!keptIds.contains(old.getId()) && !"DISABLED".equals(old.getStatus())) {
+                old.setStatus("DISABLED");
+                productMapper.updateSku(old);
             }
         }
-        return hasActive && maxPrice != null && maxPrice.compareTo(AUTO_REVIEW_MAX_PRICE) <= 0;
+        long activeCount = productMapper.listSkusBySpu(spuId).stream()
+                .filter(s -> "ACTIVE".equals(s.getStatus())).count();
+        if (activeCount == 0) throw new BusinessException("至少需要保留一个启用中的 SKU");
     }
 
     private void checkPublishable(ProductSpu spu) {
@@ -837,6 +1088,7 @@ public class ProductService {
         ProductReviewRecord autoReview = productMapper.findLatestAutoApprove(spu.getId());
         detail.put("autoReviewed", autoReview != null);
         detail.put("autoReviewReason", autoReview == null ? null : autoReview.getReason());
+        detail.put("pendingRevision", latestRevision(spu.getId()));
         return detail;
     }
 
@@ -949,6 +1201,10 @@ public class ProductService {
 
     private String blankToNull(String v) {
         return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    private String nullToEmpty(String v) {
+        return v == null ? "" : v;
     }
 
     private String toJson(Object value) {

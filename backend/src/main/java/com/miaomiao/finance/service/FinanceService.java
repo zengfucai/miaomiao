@@ -511,6 +511,30 @@ public class FinanceService {
         BigDecimal newAvailable = available.subtract(amount);
         mapper.updateAccount(account.getId(), newAvailable, frozen, nz(account.getTotalIncome()), nz(account.getTotalWithdrawn()));
 
+        boolean hasDefault = account.getPayoutAccountNo() != null && !account.getPayoutAccountNo().isBlank();
+        boolean sameAsDefault = hasDefault
+                && accountName.equals(account.getPayoutAccountName())
+                && bankName.equals(account.getPayoutBankName())
+                && accountNo.equals(account.getPayoutAccountNo());
+        boolean oldShop = shop.getCreatedAt() != null
+                && shop.getCreatedAt().isBefore(LocalDateTime.now().minusDays(30));
+        boolean autoApprove = sameAsDefault && oldShop && amount.compareTo(new BigDecimal("500")) <= 0;
+        String riskReason = null;
+        if (!hasDefault) {
+            // 首次提现先落默认收款账户，但首笔仍人工核对，防冒用
+            jdbcTemplate.update("""
+                    UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
+                    WHERE id = ?
+                    """, accountName, bankName, accountNo, account.getId());
+            riskReason = "首次提现，需人工核对收款账户";
+        } else if (!sameAsDefault) {
+            riskReason = "收款账户与默认账户不一致，需人工复核";
+        } else if (!oldShop) {
+            riskReason = "开店未满 30 天，提现需人工审核";
+        } else if (amount.compareTo(new BigDecimal("500")) > 0) {
+            riskReason = "单笔超过 500 元，需人工审核";
+        }
+
         WithdrawalRequest w = new WithdrawalRequest();
         w.setWithdrawalNo(generateNo("WD"));
         w.setShopId(shopId);
@@ -519,21 +543,84 @@ public class FinanceService {
         w.setAccountName(accountName);
         w.setBankName(bankName);
         w.setAccountNo(accountNo);
-        w.setStatus("PENDING");
+        w.setStatus(autoApprove ? "PAYABLE" : "PENDING");
         w.setAppliedBy(userId);
         w.setRemark(remark);
+        w.setAutoApproved(autoApprove);
+        w.setRiskReason(riskReason);
         mapper.insertWithdrawal(w);
         insertLedger(shopId, "WITHDRAW_FREEZE", amount, amount.negate(), amount, newAvailable, frozen,
-                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "MERCHANT", userId, "提现申请冻结金额");
+                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "MERCHANT", userId,
+                autoApprove ? "系统自动通过，进入打款队列" : "提现申请冻结金额，等待人工审核");
         return findWithdrawalView(w.getId());
+    }
+
+    /** 商家自动提现与默认收款账户设置 */
+    public Map<String, Object> payoutSettings(Long userId, Long shopId) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:operate");
+        Shop shop = shopAccess.requireShop(shopId);
+        mapper.ensureAccount(shopId, shop.getShopName());
+        Map<String, Object> m = jdbcTemplate.queryForMap("""
+                SELECT auto_withdraw_enabled AS autoWithdrawEnabled, auto_withdraw_threshold AS autoWithdrawThreshold,
+                       payout_account_name AS payoutAccountName, payout_bank_name AS payoutBankName,
+                       payout_account_no AS payoutAccountNo, available_balance AS availableBalance
+                FROM merchant_account WHERE shop_id = ?
+                """, shopId);
+        m.put("minThreshold", 100);
+        return m;
+    }
+
+    @Transactional
+    public Map<String, Object> savePayoutSettings(Long userId, Long shopId, Map<String, Object> body) {
+        shopAccess.requireShopPermission(userId, shopId, "shop:finance:operate");
+        Shop shop = shopAccess.requireShop(shopId);
+        if (body == null) throw new BusinessException("参数不能为空");
+        mapper.ensureAccount(shopId, shop.getShopName());
+        boolean enabled = Boolean.parseBoolean(String.valueOf(body.get("autoWithdrawEnabled")));
+        BigDecimal threshold = null;
+        if (body.get("autoWithdrawThreshold") != null && !String.valueOf(body.get("autoWithdrawThreshold")).isBlank()) {
+            try {
+                threshold = new BigDecimal(String.valueOf(body.get("autoWithdrawThreshold")).trim())
+                        .setScale(2, RoundingMode.HALF_UP);
+            } catch (Exception e) {
+                throw new BusinessException("自动提现门槛格式不正确");
+            }
+            if (enabled && (threshold.compareTo(new BigDecimal("100")) < 0
+                    || threshold.compareTo(new BigDecimal("1000000")) > 0)) {
+                throw new BusinessException("自动提现门槛需在 100 ~ 1,000,000 元之间");
+            }
+        }
+        String accountName = trim(body.get("payoutAccountName"));
+        String bankName = trim(body.get("payoutBankName"));
+        String accountNo = trim(body.get("payoutAccountNo"));
+        if (accountNo != null) {
+            if (accountName == null || accountName.length() < 2 || accountName.length() > 60) {
+                throw new BusinessException("请填写 2~60 个字符的收款户名");
+            }
+            if (bankName == null || bankName.length() < 2 || bankName.length() > 100) {
+                throw new BusinessException("请填写 2~100 个字符的开户行");
+            }
+            if (accountNo.length() < 4 || accountNo.length() > 60) {
+                throw new BusinessException("请填写 4~60 个字符的收款账号");
+            }
+            jdbcTemplate.update("""
+                    UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
+                    WHERE shop_id = ?
+                    """, accountName, bankName, accountNo, shopId);
+        }
+        jdbcTemplate.update("""
+                UPDATE merchant_account SET auto_withdraw_enabled = ?, auto_withdraw_threshold = ?
+                WHERE shop_id = ?
+                """, enabled ? 1 : 0, threshold, shopId);
+        return payoutSettings(userId, shopId);
     }
 
     @Transactional
     public Map<String, Object> approveWithdrawal(Long adminId, Long id) {
         WithdrawalRequest w = mapper.lockWithdrawal(id);
         if (w == null) throw new BusinessException(404, "提现申请不存在");
-        if (!"PENDING".equals(w.getStatus())) {
-            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复审核");
+        if (!"PENDING".equals(w.getStatus()) && !"PAYABLE".equals(w.getStatus())) {
+            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复打款");
         }
         LocalDateTime now = LocalDateTime.now();
         if (mapper.markWithdrawalPaid(id, adminId, now) != 1) {
@@ -546,8 +633,14 @@ public class FinanceService {
         BigDecimal frozen = nz(account.getFrozenBalance()).subtract(amount).max(BigDecimal.ZERO);
         BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn()).add(amount);
         mapper.updateAccount(account.getId(), available, frozen, nz(account.getTotalIncome()), totalWithdrawn);
+        // 人工核对通过后，把本次账户记为默认账户，后续同账户小额可自动进打款队列
+        jdbcTemplate.update("""
+                UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
+                WHERE id = ?
+                """, w.getAccountName(), w.getBankName(), w.getAccountNo(), account.getId());
         insertLedger(w.getShopId(), "WITHDRAW_PAID", amount, ZERO, amount.negate(), available, frozen,
-                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId, "平台审核通过并完成打款");
+                "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId,
+                "财务确认打款完成" + (Boolean.TRUE.equals(w.getAutoApproved()) ? "（系统已自动审核）" : ""));
         return findWithdrawalView(id);
     }
 
@@ -557,7 +650,7 @@ public class FinanceService {
         if (r.length() < 2 || r.length() > 200) throw new BusinessException("请填写 2~200 个字符的驳回原因");
         WithdrawalRequest w = mapper.lockWithdrawal(id);
         if (w == null) throw new BusinessException(404, "提现申请不存在");
-        if (!"PENDING".equals(w.getStatus())) {
+        if (!"PENDING".equals(w.getStatus()) && !"PAYABLE".equals(w.getStatus())) {
             throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复审核");
         }
         LocalDateTime now = LocalDateTime.now();
@@ -581,6 +674,7 @@ public class FinanceService {
                        account_name AS accountName, bank_name AS bankName, account_no AS accountNo,
                        status, reject_reason AS rejectReason, applied_by AS appliedBy,
                        reviewed_by AS reviewedBy, reviewed_at AS reviewedAt, remark,
+                       auto_approved AS autoApproved, risk_reason AS riskReason,
                        created_at AS createdAt, updated_at AS updatedAt
                 FROM withdrawal_request WHERE id = ?
                 """, id);
@@ -708,6 +802,7 @@ public class FinanceService {
                        w.amount, w.account_name AS accountName, w.bank_name AS bankName, w.account_no AS accountNo,
                        w.status, w.reject_reason AS rejectReason, w.applied_by AS appliedBy,
                        w.reviewed_by AS reviewedBy, w.reviewed_at AS reviewedAt, w.remark,
+                       w.auto_approved AS autoApproved, w.risk_reason AS riskReason,
                        w.created_at AS createdAt, w.updated_at AS updatedAt
                 """ + from + " ORDER BY w.id DESC LIMIT ?, ? ", listArgs.toArray());
         return new PageResult<>(list, total == null ? 0 : total, p, s);
@@ -766,8 +861,8 @@ public class FinanceService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("pendingSettlementCount", queryLong("SELECT COUNT(*) FROM merchant_settlement WHERE status = 'PENDING'"));
         m.put("pendingSettlementAmount", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'PENDING'"));
-        m.put("pendingWithdrawalCount", queryLong("SELECT COUNT(*) FROM withdrawal_request WHERE status = 'PENDING'"));
-        m.put("pendingWithdrawalAmount", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PENDING'"));
+        m.put("pendingWithdrawalCount", queryLong("SELECT COUNT(*) FROM withdrawal_request WHERE status IN ('PENDING','PAYABLE')"));
+        m.put("pendingWithdrawalAmount", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status IN ('PENDING','PAYABLE')"));
         m.put("totalCommission", queryDecimal("SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission"));
         m.put("totalSettled", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'SETTLED'"));
         m.put("totalWithdrawn", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PAID'"));
@@ -1041,6 +1136,7 @@ public class FinanceService {
         if (s == null) return "";
         return switch (s) {
             case "PENDING" -> "待审核";
+            case "PAYABLE" -> "待打款（自动通过）";
             case "PAID" -> "已打款";
             case "REJECTED" -> "已驳回";
             default -> s;

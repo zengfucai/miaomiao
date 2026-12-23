@@ -14,6 +14,7 @@ const loaded = ref(false)
 const submitting = ref(false)
 const agreed = ref(false)
 const licenseUploading = ref(false)
+const logoUploading = ref(false)
 const merchant = ref(null)
 const applications = ref([])
 const formRef = ref()
@@ -24,13 +25,15 @@ const currentStep = computed(() => {
   if (form.licenseNo && form.licenseImage) return 1
   return 0
 })
-const steps = ['填资料', '传资质', '平台审核', '开店']
+const steps = ['填资料', '传资质', '自动开店']
 
 const form = reactive({
   merchantName: '',
   merchantType: 'INDIVIDUAL',
   contactName: '',
   contactPhone: '',
+  shopName: '',
+  shopLogo: '',
   licenseNo: '',
   licenseImage: '',
   description: ''
@@ -38,6 +41,11 @@ const form = reactive({
 
 const rules = {
   merchantName: [{ required: true, message: '请输入商家名称', trigger: 'blur' }],
+  shopName: [
+    { required: true, message: '请输入店铺名称', trigger: 'blur' },
+    { min: 2, max: 60, message: '店铺名称需为 2~60 个字', trigger: 'blur' }
+  ],
+  shopLogo: [{ required: true, message: '请上传店铺 Logo', trigger: 'change' }],
   contactName: [{ required: true, message: '请输入联系人', trigger: 'blur' }],
   contactPhone: [
     { required: true, message: '请输入联系电话', trigger: 'blur' },
@@ -84,6 +92,22 @@ async function uploadLicense (options) {
   }
 }
 
+async function uploadShopLogo (options) {
+  logoUploading.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    form.shopLogo = url
+    formRef.value?.validateField('shopLogo').catch(() => {})
+    ElMessage.success('店铺 Logo 上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || 'Logo 上传失败，请重试')
+    options.onError?.(e)
+  } finally {
+    logoUploading.value = false
+  }
+}
+
 async function submit () {
   if (submitting.value) return
   await formRef.value.validate()
@@ -98,7 +122,7 @@ async function submit () {
   submitting.value = true
   try {
     await merchantApi.apply(form)
-    ElMessage.success('入驻申请已提交，请等待平台审核')
+    ElMessage.success('系统预审已通过，店铺已自动开通')
     await load()
     await store.fetchMerchant()
   } finally {
@@ -131,7 +155,7 @@ onMounted(load)
           <span v-if="idx < steps.length - 1" class="sep"></span>
         </template>
       </div>
-      <div class="review-sla">提交后预计 1~2 个工作日内完成审核，审核通过后即可创建工作台店铺。</div>
+      <div class="review-sla">提交后系统自动校验资质并立即开店，无需等待人工审核；平台会事后抽查资质照片。</div>
       <MmSkeleton v-if="!loaded" type="list" :count="4" />
 
       <el-result
@@ -141,14 +165,14 @@ onMounted(load)
         :sub-title="`商家主体：${merchant.merchantName}（${merchant.merchantType === 'ENTERPRISE' ? '企业' : '个人/个体'}）`"
       >
         <template #extra>
-          <el-button type="primary" @click="$router.push('/merchant/shops')">下一步：进入商家工作台创建店铺</el-button>
+          <el-button type="primary" @click="$router.push('/merchant/shops')">进入商家工作台管理店铺</el-button>
         </template>
       </el-result>
 
       <template v-else-if="loaded">
         <el-alert
           v-if="applications.length && applications[0].status === 'PENDING'"
-          title="您有一条入驻申请正在审核中，请耐心等待平台处理。"
+          title="您有一家新店正在平台审核中（第二家店需单独审核）。"
           type="warning"
           :closable="false"
           show-icon
@@ -158,6 +182,18 @@ onMounted(load)
         <el-form v-if="!(applications.length && applications[0].status === 'PENDING')" ref="formRef" :model="form" :rules="rules" label-width="110px" class="apply-form">
           <el-form-item label="商家名称" prop="merchantName">
             <el-input v-model="form.merchantName" placeholder="展示给买家的经营主体名称" maxlength="100" />
+          </el-form-item>
+          <el-form-item label="店铺名称" prop="shopName">
+            <el-input v-model="form.shopName" placeholder="买家看到的店铺名称，提交后自动开店" maxlength="60" />
+          </el-form-item>
+          <el-form-item label="店铺 Logo" prop="shopLogo">
+            <div class="license-upload">
+              <el-upload :show-file-list="false" :http-request="uploadShopLogo" accept="image/*">
+                <el-button :loading="logoUploading">上传店铺 Logo</el-button>
+              </el-upload>
+              <img v-if="form.shopLogo" :src="resolveFileUrl(form.shopLogo)" class="license-preview" alt="店铺 Logo 预览" />
+              <span class="upload-tip">建议 1:1，清晰即可</span>
+            </div>
           </el-form-item>
           <el-form-item label="主体类型">
             <el-radio-group v-model="form.merchantType">
@@ -198,6 +234,7 @@ onMounted(load)
           <el-divider content-position="left">申请记录</el-divider>
           <el-table :data="applications" size="small">
             <el-table-column prop="merchantName" label="商家名称" min-width="140" />
+            <el-table-column prop="shopName" label="店铺名称" min-width="140" />
             <el-table-column prop="merchantType" label="类型" width="110">
               <template #default="{ row }">{{ row.merchantType === 'ENTERPRISE' ? '企业' : '个人/个体' }}</template>
             </el-table-column>

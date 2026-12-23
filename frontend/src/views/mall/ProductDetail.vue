@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop, ZoomIn } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { mallApi, freightApi, cartApi, chatApi, personalApi, operationApi } from '../../api'
+import { mallApi, freightApi, cartApi, chatApi, personalApi, operationApi, reportApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useCartStore } from '../../stores/cart'
 import { useBreakpoint } from '../../composables/useBreakpoint'
@@ -96,6 +96,9 @@ const claimedTemplateIds = ref(new Set())
 const reviewList = ref([])
 const reviewTotal = ref(0)
 const reviewPage = ref(1)
+const reportVisible = ref(false)
+const reportSubmitting = ref(false)
+const reportForm = reactive({ reason: '商品信息虚假', detail: '' })
 const reviewSize = 5
 const reviewLoading = ref(false)
 const reviewFilter = ref('all')
@@ -655,6 +658,9 @@ onMounted(load)
             </div>
           </div>
 
+          <div class="report-row">
+            <el-button text size="small" @click="openReport">举报该商品</el-button>
+          </div>
           <div v-if="!isMobile" class="action-tip">
             <template v-if="!userStore.isLogin">登录后即可加入购物车，购物车会在多个设备间同步。</template>
             <template v-else>把心仪的商品加入购物车，凑单一起结算更省心。</template>
@@ -802,6 +808,27 @@ onMounted(load)
     </template>
 
     <!-- 手机端底部操作栏 -->
+    <el-dialog v-model="reportVisible" title="举报商品" width="420px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="举报原因" required>
+          <el-select v-model="reportForm.reason" style="width: 100%">
+            <el-option label="商品信息虚假" value="商品信息虚假" />
+            <el-option label="假冒品牌" value="假冒品牌" />
+            <el-option label="违禁品" value="违禁品" />
+            <el-option label="诈骗" value="诈骗" />
+            <el-option label="其他违规" value="其他违规" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="补充说明">
+          <el-input v-model="reportForm.detail" type="textarea" :rows="3" maxlength="300" show-word-limit />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reportVisible = false">取消</el-button>
+        <el-button type="primary" :loading="reportSubmitting" @click="submitReport">提交举报</el-button>
+      </template>
+    </el-dialog>
+
     <div v-if="isMobile && !loading && !error && !notFound" class="mobile-action-bar">
       <button
         type="button"
