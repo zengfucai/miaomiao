@@ -107,6 +107,7 @@ public class AdminDashboardController {
                 WHERE o.paid_at IS NOT NULL AND o.status IN %s
                   AND s.status = 'OPEN'
                   AND s.shop_name NOT LIKE '%%测试%%' AND s.shop_name NOT LIKE '%%阶段%%'
+                  AND s.shop_name NOT LIKE '%%冒烟%%' AND s.shop_name NOT LIKE '%%验收%%' AND s.shop_name NOT LIKE '%%喵测%%'
                 GROUP BY oi.shop_id
                 HAVING SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)) > 0
                 ORDER BY sales DESC LIMIT 8
@@ -123,7 +124,9 @@ public class AdminDashboardController {
                 WHERE o.paid_at IS NOT NULL AND o.status IN %s
                   AND s.status = 'OPEN'
                   AND s.shop_name NOT LIKE '%%测试%%' AND s.shop_name NOT LIKE '%%阶段%%'
+                  AND s.shop_name NOT LIKE '%%冒烟%%' AND s.shop_name NOT LIKE '%%验收%%' AND s.shop_name NOT LIKE '%%喵测%%'
                   AND p.name NOT LIKE '%%测试%%' AND p.name NOT LIKE '%%E2E%%'
+                  AND p.name NOT LIKE '%%验收%%' AND p.name NOT LIKE '%%冒烟%%' AND p.name NOT LIKE '%%喵测%%'
                 GROUP BY oi.spu_id
                 HAVING SUM(oi.quantity - COALESCE(oi.refunded_quantity,0)) > 0
                 ORDER BY sales DESC LIMIT 8

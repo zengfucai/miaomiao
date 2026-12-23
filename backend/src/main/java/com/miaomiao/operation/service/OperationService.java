@@ -664,6 +664,8 @@ public class OperationService {
                 JOIN order_main om ON om.id = oi.order_id
                 JOIN product_spu p ON p.id = oi.spu_id AND p.status = 'ON_SALE'
                 WHERE om.paid_at IS NOT NULL
+                  AND p.name NOT LIKE '%测试%' AND p.name NOT LIKE '%E2E%'
+                  AND p.name NOT LIKE '%验收%' AND p.name NOT LIKE '%冒烟%' AND p.name NOT LIKE '%喵测%'
                 GROUP BY oi.spu_id, p.name
                 HAVING SUM(oi.quantity - oi.refunded_quantity) > 0
                 ORDER BY qty DESC LIMIT 5
