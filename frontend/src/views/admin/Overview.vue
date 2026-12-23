@@ -103,7 +103,7 @@ onMounted(async () => {
       <div class="kpi-card main">
         <div class="kpi-label">累计净 GMV</div>
         <div class="kpi-value">{{ money(ov.netGmv ?? ov.netSales) }}</div>
-        <div class="kpi-sub">累计 GMV {{ money(ov.totalGmv ?? ov.paidAmount) }} · 今日 GMV {{ money(ov.todayGmv ?? 0) }}（商品成交额，不含运费，已扣退款）</div>
+        <div class="kpi-sub">累计支付 {{ money(ov.grossGmv ?? ov.paidAmount) }} · 累计退款 {{ money(ov.refundedAmount) }} · 今日净成交 {{ money(ov.todaySales ?? ov.todayGmv ?? 0) }}（商品金额，不含运费）</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">有效订单数</div>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
@@ -537,7 +537,8 @@ async function submitAdjust () {
     remark: adjustForm.remark
   })
   ElMessage.success('库存已调整')
-  await openStock({ id: stockProduct.value.id })
+  // 弹窗内 SKU 可售数和背后的商品列表都要立即反映调整结果
+  await Promise.all([openStock({ id: stockProduct.value.id }), load()])
 }
 
 async function openFlows (sku) {
@@ -558,31 +559,60 @@ const cardStats = ref({})
 const cardInput = ref('')
 const cardImporting = ref(false)
 const cardStatus = ref('')
+const cardLoading = ref(false)
+let cardLoadSeq = 0
 
 function isCardProduct (row) {
   return row.productType === 'VIRTUAL' && ['CARD_KEY', 'REDEEM_CODE'].includes(row.virtualDeliveryType)
 }
 
 async function openCards (row) {
-  const detail = await sellerProductApi.detail(shopId.value, row.id)
-  cardProduct.value = detail.spu
-  cardSkus.value = detail.skus
-  cardSkuId.value = detail.skus[0]?.id || null
+  const seq = ++cardLoadSeq
+  cardVisible.value = true
+  cardLoading.value = true
+  cardProduct.value = { id: row.id, name: row.name }
+  cardSkus.value = []
+  cardSkuId.value = null
+  cardList.value = []
+  cardStats.value = { available: 0, used: 0, void: 0 }
   cardInput.value = ''
   cardStatus.value = ''
-  cardVisible.value = true
-  await loadCards()
+  try {
+    const detail = await sellerProductApi.detail(shopId.value, row.id)
+    if (seq !== cardLoadSeq) return
+    cardProduct.value = detail.spu
+    cardSkus.value = detail.skus
+    cardSkuId.value = detail.skus[0]?.id || null
+    await loadCards(seq)
+  } finally {
+    if (seq === cardLoadSeq) cardLoading.value = false
+  }
 }
 
-async function loadCards () {
-  if (!cardSkuId.value) return
-  const res = await cardApi.list(shopId.value, cardProduct.value.id, cardSkuId.value, {
-    status: cardStatus.value || undefined,
-    page: 1,
-    size: 100
-  })
-  cardList.value = res.list
-  cardStats.value = res.stats
+async function loadCards (seq = ++cardLoadSeq) {
+  if (!cardSkuId.value || !cardProduct.value?.id) return
+  cardLoading.value = true
+  try {
+    const res = await cardApi.list(shopId.value, cardProduct.value.id, cardSkuId.value, {
+      status: cardStatus.value || undefined,
+      page: 1,
+      size: 100
+    })
+    if (seq !== cardLoadSeq) return
+    cardList.value = res.list || []
+    cardStats.value = res.stats || { available: 0, used: 0, void: 0 }
+  } finally {
+    if (seq === cardLoadSeq) cardLoading.value = false
+  }
+}
+
+function closeCards () {
+  cardLoadSeq++
+  cardVisible.value = false
+  cardList.value = []
+  cardStats.value = {}
+  cardProduct.value = null
+  cardSkuId.value = null
 }
 
 async function importCards () {
@@ -609,6 +639,22 @@ async function voidCard (card) {
 onMounted(async () => {
   await loadMeta()
   await load()
+  window.addEventListener('focus', refreshOnFocus)
+  document.addEventListener('visibilitychange', refreshOnVisibility)
+  refreshTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') load().catch(() => {})
+  }, 15000)
+})
+
+let refreshTimer = null
+function refreshOnFocus () { load().catch(() => {}) }
+function refreshOnVisibility () {
+  if (document.visibilityState === 'visible') load().catch(() => {})
+}
+onUnmounted(() => {
+  window.removeEventListener('focus', refreshOnFocus)
+  document.removeEventListener('visibilitychange', refreshOnVisibility)
+  if (refreshTimer) window.clearInterval(refreshTimer)
 })
 </script>
 
@@ -981,12 +1027,12 @@ onMounted(async () => {
     </el-dialog>
 
     <!-- 卡密弹窗 -->
-    <el-dialog v-model="cardVisible" :title="`卡密库存 - ${cardProduct?.name || ''}`" width="860px">
+    <el-dialog v-model="cardVisible" :title="`卡密库存 - ${cardProduct?.name || ''}`" width="860px" @closed="closeCards">
       <div class="card-bar">
-        <el-select v-model="cardSkuId" style="width: 220px" @change="loadCards">
+        <el-select v-model="cardSkuId" style="width: 220px" @change="() => loadCards()">
           <el-option v-for="s in cardSkus" :key="s.id" :label="`${s.skuCode}（可用卡密 ${s.cardAvailable ?? 0}）`" :value="s.id" />
         </el-select>
-        <el-select v-model="cardStatus" placeholder="全部状态" clearable style="width: 130px" @change="loadCards">
+        <el-select v-model="cardStatus" placeholder="全部状态" clearable style="width: 130px" @change="() => loadCards()">
           <el-option label="可用" value="AVAILABLE" />
           <el-option label="已使用" value="USED" />
           <el-option label="已作废" value="VOID" />
@@ -999,18 +1045,18 @@ onMounted(async () => {
         v-model="cardInput"
         type="textarea"
         :rows="4"
-        placeholder="每行一条卡密，自动去重（同一 SKU 下相同内容不会重复导入）"
+        placeholder="每行一条卡密，自动去重；整段连续粘贴的多条卡密会自动拆分"
       />
       <div style="margin: 10px 0">
         <el-button type="primary" :loading="cardImporting" @click="importCards">批量导入卡密</el-button>
       </div>
-      <el-table :data="cardList" size="small" max-height="320" scrollbar-always-on>
+      <el-table v-loading="cardLoading" :data="cardList" size="small" max-height="320" scrollbar-always-on>
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="cardContent" label="卡密内容" min-width="220" show-overflow-tooltip />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag size="small" :type="row.status === 'AVAILABLE' ? 'success' : (row.status === 'USED' ? 'info' : 'danger')">
-              {{ { AVAILABLE: '可用', USED: '已使用', VOIDED: '已作废' }[row.status] || '未知状态' }}
+              {{ { AVAILABLE: '可用', USED: '已使用', VOID: '已作废', VOIDED: '已作废' }[row.status] || '未知状态' }}
             </el-tag>
           </template>
         </el-table-column>

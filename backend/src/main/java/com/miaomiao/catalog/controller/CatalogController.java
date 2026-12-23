@@ -22,7 +22,7 @@ public class CatalogController {
     @PublicApi
     @GetMapping("/api/catalog/categories/tree")
     public ApiResponse<List<ProductCategory>> publicCategoryTree() {
-        return ApiResponse.ok(catalogService.categoryTree(true));
+        return ApiResponse.ok(catalogService.publicCategoryTree());
     }
 
     @PublicApi

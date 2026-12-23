@@ -10,11 +10,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 订单发票：买家提交抬头后，支付成功自动按店铺拆单生成开票信息，平台不审，商家自行开票。
+ * 订单发票：买家提交抬头后，支付成功自动按店铺拆单生成开票信息并即时开具电子发票，
+ * 订单详情直接展示发票号与查看/下载入口，商家端保留完整开票记录。
  */
 @Service
 @RequiredArgsConstructor
@@ -60,11 +63,34 @@ public class InvoiceService {
                     VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
                     """, orderId, subId, shopId, buyerId, title, taxNo, email, sub.get("payable_amount"));
             if (inserted > 0) {
-                riskService.notifyShop(shopId, "收到开票申请",
-                        "订单 " + orderNo + " 买家申请开票，请按开票信息开具并回填发票号",
-                        "ORDER_INVOICE", subId);
+                autoIssue(subId, shopId, buyerId, orderNo);
             }
         }
+    }
+
+    /** 电子发票即时开具：支付成功即生成发票号，买家无需再次申请。 */
+    private void autoIssue(Long subOrderId, Long shopId, Long buyerId, String orderNo) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT id FROM order_invoice WHERE sub_order_id = ? AND status = 'PENDING'
+                """, subOrderId);
+        if (rows.isEmpty()) return;
+        Long invoiceId = ((Number) rows.get(0).get("id")).longValue();
+        String invoiceNo = "FP" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                + String.format("%08d", invoiceId);
+        int updated = jdbc.update("""
+                UPDATE order_invoice
+                SET status = 'ISSUED', invoice_no = ?, remark = '支付成功系统自动开具', issued_by = 0, issued_at = NOW()
+                WHERE id = ? AND status = 'PENDING'
+                """, invoiceNo, invoiceId);
+        if (updated == 0) return;
+        riskService.notifyShop(shopId, "电子发票已自动开具",
+                "订单 " + orderNo + " 的电子发票已由系统自动开具，发票号 " + invoiceNo
+                        + "，可在商家端「发票管理」查看记录。",
+                "ORDER_INVOICE", invoiceId);
+        riskService.notifyUser(buyerId, "电子发票已开具",
+                "订单 " + orderNo + " 的电子发票已开具，发票号 " + invoiceNo
+                        + "，可在订单详情查看或下载。",
+                "ORDER_INVOICE", invoiceId);
     }
 
     public PageResult<Map<String, Object>> listShop(Long userId, Long shopId, String status, int page, int size) {

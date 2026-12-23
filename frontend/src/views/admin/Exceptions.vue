@@ -45,14 +45,22 @@
           <el-table-column prop="shopName" label="店铺" width="150" show-overflow-tooltip />
           <el-table-column prop="status" label="状态" width="100" />
           <el-table-column prop="createdAt" label="时间" width="170" />
-          <el-table-column label="操作" width="230" fixed="right">
+          <el-table-column label="操作" width="260" fixed="right">
             <template #default="{ row }">
               <template v-if="row.status === 'OPEN'">
-                <el-button v-if="isProductTarget(row)" link type="success" @click="resolve(row, 'RESTORE')">恢复商品</el-button>
-                <el-button v-if="isProductTarget(row)" link type="danger" @click="resolve(row, 'DELIST')">下架商品</el-button>
-                <el-button v-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
-                <el-button v-if="row.targetType === 'SHOP'" link type="danger" @click="resolve(row, 'CLOSE')">关闭店铺</el-button>
-                <el-button link type="primary" @click="resolve(row, 'DISMISS')">标记处理</el-button>
+                <template v-if="isAppeal(row)">
+                  <el-button v-if="isProductTarget(row)" link type="success" @click="resolve(row, 'RESTORE')">恢复上架</el-button>
+                  <el-button v-if="isProductTarget(row)" link type="danger" @click="resolve(row, 'UPHOLD')">维持驳回</el-button>
+                  <el-button v-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
+                  <el-button v-if="row.targetType === 'SHOP'" link type="danger" @click="resolve(row, 'UPHOLD')">维持驳回</el-button>
+                </template>
+                <template v-else>
+                  <el-button v-if="isProductTarget(row)" link type="success" @click="resolve(row, 'RESTORE')">恢复商品</el-button>
+                  <el-button v-if="isProductTarget(row)" link type="danger" @click="resolve(row, 'DELIST')">下架商品</el-button>
+                  <el-button v-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
+                  <el-button v-if="row.targetType === 'SHOP'" link type="danger" @click="resolve(row, 'CLOSE')">关闭店铺</el-button>
+                </template>
+                <el-button v-if="!isAppeal(row)" link type="primary" @click="resolve(row, 'DISMISS')">标记处理</el-button>
               </template>
               <span v-else class="muted">{{ row.resolveRemark || '已处理' }}</span>
             </template>
@@ -69,11 +77,11 @@
           <el-table-column prop="reason" label="举报原因" width="180" />
           <el-table-column prop="detail" label="说明" min-width="240" show-overflow-tooltip />
           <el-table-column prop="riskLevel" label="风险" width="90" />
-          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="状态" width="110"><template #default="{ row }">{{ reportStatusText(row.status) }}</template></el-table-column>
           <el-table-column prop="createdAt" label="时间" width="170" />
           <el-table-column label="裁决" width="240" fixed="right">
             <template #default="{ row }">
-              <template v-if="row.status !== 'RESOLVED'">
+              <template v-if="['PENDING', 'HIDDEN'].includes(row.status)">
                 <el-button link type="success" @click="handleReport(row, 'RESTORE')">举报不成立</el-button>
                 <el-button link type="danger" @click="handleReport(row, 'DELIST')">违规下架</el-button>
               </template>
@@ -152,6 +160,20 @@ function isProductTarget (row) {
   return row?.targetType === 'PRODUCT' || String(row?.type || '').startsWith('PRODUCT')
 }
 
+function isAppeal (row) {
+  return row?.type === 'APPEAL'
+}
+
+function reportStatusText (status) {
+  return {
+    PENDING: '待核查',
+    HIDDEN: '已临时隐藏',
+    RESTORED: '举报不成立·已恢复',
+    DELISTED: '违规成立·已下架',
+    REJECTED: '已驳回'
+  }[status] || status || '-'
+}
+
 function loadTab () {
   loadSummary()
   if (tab.value === 'exceptions') loadExceptions()
@@ -165,7 +187,8 @@ async function loadAll () {
 
 async function resolve (row, action) {
   try {
-    const label = { RESTORE: '恢复', DELIST: '下架', CLOSE: '关闭店铺', DISMISS: '标记已处理' }[action]
+    const restoreLabel = isAppeal(row) && isProductTarget(row) ? '恢复上架' : (isAppeal(row) ? '恢复店铺' : '恢复')
+    const label = { RESTORE: restoreLabel, DELIST: '下架', CLOSE: '关闭店铺', UPHOLD: '维持驳回', DISMISS: '标记已处理' }[action]
     const { value } = await ElMessageBox.prompt(`请填写${label}原因（会通知商家）`, `处理异常 #${row.id}`, {
       inputValue: label, inputValidator: (v) => (v && v.trim().length >= 2) || '至少 2 个字'
     })

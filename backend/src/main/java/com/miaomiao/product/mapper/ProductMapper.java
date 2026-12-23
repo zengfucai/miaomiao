@@ -96,6 +96,12 @@ public interface ProductMapper {
     @Update("UPDATE product_spu SET status = 'ON_SALE', published_at = NOW() WHERE id = #{id}")
     int markOnSale(Long id);
 
+    @Update("""
+            UPDATE product_spu SET reject_reason = #{reason}
+            WHERE id = #{spuId} AND status = 'PENDING_REVIEW'
+            """)
+    int updatePendingReviewReason(@Param("spuId") Long spuId, @Param("reason") String reason);
+
     // ---------------- 公开检索 ----------------
 
     @Select("""

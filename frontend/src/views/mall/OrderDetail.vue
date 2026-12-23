@@ -446,9 +446,10 @@ async function confirmReceipt (sub) {
     { type: 'warning', confirmButtonText: '确认收货', cancelButtonText: '再等等' }
   )
   try {
-    await orderApi.confirmReceipt(order.value.id, { subOrderId: sub.id })
+    const detail = await orderApi.confirmReceipt(order.value.id, { subOrderId: sub.id })
+    if (detail) applyOrder(detail)
+    else await reload()
     ElMessage.success('已确认收货')
-    await reload()
   } catch (e) {}
 }
 
@@ -491,7 +492,7 @@ async function submitAftersale () {
   }
   asSubmitting.value = true
   try {
-    await orderApi.applyAftersale(order.value.id, {
+    const result = await orderApi.applyAftersale(order.value.id, {
       orderItemId: asItem.value.id,
       type: asForm.type,
       quantity: asForm.quantity,
@@ -500,7 +501,13 @@ async function submitAftersale () {
       evidence: asForm.evidenceUrls.length ? asForm.evidenceUrls.join(' ') : undefined
     })
     asDialog.value = false
-    ElMessage.success('售后申请已提交，请等待商家处理')
+    if (result?.status === 'REFUNDED') {
+      ElMessage.success('退款已自动退回喵币余额')
+    } else if (asForm.type === 'REFUND_ONLY') {
+      ElMessage.success('售后已提交，系统将在规则时限内自动处理；商家拒绝或超时会转平台')
+    } else {
+      ElMessage.success('售后申请已提交，请等待商家处理')
+    }
     await reload()
   } finally {
     asSubmitting.value = false
@@ -787,16 +794,16 @@ onBeforeUnmount(() => {
               <div v-if="order.paymentMethod"><span>支付方式</span><span>{{ order.paymentMethodText }}</span></div>
             </div>
             <div v-if="order.invoiceList && order.invoiceList.length" class="invoice-box">
-              <div class="inv-title">电子发票 · {{ order.invoiceStatus === 'ISSUED' ? '已开具' : '商家开票中' }}</div>
+              <div class="inv-title">电子发票 · {{ order.invoiceStatus === 'ISSUED' ? '已开具' : '自动开票处理中' }}</div>
               <div v-for="inv in order.invoiceList" :key="inv.id" class="invoice-record">
                 <div class="inv-shop">
                   <b>{{ inv.shopName }}</b>
-                  <el-tag size="small" :type="inv.status === 'ISSUED' ? 'success' : 'warning'" effect="plain">{{ inv.status === 'ISSUED' ? '已开具' : '待开票' }}</el-tag>
+                  <el-tag size="small" :type="inv.status === 'ISSUED' ? 'success' : 'warning'" effect="plain">{{ inv.status === 'ISSUED' ? '已开具' : '自动开票中' }}</el-tag>
                 </div>
                 <div class="meta-lines">
                   <div><span>发票抬头</span><span>{{ inv.title }}</span></div>
                   <div v-if="inv.taxNo"><span>税号</span><span>{{ inv.taxNo }}</span></div>
-                  <div><span>发票号</span><span>{{ inv.invoiceNo || '商家开票后自动回填' }}</span></div>
+                  <div><span>发票号</span><span>{{ inv.invoiceNo || '系统自动开票处理中' }}</span></div>
                   <div><span>金额</span><span>¥{{ Number(inv.amount || 0).toFixed(2) }}</span></div>
                   <div v-if="inv.issuedAt"><span>开票时间</span><span>{{ inv.issuedAt }}</span></div>
                 </div>
@@ -804,7 +811,7 @@ onBeforeUnmount(() => {
                   <el-button size="small" plain :loading="invoiceFileLoading === inv.id" @click="openInvoiceFile(inv, 0)">查看发票</el-button>
                   <el-button size="small" type="primary" plain :loading="invoiceFileLoading === inv.id" @click="openInvoiceFile(inv, 1)">下载发票</el-button>
                 </div>
-                <div v-else class="mm-muted inv-pending">商家开具后会自动回填发票号并通知您，无需重复申请。</div>
+                <div v-else class="mm-muted inv-pending">电子发票支付成功后由系统自动开具，通常即时完成；开具后可在此查看和下载，无需重复申请。</div>
               </div>
             </div>
             <div v-else-if="order.invoice && order.invoice.title" class="invoice-box">
@@ -815,7 +822,7 @@ onBeforeUnmount(() => {
                 <div><span>接收邮箱</span><span>{{ order.invoice.email }}</span></div>
                 <div><span>提交时间</span><span>{{ formatTime(order.invoice.appliedAt) }}</span></div>
               </div>
-              <div class="mm-muted inv-pending">发票信息已随订单提交，支付成功后系统自动生成开票单，无需再次申请。</div>
+              <div class="mm-muted inv-pending">发票信息已随订单提交，支付成功后系统自动开具电子发票，无需再次申请。</div>
             </div>
             <el-button v-else-if="['PAID','SHIPPED','COMPLETED'].includes(order.status)" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
           </div>
@@ -867,7 +874,7 @@ onBeforeUnmount(() => {
           <el-input v-model="invoiceForm.email" maxlength="100" placeholder="电子发票将发送至该邮箱" />
         </el-form-item>
       </el-form>
-      <div class="mm-muted">发票金额按订单实付金额开具，申请后可在本页面查看申请记录。</div>
+      <div class="mm-muted">电子发票在订单支付成功后由系统自动开具，提交后可在订单详情查看发票号并下载。</div>
       <template #footer>
         <el-button @click="invoiceVisible = false">取消</el-button>
         <el-button type="primary" :loading="invoiceSubmitting" @click="submitInvoice">提交申请</el-button>

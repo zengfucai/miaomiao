@@ -155,6 +155,7 @@ public class RiskService {
         String targetType = str(row.get("target_type"));
         Long targetId = longOf(row.get("target_id"));
         Long shopId = longOf(row.get("shop_id"));
+        boolean appeal = "APPEAL".equals(str(row.get("type")));
         String act = action == null ? "RESOLVE" : action.trim().toUpperCase();
         if ("PRODUCT".equals(targetType) && targetId != null) {
             if ("DELIST".equals(act) || "REJECT".equals(act)) {
@@ -177,10 +178,29 @@ public class RiskService {
             logShopStatus(shopId, shop.getStatus(), "CLOSED", safeRemark(remark), adminId);
             notifyShop(shopId, "店铺已关闭", "平台依据核查结果关闭店铺：" + safeRemark(remark), "SHOP", shopId);
         }
+        if (appeal) {
+            boolean approve = "RESTORE".equals(act);
+            resolvePendingAppeal(shopId, targetType, targetId, approve, safeRemark(remark), adminId);
+            if (!approve) {
+                notifyShop(shopId, "申诉未通过", "平台复核后维持原处置：" + safeRemark(remark),
+                        targetType, targetId);
+            }
+        }
         jdbc.update("""
                 UPDATE risk_exception SET status = 'RESOLVED', action = ?, resolution = ?,
                        handled_by = ?, handled_at = NOW() WHERE id = ?
                 """, act, safeRemark(remark), adminId, id);
+    }
+
+    /** 系统拦截页直接处理申诉时，同步关闭商家申诉单，避免申诉页仍显示待处理。 */
+    private void resolvePendingAppeal(Long shopId, String targetType, Long targetId,
+                                      boolean approve, String remark, Long adminId) {
+        if (shopId == null || targetType == null || targetId == null) return;
+        jdbc.update("""
+                UPDATE merchant_appeal
+                SET status = ?, result = ?, handled_by = ?, handled_at = NOW()
+                WHERE shop_id = ? AND target_type = ? AND target_id = ? AND status = 'PENDING'
+                """, approve ? "APPROVED" : "REJECTED", remark, adminId, shopId, targetType, targetId);
     }
 
     public List<Map<String, Object>> listViolations(Long shopId) {
@@ -364,13 +384,15 @@ public class RiskService {
         if (reason == null || reason.trim().length() < 5) {
             throw new BusinessException("请填写至少 5 个字的申诉理由");
         }
+        String type = targetType == null ? "SHOP" : targetType.trim().toUpperCase();
+        Long target = targetId == null ? shopId : targetId;
         jdbc.update("""
                 INSERT INTO merchant_appeal(shop_id, target_type, target_id, reason, status)
                 VALUES(?, ?, ?, ?, 'PENDING')
-                """, shopId, targetType, targetId, reason.trim());
+                """, shopId, type, target, reason.trim());
         recordException("APPEAL", "LOW", "商家提交申诉",
-                "店铺 " + shopId + " 对 " + targetType + " " + targetId + " 提交申诉：" + reason.trim(),
-                "SHOP", shopId, shopId);
+                "店铺 " + shopId + " 对 " + type + " " + target + " 提交申诉：" + reason.trim(),
+                type, target, shopId);
     }
 
     public List<Map<String, Object>> listAppeals(String status, Long shopId) {

@@ -49,7 +49,7 @@ onMounted(load)
     <div class="head">
       <div>
         <h2 class="mm-title">发票管理</h2>
-        <div class="mm-muted">买家下单填写抬头后，支付成功系统自动按店铺生成开票信息，平台不审；商家开票后回填发票号，系统通知买家。</div>
+        <div class="mm-muted">买家下单填写抬头后，支付成功系统自动生成开票信息并开具电子发票，发票号即时回填；商家端保留完整开票记录，供财务核对。</div>
       </div>
       <div>
         <el-button @click="router.push(`/merchant/shops/${shopId}`)">返回店铺</el-button>

@@ -80,8 +80,12 @@ async function loadWithdrawals () {
 
 async function approveWithdrawal (row) {
   await ElMessageBox.confirm(`确认已向「${row.accountName} / ${row.bankName}」打款 ${money(row.amount)}？确认后状态将变为已打款。`, '确认打款', { type: 'warning' })
-  await adminFinanceApi.approveWithdrawal(row.id)
-  ElMessage.success('已标记打款并扣减冻结金额')
+  const res = await adminFinanceApi.approveWithdrawal(row.id)
+  if (res && typeof res === 'object') Object.assign(row, res)
+  row.status = 'PAID'
+  row.paidAt = new Date().toISOString()
+  withdrawals.list = [...withdrawals.list]
+  ElMessage.success('已标记打款，商家端状态与累计提现已同步')
   await Promise.all([loadOverview(), loadWithdrawals()])
 }
 

@@ -69,7 +69,13 @@ public class CardKeyService {
                 invalid++;
                 continue;
             }
-            lines.add(line);
+            for (String part : splitPastedCodes(line)) {
+                if (part.length() > 1000) {
+                    invalid++;
+                } else {
+                    lines.add(part);
+                }
+            }
         }
         if (lines.isEmpty()) {
             throw new BusinessException("没有有效的卡密内容");
@@ -103,12 +109,14 @@ public class CardKeyService {
         auditService.record("CARD_KEY_IMPORT", "CARD_KEY", sku.getId(),
                 "spuId=" + spuId + ", skuId=" + skuId + ", imported=" + imported
                         + ", duplicated=" + duplicated + ", invalid=" + invalid, WebUtils.currentIp());
+        long available = cardKeyMapper.countBySkuAndStatus(skuId, "AVAILABLE");
+        refreshReviewReason(spuId, skuId, available);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("submitted", rawLines.size());
         result.put("imported", imported);
         result.put("duplicated", duplicated);
         result.put("invalid", invalid);
-        result.put("available", cardKeyMapper.countBySkuAndStatus(skuId, "AVAILABLE"));
+        result.put("available", available);
         return result;
     }
 
@@ -142,6 +150,7 @@ public class CardKeyService {
         if (cardKeyMapper.casMarkVoid(cardId) == 0) {
             throw new BusinessException(409, "仅可用状态的卡密可以作废");
         }
+        refreshReviewReason(spuId, skuId, cardKeyMapper.countBySkuAndStatus(skuId, "AVAILABLE"));
         auditService.record("CARD_KEY_VOID", "CARD_KEY", cardId, "spuId=" + spuId + ", skuId=" + skuId,
                 WebUtils.currentIp());
     }
@@ -176,9 +185,12 @@ public class CardKeyService {
         List<CardKey> result = new ArrayList<>();
         for (int i = 0; i < quantity; i++) {
             final int index = i;
-            // 每条卡密使用独立的幂等键：refId * 1000 + index（阶段 4 接入时会以交付明细表为准）
-            result.add(transactionTemplate.execute(status ->
-                    allocateWithRef(skuId, refType, refId, index)));
+            CardKey card = transactionTemplate.execute(status ->
+                    allocateWithRef(skuId, refType, refId, index));
+            if (card == null) {
+                throw new BusinessException(409, "卡密库存不足");
+            }
+            result.add(card);
         }
         return result;
     }
@@ -196,6 +208,49 @@ public class CardKeyService {
 
     public long countAvailable(Long skuId) {
         return cardKeyMapper.countBySkuAndStatus(skuId, "AVAILABLE");
+    }
+
+    /**
+     * 兼容商家把多条卡密连续粘贴在同一行：先按常见分隔符拆分，再识别重复的卡密前缀。
+     * 例如 TEST-CARD-001TEST-CARD-002 会拆成两条，避免三张卡密合并成一条发出。
+     */
+    private List<String> splitPastedCodes(String line) {
+        List<String> parts = new ArrayList<>();
+        for (String piece : line.split("[\\t;|,，；]+")) {
+            String value = piece.trim();
+            if (value.isEmpty()) continue;
+            parts.addAll(splitRepeatedPrefix(value));
+        }
+        return parts.isEmpty() ? List.of(line) : parts;
+    }
+
+    private List<String> splitRepeatedPrefix(String value) {
+        int max = Math.min(32, value.length() / 2);
+        for (int len = max; len >= 6; len--) {
+            String prefix = value.substring(0, len);
+            if (!prefix.matches("[\\p{L}\\p{N}]+(?:[-_][\\p{L}\\p{N}]+)*[-_]")) continue;
+            int second = value.indexOf(prefix, len);
+            if (second < len) continue;
+            List<String> result = new ArrayList<>();
+            int from = 0;
+            int next = second;
+            while (next > 0) {
+                result.add(value.substring(from, next));
+                from = next;
+                next = value.indexOf(prefix, from + len);
+            }
+            result.add(value.substring(from));
+            if (result.size() > 1) return result;
+        }
+        return List.of(value);
+    }
+
+    /** 卡密导入/作废后，同步人工复核原因里的库存数量。 */
+    private void refreshReviewReason(Long spuId, Long skuId, long available) {
+        String reason = available > 0
+                ? "已导入 " + available + " 张可用卡密，等待人工复核（系统已校验库存）"
+                : "卡密/兑换码商品需至少导入 1 张可用卡密后才能上架";
+        productMapper.updatePendingReviewReason(spuId, reason);
     }
 
     private ProductSpu requireVirtualCardSpu(Long spuId) {

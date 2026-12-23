@@ -74,8 +74,9 @@ public class AdminDashboardController {
         overview.put("newUsers7d", count("SELECT COUNT(*) FROM sys_user WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)"));
         overview.put("pendingAftersales", count("SELECT COUNT(*) FROM aftersale WHERE status IN ('PENDING','PLATFORM')"));
         overview.put("onSaleProducts", count("SELECT COUNT(*) FROM product_spu WHERE status = 'ON_SALE'"));
-        // 统一财务口径：GMV=已支付商品金额（不含运费）；净GMV=商品金额-商品退款；佣金=订单佣金净额
-        overview.put("totalGmv", paid);
+        // 统一财务口径：GMV 一律为净商品成交额（不含运费、已扣商品退款）；grossGmv 保留累计支付口径
+        overview.put("grossGmv", paid);
+        overview.put("totalGmv", netSales);
         overview.put("netGmv", netSales);
         overview.put("todayGmv", dec(jdbc.queryForObject("""
                 SELECT COALESCE(SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)),0)

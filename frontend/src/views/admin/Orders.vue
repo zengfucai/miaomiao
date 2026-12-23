@@ -212,6 +212,10 @@ onMounted(load)
           </div>
           <div v-for="sub in detail.subs" :key="sub.id" class="mm-card" style="padding: 14px; margin-top: 14px">
             <div style="font-weight: 700; margin-bottom: 8px">子订单 {{ sub.sub_order_no }} · {{ statusText[sub.status] || sub.status }}</div>
+            <div class="mm-muted" style="margin-bottom: 6px">
+              商品金额 ¥{{ Number(sub.goods_amount || 0).toFixed(2) }}（不含运费 ¥{{ Number(sub.freight_amount || 0).toFixed(2) }}）
+              · 子单实付 ¥{{ Number(sub.payable_amount || 0).toFixed(2) }}<span v-if="Number(sub.refunded_amount || 0) > 0"> · 已退款 ¥{{ Number(sub.refunded_amount).toFixed(2) }}</span>
+            </div>
             <div v-for="it in sub.items" :key="it.id" style="display: flex; justify-content: space-between; padding: 4px 0">
               <span>{{ it.spu_name }} × {{ it.quantity }}</span><span>¥{{ Number(it.total_amount || 0).toFixed(2) }}<span v-if="Number(it.coupon_amount || 0) > 0" class="mm-muted">（优惠 ¥{{ Number(it.coupon_amount).toFixed(2) }}）</span></span>
             </div>

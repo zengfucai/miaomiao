@@ -222,9 +222,8 @@ async function submitConfirmTransfer () {
     })
     currentOrder.value = order
     confirmDialog.value = false
+    await Promise.all([loadMyOrders(), loadOverview()])
     ElMessage.success('已提交，等待管理员审核，审核通过后喵币自动到账')
-    loadMyOrders()
-    loadOverview()
   } catch (e) {
     ElMessage.error(e?.message || '提交失败，请稍后再试')
   } finally {

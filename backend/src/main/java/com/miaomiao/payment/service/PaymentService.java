@@ -147,6 +147,9 @@ public class PaymentService {
                 if (cards.size() < item.getQuantity()) {
                     throw new BusinessException(409, "卡密库存不足，支付未完成，请稍后重试或取消订单");
                 }
+                if (cards.size() > item.getQuantity()) {
+                    throw new BusinessException(409, "卡密发放数量异常，支付未完成，请联系平台处理");
+                }
                 for (CardKey ck : cards) {
                     OrderCard oc = new OrderCard();
                     oc.setOrderId(order.getId());

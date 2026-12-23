@@ -8,9 +8,11 @@ import com.miaomiao.catalog.mapper.CategoryMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.WebUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,7 @@ public class CatalogService {
     private final CategoryMapper categoryMapper;
     private final BrandMapper brandMapper;
     private final AuditService auditService;
+    private final JdbcTemplate jdbc;
 
     // ------------------------------------------------------------------
     // 分类
@@ -48,6 +51,50 @@ public class CatalogService {
             }
         }
         return roots;
+    }
+
+    /**
+     * 商城公开分类树：与首页、商品列表共用同一计数口径。
+     * 只统计「在售 + 店铺营业中 + 至少一个启用 SKU」的商品，父分类递归汇总子分类。
+     */
+    public List<ProductCategory> publicCategoryTree() {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT s.category_id AS category_id, COUNT(*) AS cnt
+                FROM product_spu s
+                JOIN shop sh ON sh.id = s.shop_id AND sh.status = 'OPEN'
+                WHERE s.status = 'ON_SALE'
+                  AND EXISTS (SELECT 1 FROM product_sku k WHERE k.spu_id = s.id AND k.status = 'ACTIVE')
+                GROUP BY s.category_id
+                """);
+        Map<Long, Long> direct = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Object id = row.get("category_id");
+            if (id != null) direct.put(((Number) id).longValue(), ((Number) row.get("cnt")).longValue());
+        }
+        List<ProductCategory> out = new ArrayList<>();
+        for (ProductCategory root : categoryTree(true)) {
+            ProductCategory decorated = decorateCategory(root, direct);
+            if (decorated != null) out.add(decorated);
+        }
+        return out;
+    }
+
+    private ProductCategory decorateCategory(ProductCategory category, Map<Long, Long> direct) {
+        long total = direct.getOrDefault(category.getId(), 0L);
+        List<ProductCategory> children = new ArrayList<>();
+        if (category.getChildren() != null) {
+            for (ProductCategory child : category.getChildren()) {
+                ProductCategory decorated = decorateCategory(child, direct);
+                if (decorated != null) {
+                    children.add(decorated);
+                    total += decorated.getProductCount() == null ? 0 : decorated.getProductCount();
+                }
+            }
+        }
+        if (total <= 0) return null;
+        category.setChildren(children);
+        category.setProductCount(total);
+        return category;
     }
 
     public ProductCategory createCategory(ProductCategory req) {
