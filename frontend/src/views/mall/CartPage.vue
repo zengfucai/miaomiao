@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { Delete, Location } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { cartApi, mallApi } from '../../api'
+import { cartApi, mallApi, operationApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
 import { useCartStore } from '../../stores/cart'
 import { useBreakpoint } from '../../composables/useBreakpoint'
@@ -44,12 +44,33 @@ const regions = [
 
 const cart = computed(() => cartStore.cart)
 const shops = computed(() => cart.value?.shops || [])
+const couponHints = ref({})
+
+async function loadCouponHints () {
+  const next = {}
+  for (const shop of shops.value) {
+    const goods = Number(shop.goodsAmount || 0)
+    if (!goods) continue
+    try {
+      const coupons = await operationApi.availableCoupons(shop.shopId)
+      const usable = (coupons || [])
+        .map((c) => ({ ...c, min: Number(c.minAmount || 0), cut: Number(c.amount || 0) }))
+        .filter((c) => c.min > goods && c.cut > 0)
+        .sort((a, b) => (a.min - goods) - (b.min - goods))
+      if (usable.length) {
+        next[shop.shopId] = { ...usable[0], gap: (usable[0].min - goods).toFixed(2) }
+      }
+    } catch (e) { /* 凑单提示失败不影响购物车 */ }
+  }
+  couponHints.value = next
+}
 
 function applyCart (data) {
   cartStore.cart = data
   cartStore.count = (data.shops || []).reduce(
     (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
   )
+  loadCouponHints()
 }
 
 async function loadCart (regionCode) {
@@ -59,6 +80,7 @@ async function loadCart (regionCode) {
     cartStore.count = (data.shops || []).reduce(
       (sum, s) => sum + (s.items || []).reduce((a, i) => a + i.quantity, 0), 0
     )
+    loadCouponHints()
   } catch (e) {
     // 区分登录失效与真实网络错误，避免把 401 伪装成加载失败
     if (e?.isAuth) needLogin.value = true
@@ -310,6 +332,10 @@ onMounted(() => { loadCart(); loadRecommend() })
               <span class="group-total">小计 <b>¥{{ Number(shop.totalAmount).toFixed(2) }}</b></span>
             </div>
             <div class="freight-warn" v-if="shop.freightWarning">{{ shop.freightWarning }}，下单前请确认运费模板</div>
+            <div v-if="couponHints[shop.shopId]" class="coupon-hint">
+              再买 <b>¥{{ couponHints[shop.shopId].gap }}</b> 可享「满 ¥{{ couponHints[shop.shopId].min }} 减 ¥{{ couponHints[shop.shopId].cut }}」
+              <router-link :to="`/shops/${shop.shopId}`">去凑单 →</router-link>
+            </div>
           </div>
         </div>
       </div>
@@ -327,14 +353,11 @@ onMounted(() => { loadCart(); loadRecommend() })
         </div>
         <div class="bar-right">
           <div v-if="!isMobile" class="sum-details">
+            <span class="sum-title">优惠明细</span>
+            <span>商品总额 <b>¥{{ Number(cart.totalGoodsAmount).toFixed(2) }}</b></span>
+            <span>运费 <b :class="{ free: Number(cart.totalFreight) === 0 }">{{ Number(cart.totalFreight) === 0 ? '包邮' : '¥' + Number(cart.totalFreight).toFixed(2) }}</b></span>
+            <span>优惠券 <b class="coupon-tip">结算页可选</b></span>
             <span>已选 <b>{{ cart.selectedQuantity ?? cart.selectedItemCount }}</b> 件</span>
-            <span>货款 <b>¥{{ Number(cart.totalGoodsAmount).toFixed(2) }}</b></span>
-            <span>
-              运费
-              <b :class="{ free: Number(cart.totalFreight) === 0 }">
-                {{ Number(cart.totalFreight) === 0 ? '包邮' : '¥' + Number(cart.totalFreight).toFixed(2) }}
-              </b>
-            </span>
           </div>
           <div class="sum-payable">
             <span class="pay-label">应付</span>
@@ -619,6 +642,37 @@ onMounted(() => { loadCart(); loadRecommend() })
   text-align: right;
   font-size: var(--mm-font-xs);
   color: var(--mm-color-warning);
+}
+
+.coupon-hint {
+  text-align: right;
+  font-size: var(--mm-font-xs);
+  color: var(--mm-color-primary);
+  background: var(--mm-color-primary-soft);
+  border-radius: var(--mm-radius-sm);
+  padding: 4px 8px;
+  margin-top: 6px;
+}
+
+.coupon-hint b {
+  color: var(--mm-color-price);
+}
+
+.coupon-hint a {
+  color: var(--mm-color-primary);
+  font-weight: 600;
+  margin-left: 4px;
+  text-decoration: none;
+}
+
+.sum-title {
+  font-weight: 600;
+  color: var(--mm-text-1);
+}
+
+.sum-details .coupon-tip {
+  color: var(--mm-text-3);
+  font-weight: 400;
 }
 
 /* ---------------- 结算栏 ---------------- */

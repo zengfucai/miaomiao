@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { resolveFileUrl } from '../../config'
-import { mallApi, chatApi } from '../../api'
+import { mallApi, chatApi, personalApi } from '../../api'
 import { useUserStore } from '../../stores/user'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import ProductCard from '../../components/ProductCard.vue'
@@ -33,6 +33,9 @@ const loading = ref(true)
 const error = ref(false)
 const notFound = ref(false)
 const shopData = ref(null)
+const following = ref(false)
+const followers = ref(0)
+const followLoading = ref(false)
 const products = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -50,12 +53,46 @@ const sortOptions = [
 
 const shop = computed(() => shopData.value?.shop || {})
 
+async function loadFollowState () {
+  followers.value = Number(shop.value.followers || 0)
+  following.value = false
+  if (!userStore.isLogin || !shop.value.id) return
+  try {
+    const data = await personalApi.shopFollowState(shop.value.id)
+    following.value = !!data.following
+    followers.value = Number(data.followers || 0)
+  } catch (e) { /* 关注态失败不阻断店铺浏览 */ }
+}
+
+async function toggleFollow () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再关注店铺')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (followLoading.value || !shop.value.id) return
+  followLoading.value = true
+  try {
+    const data = following.value
+      ? await personalApi.unfollowShop(shop.value.id)
+      : await personalApi.followShop(shop.value.id)
+    following.value = !!data.following
+    followers.value = Number(data.followers || 0)
+    ElMessage.success(following.value ? '已关注店铺，上新会优先看到' : '已取消关注')
+  } catch (e) {
+    ElMessage.error(e.message || '操作失败，请稍后重试')
+  } finally {
+    followLoading.value = false
+  }
+}
+
 async function loadShop () {
   loading.value = true
   error.value = false
   notFound.value = false
   try {
     shopData.value = await mallApi.shop(route.params.id)
+    await loadFollowState()
     await loadProducts()
   } catch (e) {
     const msg = e?.message || ''
@@ -147,9 +184,18 @@ onMounted(loadShop)
               <h1>{{ shop.shopName }}</h1>
               <span v-if="shop.shopType === 'SELF'" class="self-tag">平台自营</span>
               <span v-else class="third-tag">第三方商家</span>
+              <button
+                type="button"
+                class="follow-btn"
+                :class="{ following }"
+                :disabled="followLoading"
+                @click="toggleFollow"
+              >{{ following ? '已关注' : '+ 关注' }} <em>{{ followers }}</em></button>
             </div>
             <div class="shop-meta">
-              <span>在售商品 {{ shop.productCount || 0 }} 件</span>
+              <span>评分 {{ shop.rating || '暂无' }}</span>
+              <span>· 已售 {{ shop.salesCount || 0 }} 件</span>
+              <span>· 在售商品 {{ shop.productCount || 0 }} 件</span>
               <span v-if="shop.merchantName">· {{ shop.merchantName }}</span>
             </div>
             <div class="shop-announce" v-if="shop.announcement">公告：{{ shop.announcement }}</div>
@@ -296,6 +342,38 @@ onMounted(loadShop)
   margin: 0;
   font-size: var(--mm-font-xl);
   font-weight: 800;
+}
+
+.follow-btn {
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: var(--mm-font-xs);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.follow-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.follow-btn.following {
+  background: #fff;
+  color: var(--mm-color-primary);
+}
+
+.follow-btn em {
+  font-style: normal;
+  opacity: 0.8;
+  margin-left: 2px;
+}
+
+.follow-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .self-tag,

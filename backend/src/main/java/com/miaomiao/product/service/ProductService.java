@@ -26,6 +26,7 @@ import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.shop.mapper.ShopMapper;
 import com.miaomiao.shop.service.ShopAccessService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +68,7 @@ public class ProductService {
     private final CardKeyMapper cardKeyMapper;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
     // 商家端
@@ -493,6 +495,10 @@ public class ProductService {
         shopInfo.put("announcement", shop.getAnnouncement());
         shopInfo.put("description", shop.getDescription());
         shopInfo.put("shopType", shop.getShopType());
+        shopInfo.put("rating", jdbcTemplate.queryForObject(
+                "SELECT ROUND(AVG(rating),1) FROM product_review WHERE shop_id = ?", BigDecimal.class, shop.getId()));
+        shopInfo.put("followers", jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_shop_follow WHERE shop_id = ?", Long.class, shop.getId()));
         detail.put("shop", shopInfo);
 
         Map<String, Object> freightInfo = null;

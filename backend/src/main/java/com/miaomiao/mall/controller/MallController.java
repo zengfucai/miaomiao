@@ -118,6 +118,8 @@ public class MallController {
                 "SELECT COALESCE(SUM(sales_count),0) FROM product_spu WHERE shop_id = ? AND status = 'ON_SALE'", Long.class, shopId));
         info.put("rating", jdbcTemplate.queryForObject(
                 "SELECT ROUND(AVG(rating),1) FROM product_review WHERE shop_id = ?", BigDecimal.class, shopId));
+        info.put("followers", jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_shop_follow WHERE shop_id = ?", Long.class, shopId));
         result.put("shop", info);
         PageResult<ProductSpu> hot = productService.publicList(null, shopId, null, null, null, "sales", 1, 4);
         result.put("hotProducts", hot.getList());

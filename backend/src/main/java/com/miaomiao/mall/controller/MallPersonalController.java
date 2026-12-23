@@ -44,6 +44,24 @@ public class MallPersonalController {
         return ApiResponse.ok(personalService.unfavorite(AuthContext.currentUserId(), spuId));
     }
 
+    // ---------- 店铺关注 ----------
+
+    @GetMapping("/shops/{shopId}/follow")
+    public ApiResponse<Map<String, Object>> shopFollowState(@PathVariable Long shopId) {
+        return ApiResponse.ok(personalService.shopFollowState(AuthContext.currentUserId(), shopId));
+    }
+
+    @PostMapping("/shops/{shopId}/follow")
+    public ApiResponse<Map<String, Object>> followShop(@PathVariable Long shopId) {
+        return ApiResponse.ok(personalService.followShop(AuthContext.currentUserId(), shopId));
+    }
+
+    @DeleteMapping("/shops/{shopId}/follow")
+    public ApiResponse<Map<String, Object>> unfollowShop(@PathVariable Long shopId) {
+        return ApiResponse.ok(personalService.unfollowShop(AuthContext.currentUserId(), shopId));
+    }
+
+
     // ---------- 浏览历史 ----------
 
     @PostMapping("/history/{spuId}")

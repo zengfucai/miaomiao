@@ -115,6 +115,39 @@ public class MallPersonalService {
         jdbcTemplate.update("DELETE FROM user_browse_history WHERE user_id = ?", userId);
     }
 
+    // ---------------- 店铺关注 ----------------
+
+    @Transactional
+    public Map<String, Object> followShop(Long userId, Long shopId) {
+        requireOpenShop(shopId);
+        jdbcTemplate.update("INSERT IGNORE INTO user_shop_follow(user_id, shop_id) VALUES(?, ?)", userId, shopId);
+        return shopFollowState(userId, shopId);
+    }
+
+    @Transactional
+    public Map<String, Object> unfollowShop(Long userId, Long shopId) {
+        jdbcTemplate.update("DELETE FROM user_shop_follow WHERE user_id = ? AND shop_id = ?", userId, shopId);
+        return shopFollowState(userId, shopId);
+    }
+
+    public Map<String, Object> shopFollowState(Long userId, Long shopId) {
+        Long n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_shop_follow WHERE user_id = ? AND shop_id = ?", Long.class, userId, shopId);
+        return Map.of("following", n != null && n > 0, "followers", shopFollowerCount(shopId));
+    }
+
+    public long shopFollowerCount(Long shopId) {
+        Long n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_shop_follow WHERE shop_id = ?", Long.class, shopId);
+        return n == null ? 0 : n;
+    }
+
+    private void requireOpenShop(Long shopId) {
+        Long n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM shop WHERE id = ? AND status = 'OPEN'", Long.class, shopId);
+        if (n == null || n == 0) throw new BusinessException(404, "店铺不存在或已暂停营业");
+    }
+
     // ---------------- 搜索词 ----------------
 
     @Transactional

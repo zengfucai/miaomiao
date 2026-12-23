@@ -43,6 +43,9 @@ const adding = ref(false)
 const buying = ref(false)
 const favorited = ref(false)
 const favLoading = ref(false)
+const followingShop = ref(false)
+const shopFollowers = ref(0)
+const followLoading = ref(false)
 
 const regions = [
   { label: '默认地区（全国）', code: 'ALL' },
@@ -299,6 +302,7 @@ async function load () {
     loadFreight()
     loadCoupons()
     loadReviews(true)
+    loadShopFollow()
     if (userStore.isLogin) {
       personalApi.recordHistory(route.params.id).catch(() => {})
       personalApi.favoriteCheck(route.params.id)
@@ -333,6 +337,39 @@ async function toggleFavorite () {
     ElMessage.error(e.message || '操作失败，请稍后再试')
   } finally {
     favLoading.value = false
+  }
+}
+
+async function loadShopFollow () {
+  shopFollowers.value = Number(shop.value?.followers || 0)
+  followingShop.value = false
+  if (!userStore.isLogin || !shop.value?.id) return
+  try {
+    const data = await personalApi.shopFollowState(shop.value.id)
+    followingShop.value = !!data.following
+    shopFollowers.value = Number(data.followers || 0)
+  } catch (e) { /* 不阻断商品浏览 */ }
+}
+
+async function toggleShopFollow () {
+  if (!userStore.isLogin) {
+    ElMessage.warning('请先登录后再关注店铺')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (followLoading.value || !shop.value?.id) return
+  followLoading.value = true
+  try {
+    const data = followingShop.value
+      ? await personalApi.unfollowShop(shop.value.id)
+      : await personalApi.followShop(shop.value.id)
+    followingShop.value = !!data.following
+    shopFollowers.value = Number(data.followers || 0)
+    ElMessage.success(followingShop.value ? '已关注店铺' : '已取消关注')
+  } catch (e) {
+    ElMessage.error(e.message || '操作失败，请稍后再试')
+  } finally {
+    followLoading.value = false
   }
 }
 
@@ -747,11 +784,17 @@ onMounted(load)
                 <span v-if="shop.shopType === 'SELF'" class="self-tag">自营</span>
               </div>
               <div class="shop-type">{{ shop.shopType === 'SELF' ? '平台官方店铺' : '第三方商家店铺' }}</div>
+              <div class="shop-stat">评分 {{ shop.rating || '暂无' }} · {{ shopFollowers }} 人关注</div>
             </div>
           </div>
           <div class="shop-announce" v-if="shop.announcement">{{ shop.announcement }}</div>
           <div class="shop-desc" v-if="shop.description">{{ shop.description }}</div>
-          <MmButton type="plain" block @click="router.push(`/shops/${shop.id}`)">进入店铺逛逛 →</MmButton>
+          <div class="shop-actions">
+            <MmButton type="plain" block @click="router.push(`/shops/${shop.id}`)">进入店铺逛逛 →</MmButton>
+            <MmButton :type="followingShop ? 'plain' : 'primary'" block :loading="followLoading" @click="toggleShopFollow">
+              {{ followingShop ? '已关注店铺' : '+ 关注店铺' }}
+            </MmButton>
+          </div>
         </div>
       </div>
     </template>
@@ -1436,6 +1479,18 @@ onMounted(load)
 .shop-type {
   font-size: var(--mm-font-xs);
   color: var(--mm-text-3);
+}
+
+.shop-stat {
+  font-size: var(--mm-font-xs);
+  color: var(--mm-text-3);
+  margin-top: 2px;
+}
+
+.shop-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mm-space-2);
 }
 
 .shop-announce {

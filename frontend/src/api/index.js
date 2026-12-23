@@ -348,6 +348,15 @@ export const mallApi = {
 }
 
 export const personalApi = {
+  shopFollowState (shopId) {
+    return http.get(`/shops/${shopId}/follow`, { silent: true })
+  },
+  followShop (shopId) {
+    return http.post(`/shops/${shopId}/follow`)
+  },
+  unfollowShop (shopId) {
+    return http.delete(`/shops/${shopId}/follow`)
+  },
   favorites (params) {
     return http.get('/favorites', { params })
   },
