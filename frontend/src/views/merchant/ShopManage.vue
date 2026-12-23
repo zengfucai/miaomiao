@@ -6,6 +6,7 @@ import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { shopApi } from '../../api'
 import { uploadImageFile } from '../../utils/upload'
 import { resolveFileUrl } from '../../config'
+import { formatTime } from '../../utils/format'
 import { useUserStore } from '../../stores/user'
 
 const props = defineProps({ id: { type: String, required: true } })
@@ -46,6 +47,30 @@ const statusMap = {
   REJECTED: { label: '已驳回', type: 'danger' },
   SUSPENDED: { label: '已暂停', type: 'danger' },
   CLOSED: { label: '已关闭', type: 'info' }
+}
+
+const staffStatusMap = {
+  INVITED: { label: '待对方确认', type: 'warning' },
+  ACTIVE: { label: '在职', type: 'success' },
+  EXPIRED: { label: '已过期', type: 'info' },
+  REJECTED: { label: '已拒绝', type: 'danger' },
+  REMOVED: { label: '已移除', type: 'info' }
+}
+
+function staffStatus (row) {
+  return staffStatusMap[row.status] || { label: row.status, type: 'info' }
+}
+
+function inviteRemaining (row) {
+  const seconds = Number(row.expiresInSeconds)
+  if (Number.isFinite(seconds)) {
+    const days = Math.ceil(seconds / 86400)
+    return days > 0 ? `剩余 ${days} 天` : '已到期'
+  }
+  if (!row.expiresAt) return ''
+  const days = Math.ceil((new Date(row.expiresAt).getTime() - Date.now()) / 86400000)
+  if (!Number.isFinite(days)) return ''
+  return days > 0 ? `剩余 ${days} 天` : '已到期'
 }
 
 // 负责人拥有全部权限；员工按后端返回的权限集合判断（仅用于界面提示，最终由后端强制校验）
@@ -98,14 +123,15 @@ async function saveShop () {
   }
 }
 
-async function openInvite () {
-  inviteForm.username = ''
-  inviteForm.roleCodes = []
-  inviteForm.title = ''
+async function openInvite (row = null) {
+  inviteForm.username = row?.username || ''
+  inviteForm.roleCodes = row?.roleCode && row.roleCode !== 'SHOP_OWNER' ? [row.roleCode] : []
+  inviteForm.title = row?.title || ''
   inviteVisible.value = true
 }
 
 async function submitInvite () {
+  if (inviteSubmitting.value) return
   if (!inviteForm.username.trim()) {
     ElMessage.warning('请输入用户名')
     return
@@ -132,12 +158,13 @@ async function changeStaffRole (row, roleCode) {
 }
 
 async function toggleStaff (row) {
-  const next = row.status === 'ACTIVE' ? 'REMOVED' : 'ACTIVE'
-  if (next === 'REMOVED') {
-    await ElMessageBox.confirm(`确定移除员工 ${row.nickname || row.username} 吗？`, '提示', { type: 'warning' })
+  if (row.status !== 'ACTIVE') {
+    openInvite(row)
+    return
   }
-  await shopApi.updateStaff(shopId.value, row.id, { status: next })
-  ElMessage.success(next === 'ACTIVE' ? '已恢复在职' : '已移除')
+  await ElMessageBox.confirm(`确定移除员工 ${row.nickname || row.username} 吗？`, '提示', { type: 'warning' })
+  await shopApi.updateStaff(shopId.value, row.id, { status: 'REMOVED' })
+  ElMessage.success('已移除')
   await loadStaff()
 }
 
@@ -155,11 +182,11 @@ onMounted(load)
           </div>
         </div>
         <div class="shop-nav">
-          <el-button type="primary" @click="router.push(`/merchant/shops/${shopId}/products`)">商品管理</el-button>
-          <el-button @click="router.push(`/merchant/shops/${shopId}/freight`)">运费模板</el-button>
-          <el-button @click="router.push(`/merchant/shops/${shopId}/orders`)">订单履约</el-button>
-          <el-button @click="router.push(`/merchant/shops/${shopId}/aftersales`)">售后处理</el-button>
-          <el-button @click="router.push(`/merchant/shops/${shopId}/finance`)">财务结算</el-button>
+          <el-button v-if="has('shop:product:manage')" type="primary" @click="router.push(`/merchant/shops/${shopId}/products`)">商品管理</el-button>
+          <el-button v-if="has('shop:setting:manage')" @click="router.push(`/merchant/shops/${shopId}/freight`)">运费模板</el-button>
+          <el-button v-if="has('shop:order:manage') || has('shop:ship:manage')" @click="router.push(`/merchant/shops/${shopId}/orders`)">订单履约</el-button>
+          <el-button v-if="has('shop:aftersale:manage')" @click="router.push(`/merchant/shops/${shopId}/aftersales`)">售后处理</el-button>
+          <el-button v-if="has('shop:finance:view') || has('shop:finance:operate')" @click="router.push(`/merchant/shops/${shopId}/finance`)">财务结算</el-button>
           <el-tag v-if="shop" :type="statusMap[shop.status]?.type" size="large">
             {{ statusMap[shop.status]?.label || shop.status }}
           </el-tag>
@@ -175,7 +202,7 @@ onMounted(load)
       />
     </div>
 
-    <div class="mm-card">
+    <div v-if="has('shop:setting:manage')" class="mm-card">
       <h3 class="sub-title">店铺资料</h3>
       <el-form :model="shopForm" label-width="96px" class="form">
         <el-form-item label="店铺名称">
@@ -206,11 +233,19 @@ onMounted(load)
       </el-form>
     </div>
 
-    <div class="mm-card">
+    <div v-if="has('shop:staff:manage')" class="mm-card">
       <div class="staff-head">
         <h3 class="sub-title">店铺员工与权限</h3>
-        <el-button v-if="has('shop:staff:manage')" type="primary" @click="openInvite">邀请员工</el-button>
+        <el-button v-if="has('shop:staff:manage')" type="primary" @click="openInvite()">邀请员工</el-button>
       </div>
+
+      <el-alert
+        title="邀请 7 天内有效；对方在「个人中心 - 店铺邀请」接受后才生效。拒绝或过期后需重新邀请。"
+        type="info"
+        :closable="false"
+        show-icon
+        class="staff-tip"
+      />
 
       <el-alert v-if="staffError" :title="staffError" type="warning" :closable="false" show-icon />
       <el-table v-else :data="staffList" size="small">
@@ -225,7 +260,9 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="角色（权限组）" min-width="160">
           <template #default="{ row }">
-            <el-tag v-if="row.roleCode !== 'SHOP_OWNER' && row.status === 'INVITED'" type="warning">待确认</el-tag>
+            <el-tag v-if="row.roleCode !== 'SHOP_OWNER' && row.status === 'INVITED'" type="warning">
+              {{ row.roleName || row.roleCode }} · 待确认
+            </el-tag>
             <el-select
               v-else-if="has('shop:staff:manage') && row.roleCode !== 'SHOP_OWNER' && row.status === 'ACTIVE'"
               :model-value="row.roleCode"
@@ -237,17 +274,21 @@ onMounted(load)
             <el-tag v-else>{{ row.roleName }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="邀请时间" width="170">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'INVITED' ? 'warning' : 'info'">
-              {{ row.status === 'ACTIVE' ? '在职' : row.status === 'INVITED' ? '待对方确认' : '已移除' }}
-            </el-tag>
+            <div>{{ formatTime(row.invitedAt || row.createdAt) }}</div>
+            <div v-if="row.status === 'INVITED' && row.expiresAt" class="mm-muted">{{ inviteRemaining(row) }}</div>
           </template>
         </el-table-column>
-        <el-table-column v-if="has('shop:staff:manage')" label="操作" width="100">
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }">
+            <el-tag :type="staffStatus(row).type">{{ staffStatus(row).label }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="has('shop:staff:manage')" label="操作" width="110">
           <template #default="{ row }">
             <el-button v-if="row.roleCode !== 'SHOP_OWNER'" link type="primary" @click="toggleStaff(row)">
-              {{ row.status === 'ACTIVE' ? '移除' : '恢复' }}
+              {{ row.status === 'ACTIVE' ? '移除' : row.status === 'INVITED' ? '重发邀请' : '重新邀请' }}
             </el-button>
           </template>
         </el-table-column>
@@ -327,5 +368,9 @@ onMounted(load)
 
 .staff-head .sub-title {
   margin: 0;
+}
+
+.staff-tip {
+  margin-bottom: 12px;
 }
 </style>

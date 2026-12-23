@@ -33,7 +33,7 @@
 |---|---|---|---|
 | 14 | 首屏白屏/加载性能 | 清空 `localStorage` 后游客打开 `/`、`/products`；Vite dev `5174` 与生产构建预览 `4173` 双跑；检查构建产物与首屏请求 | 通过。首页重复 `/api/mall/home` 已做 15 秒缓存/Promise 复用，一次导航只打一次；路由切换顶部进度条正常；商品/店铺/品牌元数据并行加载，加载中显示骨架屏；Vite 按路由拆包后入口 `index` 345.93KB（gzip 123.99KB），Element Plus 表格/日期/上传等重组件按路由懒加载，首屏 CSS 约 88.6KB（gzip 约 14.8KB），不再整包 preload 807KB Element Plus。生产实测 TTFB 1.82s、DOMContentLoaded 4.54s、load 5.78s，首屏 JS 124KB、CSS 14.3KB；HTML 内置骨架屏，不再长时间白屏。另回归商品详情、购物车、结算页，Element Plus 数量控件、地址、配送方式与发票表单均正常 |
 | 15 | 搜索联想/搜店/搜品牌/筛选 | 本地与生产输入“星耀”看联想与纠错；点击纠错；切商品/店铺/品牌 tab；点品牌卡片；勾选“7天无理由（实体）” | 通过。输入“星耀”返回“你是不是想搜：星曜”，点击后 `/products?keyword=星曜` 命中 1 件商品；搜索“山野”店铺 tab 命中 1 家；品牌 tab 列出测试品牌/生产 ChatGPT 品牌，点卡片进入 `brandId` 商品结果；`returnable=1` 正常回填并显示已选筛选项；店铺无结果显示正常空态；生产环境下拉在导航条上方完整展开 |
-| 16 | 店员邀请闭环 | 插入 8 天前的 `INVITED` 记录 → 调用 `/api/me/shop-invitations` → 查库 | 通过。读取前自动置 `EXPIRED`，前端显示“邀请已过期”且不再显示接受/拒绝按钮 |
+| 16 | 店员邀请闭环 | 商家邀请 → 买家接受/拒绝；插入过期记录 → 直接接受；商家尝试直接改在职；过期后重发 | 通过。待确认、接受、拒绝、过期、重发状态分离并可回查；对方接受后才生效；完整记录见第六节 |
 | 18 | 隐私 | 管理员用户列表、聊天 history 接口 | 通过。后台手机号 138****8000、邮箱 te***@example.com；聊天 `peerInfo` 不再返回 `peerId/username`，平台账号显示“平台客服” |
 | 19 | 结算发票 | 结算页勾选“开具电子发票”，填抬头/税号/邮箱提交 | 通过。订单 303 落库 `invoice_title/invoice_tax_no/invoice_email`；抬头为空会前端拦截；测试后订单已取消 |
 | 19 | 商家批量/库存 | 商家商品列表选择商品、查看库存、批量按钮 | 通过。列表返回真实 `stockAvailable`（119/100）；勾选后批量上架/下架可用；库存 ≤5 显示红色标签与预警 |
@@ -63,3 +63,32 @@
 > 本轮定向回归 P1-14/P1-15，并在 Vite dev 与生产构建预览双环境验收首页、商品列表、搜索纠错、店铺/品牌 tab、服务保障筛选、后台用户表格与角色弹窗、商家登录页。未在改动后重跑 P0 全链路（商家入驻→发货→收货→退款→结算→提现→对账）；全局回归仍按清单执行。
 >
 > 额外修复：`style.css` 中 `--mm-border: var(--mm-border)` / `--mm-radius-sm: var(--mm-radius-sm)` 自引用导致边框变量失效、复选框不可见；商品卡角标中文被挤成两行，已加 `white-space: nowrap`；搜索联想下拉层级高于导航条，生产 `/products` 与首页均完整可见。
+
+
+## 六、P1-16 店员邀请闭环补充验收（2026-12-23）
+
+> 环境：本机后端 `8080`、Vite dev `5174`、MySQL `127.0.0.1:3306/miaomiao`、Redis 容器 `redis-dev`。全部操作在内置浏览器与本地接口完成，未在服务器改动。
+
+| 场景 | 实测操作 | 结果 |
+|---|---|---|
+| 商家邀请 | 店铺 632「岚山茶事旗舰店」负责人 `zhoulan2026` 登录 → `/merchant/shops/632` → 邀请 `testbuyer1222a`，岗位「验收商品」，角色「商品运营」 | 成功。员工表出现「待确认」，邀请时间刷新，提示「剩余 7 天」；数据库 `shop_staff.id=558` 为 `INVITED`、`role_id=5`、`invited_at=2026-12-23 08:13:01` |
+| 买家待确认 | 买家 `testbuyer1222a` 登录 → `/account` | 显示「岚山茶事旗舰店，邀请你担任：商品运营，邀请时间 2026-12-23 08:13:01，还剩 7 天确认」，接受/拒绝按钮可用 |
+| 买家接受 | 点击「接受邀请」 | 邀请区立即消失；数据库状态 `INVITED → ACTIVE`，角色仍为 `SHOP_PRODUCT`；审计 `SHOP_STAFF_ACCEPT` 记录 `status=INVITED → status=ACTIVE`；该账号进入 `/merchant/shops/632` 身份显示「商品运营」 |
+| 重复接受 | 已生效后再次调用 `POST /api/me/shop-invitations/558/accept` | 返回 200，状态保持 `ACTIVE`，不重复写脏数据（幂等） |
+| 买家拒绝 | 重发邀请后点击「拒绝」 | 页面变为「已拒绝」；数据库 `status=REJECTED`；审计 `SHOP_STAFF_REJECT` 记录 `status=INVITED → status=REJECTED`；不再显示接受/拒绝按钮 |
+| 邀请过期 | 将 `invited_at` 改为 8 天前、状态改回 `INVITED`；先直接调用接受接口，再刷新个人中心 | 直接接受返回 400「邀请已过期，请让商家重新邀请」，数据库落 `EXPIRED`；个人中心显示「已过期（7 天未确认）」；商家员工表显示「已过期」与「重新邀请」 |
+| 禁止绕过确认 | 商家调用 `PUT /api/shops/632/staff/558`，企图把过期邀请直接改 `ACTIVE` | 返回 400「员工邀请需由被邀请人确认后生效；已过期或被拒绝的请重新邀请」；后端只允许在职员工移除，非在职必须重新邀请 |
+| 过期后重发 | 商家在「已过期」行点「重新邀请」→ 确认 | 弹窗自动回填用户名、岗位、角色「商品运营」；提交后 `invited_at` 刷新为新时间，`created_at` 不变，角色仍 `role_id=5`；买家再次看到「剩余 7 天」并接受成功 |
+| 角色展示 | 检查待确认行 | 早期只显示「待确认」把角色藏掉；验收中改为显示「商品运营 · 待确认」，重发后角色不再丢失 |
+| 越权入口 | 商品运营店员打开店铺详情 | 早期仍显示运费/订单/售后/财务按钮及店铺设置、员工卡片，只靠后端 403；验收中已按 `shop:product:manage / shop:setting:manage / shop:order:manage / shop:aftersale:manage / shop:finance:* / shop:staff:manage` 隐藏入口与区块。商品运营现在只看到「商品管理」，不再出现财务结算、店铺设置、员工管理 |
+
+### 本轮构建
+
+- `cd backend && mvn -q -DskipTests compile`：通过
+- `cd frontend && npm run build`：通过；入口 `index-4UsgcJ_D.js` 345.93KB（gzip 124.00KB），`Account-BLDgP8Al.js` 15.53KB，`ShopManage` 随路由 chunk 输出
+- 迁移 `database/migrations/V16__shop_staff_invitation_flow.sql` 本地执行成功，`shop_staff.invited_at` 已回填；脚本可重复执行，生产部署由 `apply-migrations.sh` 按版本顺序执行
+
+### 尚未覆盖
+
+- 未重跑 P0 全链路（入驻审核→开店→发商品→发货→收货→退款→结算→提现→对账）；P1-16 只做定向邀请闭环回归。
+- 生产部署后需复验时区/剩余天数、邀请过期扫描与权限入口隐藏。

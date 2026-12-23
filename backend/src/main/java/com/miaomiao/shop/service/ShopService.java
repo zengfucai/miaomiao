@@ -26,6 +26,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +37,7 @@ import java.util.Map;
 public class ShopService {
 
     private static final String ROLE_SHOP_OWNER = "SHOP_OWNER";
+    private static final int INVITATION_VALID_DAYS = 7;
     private static final List<String> ALLOWED_SHOP_STATUSES = List.of("OPEN", "SUSPENDED", "CLOSED");
 
     private final ShopMapper shopMapper;
@@ -218,12 +220,14 @@ public class ShopService {
         if (existing != null && "ACTIVE".equals(existing.getStatus())) {
             throw new BusinessException("该用户已是本店员工");
         }
-        boolean reinvite = existing != null && "INVITED".equals(existing.getStatus());
+        LocalDateTime invitedAt = LocalDateTime.now();
         if (existing != null) {
             existing.setRoleId(primary.getId());
             existing.setExtraRoleIds(extraIds);
             existing.setTitle(blankToNull(req.getTitle()));
             existing.setStatus("INVITED");
+            existing.setInvitedBy(operatorId);
+            existing.setInvitedAt(invitedAt);
             shopStaffMapper.update(existing);
         } else {
             existing = new ShopStaff();
@@ -234,6 +238,7 @@ public class ShopService {
             existing.setTitle(blankToNull(req.getTitle()));
             existing.setStatus("INVITED");
             existing.setInvitedBy(operatorId);
+            existing.setInvitedAt(invitedAt);
             shopStaffMapper.insert(existing);
         }
         // 通知被邀请人前往「个人中心 - 店铺邀请」确认
@@ -246,7 +251,7 @@ public class ShopService {
         return shopStaffMapper.findByShopAndUser(shopId, target.getId());
     }
 
-    /** 当前用户收到的待确认店铺邀请 */
+    /** 当前用户的店铺邀请：待确认 / 已过期 / 已拒绝 */
     public List<Map<String, Object>> myInvitations(Long userId) {
         shopStaffMapper.expireInvitations(userId);
         return shopStaffMapper.listInvitationsByUser(userId).stream().map(staff -> {
@@ -257,19 +262,42 @@ public class ShopService {
         }).toList();
     }
 
-    @Transactional
+    /**
+     * 被邀请人确认邀请。只有 INVITED 状态可以接受或拒绝；
+     * 过期邀请会落为 EXPIRED，商家不能越过确认直接把邀请改成 ACTIVE。
+     */
     public void respondInvitation(Long userId, Long staffId, boolean accept) {
         ShopStaff staff = shopStaffMapper.findById(staffId);
-        if (staff == null || !userId.equals(staff.getUserId()) || !"INVITED".equals(staff.getStatus())) {
+        if (staff == null || !userId.equals(staff.getUserId())) {
+            throw new BusinessException("邀请不存在或无权处理");
+        }
+        // 重复点击/网络重试：已接受或已拒绝时按幂等成功处理
+        if (accept && "ACTIVE".equals(staff.getStatus())) return;
+        if (!accept && "REJECTED".equals(staff.getStatus())) return;
+        if (!"INVITED".equals(staff.getStatus())) {
             throw new BusinessException("邀请不存在或已处理");
         }
-        staff.setStatus(accept ? "ACTIVE" : "REMOVED");
+        LocalDateTime invitedAt = staff.getInvitedAt() != null ? staff.getInvitedAt() : staff.getCreatedAt();
+        if (invitedAt == null || invitedAt.plusDays(INVITATION_VALID_DAYS).isBefore(LocalDateTime.now())) {
+            staff.setStatus("EXPIRED");
+            shopStaffMapper.update(staff);
+            throw new BusinessException("邀请已过期，请让商家重新邀请");
+        }
+        Shop shop = shopAccess.requireShop(staff.getShopId());
+        if (!"OPEN".equals(shop.getStatus()) && !"PENDING".equals(shop.getStatus())) {
+            throw new BusinessException("店铺当前状态不可加入，请联系商家");
+        }
+        String beforeStatus = staff.getStatus();
+        staff.setStatus(accept ? "ACTIVE" : "REJECTED");
         shopStaffMapper.update(staff);
         auditService.record(accept ? "SHOP_STAFF_ACCEPT" : "SHOP_STAFF_REJECT", "SHOP", staff.getShopId(),
-                "staffId=" + staffId + ", userId=" + userId, WebUtils.currentIp());
+                "staffId=" + staffId + ", userId=" + userId, WebUtils.currentIp(),
+                "status=" + beforeStatus, "status=" + staff.getStatus());
     }
+
     public List<Map<String, Object>> listStaff(Long userId, Long shopId) {
         shopAccess.requireShopPermission(userId, shopId, "shop:staff:manage");
+        shopStaffMapper.expireInvitationsByShop(shopId);
         return shopStaffMapper.listByShop(shopId).stream().map(this::toStaffItem).toList();
     }
 
@@ -298,8 +326,14 @@ public class ShopService {
             staff.setTitle(blankToNull(req.getTitle()));
         }
         if (req.getStatus() != null && !req.getStatus().isBlank()) {
-            if ("INVITED".equals(staff.getStatus()) && "ACTIVE".equals(req.getStatus())) {
-                throw new BusinessException("员工邀请需由被邀请人确认后才能生效");
+            if ("ACTIVE".equals(req.getStatus())) {
+                if (!"ACTIVE".equals(staff.getStatus())) {
+                    throw new BusinessException("员工邀请需由被邀请人确认后生效；已过期或被拒绝的请重新邀请");
+                }
+            } else if ("REMOVED".equals(req.getStatus())) {
+                if (!"ACTIVE".equals(staff.getStatus())) {
+                    throw new BusinessException("只有在职员工可以移除");
+                }
             }
             staff.setStatus(req.getStatus());
         }
@@ -431,6 +465,14 @@ public class ShopService {
         item.put("roleNames", staff.getRoleNames() == null || staff.getRoleNames().isBlank() ? staff.getRoleName() : staff.getRoleNames());
         item.put("title", staff.getTitle());
         item.put("status", staff.getStatus());
+        LocalDateTime invitedAt = staff.getInvitedAt() != null ? staff.getInvitedAt() : staff.getCreatedAt();
+        item.put("invitedAt", invitedAt);
+        item.put("expiresAt", invitedAt == null ? null : invitedAt.plusDays(INVITATION_VALID_DAYS));
+        long expiresInSeconds = invitedAt == null ? 0L
+                : Math.max(0L, java.time.Duration.between(LocalDateTime.now(), invitedAt.plusDays(INVITATION_VALID_DAYS)).getSeconds());
+        item.put("expiresInSeconds", expiresInSeconds);
+        item.put("expired", "EXPIRED".equals(staff.getStatus())
+                || (invitedAt != null && invitedAt.plusDays(INVITATION_VALID_DAYS).isBefore(LocalDateTime.now())));
         item.put("createdAt", staff.getCreatedAt());
         return item;
     }

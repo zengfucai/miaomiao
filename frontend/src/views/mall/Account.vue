@@ -24,6 +24,7 @@ const savingSettings = ref(false)
 const sessions = ref([])
 const loginRecords = ref([])
 const invitations = ref([])
+const inviteProcessing = ref(0)
 const cancelPwd = ref('')
 const cancelling = ref(false)
 const clearLocalOnLogout = ref(true)
@@ -157,16 +158,45 @@ async function kickOthers () {
   ElMessage.success('其他设备已下线')
   loadExtras()
 }
+function inviteExpiryText (inv) {
+  if (inv.status === 'EXPIRED') return '邀请已过期'
+  if (inv.status === 'REJECTED') return '已拒绝'
+  const seconds = Number(inv.expiresInSeconds)
+  if (Number.isFinite(seconds)) {
+    const days = Math.ceil(seconds / 86400)
+    return days > 0 ? `还剩 ${days} 天确认` : '今天到期'
+  }
+  if (!inv.expiresAt) return ''
+  const days = Math.ceil((new Date(inv.expiresAt).getTime() - Date.now()) / 86400000)
+  if (!Number.isFinite(days)) return ''
+  return days > 0 ? `还剩 ${days} 天确认` : '今天到期'
+}
 async function acceptInvite (row) {
-  await shopApi.acceptInvitation(row.id)
-  ElMessage.success('已接受邀请，可在商家中心切换该店铺')
-  await store.fetchShops()
-  loadExtras()
+  if (inviteProcessing.value) return
+  inviteProcessing.value = row.id
+  try {
+    await shopApi.acceptInvitation(row.id)
+    await store.fetchShops()
+    invitations.value = await shopApi.myInvitations()
+    ElMessage.success('已接受邀请，可在商家中心切换该店铺')
+  } catch (e) {
+    ElMessage.error(e?.message || '接受邀请失败，请稍后重试')
+  } finally {
+    inviteProcessing.value = 0
+  }
 }
 async function rejectInvite (row) {
-  await shopApi.rejectInvitation(row.id)
-  ElMessage.success('已拒绝邀请')
-  loadExtras()
+  if (inviteProcessing.value) return
+  inviteProcessing.value = row.id
+  try {
+    await shopApi.rejectInvitation(row.id)
+    invitations.value = await shopApi.myInvitations()
+    ElMessage.success('已拒绝邀请')
+  } catch (e) {
+    ElMessage.error(e?.message || '拒绝邀请失败，请稍后重试')
+  } finally {
+    inviteProcessing.value = 0
+  }
 }
 async function cancelAccount () {
   if (!cancelPwd.value) { ElMessage.warning('请输入登录密码确认注销'); return }
@@ -284,14 +314,15 @@ onMounted(async () => {
           <div v-for="inv in invitations" :key="inv.id" class="inv-row">
             <div>
               <b>{{ inv.shopName || ('店铺 #' + inv.shopId) }}</b>
-              <div class="mm-muted">邀请你担任：{{ inv.roleNames || inv.roleName }} · 邀请时间 {{ formatTime(inv.createdAt) }}</div>
+              <div class="mm-muted">邀请你担任：{{ inv.roleNames || inv.roleName }} · 邀请时间 {{ formatTime(inv.invitedAt || inv.createdAt) }}<span v-if="inv.status === 'INVITED'"> · {{ inviteExpiryText(inv) }}</span></div>
             </div>
             <div class="inv-actions">
               <template v-if="inv.status === 'INVITED'">
-                <el-button type="primary" size="small" @click="acceptInvite(inv)">接受邀请</el-button>
-                <el-button size="small" @click="rejectInvite(inv)">拒绝</el-button>
+                <el-button type="primary" size="small" :loading="inviteProcessing === inv.id" :disabled="!!inviteProcessing && inviteProcessing !== inv.id" @click="acceptInvite(inv)">接受邀请</el-button>
+                <el-button size="small" :disabled="!!inviteProcessing" @click="rejectInvite(inv)">拒绝</el-button>
               </template>
-              <el-tag v-else type="info" size="small">邀请已过期</el-tag>
+              <el-tag v-else-if="inv.status === 'REJECTED'" type="danger" size="small">已拒绝</el-tag>
+              <el-tag v-else type="info" size="small">已过期（7 天未确认）</el-tag>
             </div>
           </div>
         </div>

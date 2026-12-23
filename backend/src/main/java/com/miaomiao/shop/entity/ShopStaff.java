@@ -16,6 +16,8 @@ public class ShopStaff {
     private String title;
     private String status;
     private Long invitedBy;
+    /** 最近一次邀请时间，用于计算 7 天确认有效期 */
+    private LocalDateTime invitedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
