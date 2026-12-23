@@ -98,6 +98,8 @@ const approveDialog = ref(false)
 const approving = ref(false)
 const approveRow = ref(null)
 const approveForm = reactive({ approvedAmount: '', remark: '' })
+const approveIsLarge = computed(() => !!approveRow.value && isLarge(approveRow.value))
+const approveIsFinalReview = computed(() => approveRow.value?.status === 'FIRST_APPROVED')
 
 function openApprove (row) {
   approveRow.value = row
@@ -112,17 +114,20 @@ async function submitApprove () {
     ElMessage.warning('请填写正确的实际批准金额（大于 0，最多两位小数）')
     return
   }
-  if (isLarge(approveRow.value) && !isSuperAdmin.value) {
-    ElMessage.error('大额充值（申请/转账/批准任一金额 ≥ ¥500）需超级管理员审核')
+  const isFinalReview = approveRow.value.status === 'FIRST_APPROVED'
+  if (isLarge(approveRow.value) && isFinalReview && !isSuperAdmin.value) {
+    ElMessage.error('大额充值已完成首审，终审必须由超级管理员完成')
     return
   }
   let confirmLarge = false
   if (isLarge(approveRow.value)) {
     try {
       await ElMessageBox.confirm(
-        `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），本次将批准入账 ¥${fmt(raw)}。请确认已核对真实到账记录。`,
-        '大额充值二次确认',
-        { type: 'warning', confirmButtonText: '确认批准入账', cancelButtonText: '取消' }
+        isFinalReview
+          ? `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}），终审通过后将立即入账 ¥${fmt(raw)}。终审人不能与首审人相同。`
+          : `该笔充值涉及大额（申请 ¥${fmt(approveRow.value.amount)}，实际转账 ¥${fmt(approveRow.value.transferAmount)}）。本次仅完成首审，不会立即入账，还需另一名超级管理员终审。请确认已核对真实到账记录。`,
+        isFinalReview ? '大额充值终审确认' : '大额充值首审确认',
+        { type: 'warning', confirmButtonText: isFinalReview ? '确认终审入账' : '确认首审', cancelButtonText: '取消' }
       )
       confirmLarge = true
     } catch {
@@ -274,7 +279,7 @@ onMounted(load)
     <div class="page-head">
       <div>
         <h2>喵币充值审核</h2>
-        <p class="sub">只认真实到账记录：按实际到账金额批准入账；转账备注/流水号全局唯一核销；大额充值（≥ ¥500）需超级管理员二次确认。</p>
+        <p class="sub">只认真实到账记录：按实际到账金额批准入账；转账备注/流水号全局唯一核销；大额充值（≥ ¥500）首审后须另一名超级管理员终审，终审通过才入账。</p>
       </div>
       <div class="head-actions">
         <el-button :loading="refreshing" @click="refreshAfterAction">刷新</el-button>
@@ -354,7 +359,7 @@ onMounted(load)
         <el-table-column label="操作" width="150">
           <template #default="{ row }">
             <template v-if="row.status === 'WAITING_REVIEW' || row.status === 'FIRST_APPROVED'">
-              <el-button link type="primary" :disabled="!row.proofImageUrl || !row.transferRemark || !row.transferAccount" @click="openApprove(row)">{{ row.status === 'FIRST_APPROVED' ? '终审通过' : '审核通过' }}</el-button>
+              <el-button link type="primary" :disabled="!row.proofImageUrl || !row.transferRemark || !row.transferAccount" @click="openApprove(row)">{{ row.status === 'FIRST_APPROVED' ? '终审通过' : (isLarge(row) ? '首审通过' : '审核通过') }}</el-button>
               <el-button link type="danger" @click="openReject(row)">驳回</el-button>
             </template>
             <span v-else class="muted">已处理</span>
@@ -378,7 +383,7 @@ onMounted(load)
     </div>
 
     <!-- 单笔通过 -->
-    <el-dialog v-model="approveDialog" title="审核通过充值单" width="520px" :close-on-click-modal="false">
+    <el-dialog v-model="approveDialog" :title="approveIsFinalReview ? '大额充值终审' : (approveIsLarge ? '大额充值首审' : '审核通过充值单')" width="520px" :close-on-click-modal="false">
       <div v-if="approveRow" class="dialog-info">
         <div>充值单：<b>{{ approveRow.rechargeNo }}</b> · 用户：{{ approveRow.username }}</div>
         <div class="compare-grid">
@@ -388,8 +393,13 @@ onMounted(load)
           <div><span class="muted">付款账户/尾号</span><b>{{ approveRow.transferAccount || '未填写' }}</b></div>
           <div><span class="muted">转账凭证</span><el-image v-if="approveRow.proofImageUrl" :src="resolveFileUrl(approveRow.proofImageUrl)" :preview-src-list="[resolveFileUrl(approveRow.proofImageUrl)]" fit="contain" style="width:80px;height:80px;margin-top:4px" preview-teleported /><b v-else class="danger">缺少凭证，不可入账</b></div>
         </div>
-        <div v-if="isLarge(approveRow)" class="large-tip">
-          大额充值（≥ ¥500）：需超级管理员二次确认{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权审核' }}
+        <div v-if="approveIsLarge" class="large-tip">
+          <template v-if="approveIsFinalReview">
+            大额充值终审：仅超级管理员可提交，且终审人不能与首审人相同；通过后立即入账{{ isSuperAdmin ? '，提交时会再次弹窗确认' : '，当前账号无权终审' }}
+          </template>
+          <template v-else>
+            大额充值首审：本次只记录复核人，不会立即入账；之后必须由另一名超级管理员终审。
+          </template>
         </div>
       </div>
       <el-form label-position="top">
@@ -405,7 +415,7 @@ onMounted(load)
       </el-form>
       <template #footer>
         <el-button :disabled="approving" @click="approveDialog = false">取消</el-button>
-        <el-button type="primary" :loading="approving" @click="submitApprove">确认批准入账</el-button>
+        <el-button type="primary" :loading="approving" :disabled="approveIsLarge && approveIsFinalReview && !isSuperAdmin" @click="submitApprove">{{ approveIsFinalReview ? '确认终审并入账' : (approveIsLarge ? '确认首审' : '确认批准入账') }}</el-button>
       </template>
     </el-dialog>
 
