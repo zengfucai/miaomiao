@@ -43,6 +43,7 @@ const orderStatusMap = {
 }
 
 const canCreateShop = computed(() => !!store.merchant && store.merchant.status === 'NORMAL')
+const isShopStaffOnly = computed(() => !store.merchant && (store.shops || []).some((s) => s.identity === 'STAFF'))
 const createBlockReason = computed(() => {
   const st = store.merchant?.status
   if (st === 'NORMAL') return ''
@@ -52,6 +53,11 @@ const createBlockReason = computed(() => {
 })
 const shops = computed(() => workbench.value.shops || [])
 const totals = computed(() => workbench.value.totals || {})
+
+function canShopModule (shop, roles) {
+  if (shop.shopsPermissionAll) return true
+  return roles.includes(Number(shop.roleCode))
+}
 
 function money (v) {
   return '¥' + Number(v || 0).toFixed(2)
@@ -101,10 +107,11 @@ onMounted(async () => {
       <div>
         <h2 class="mm-title">商家工作台</h2>
         <div class="mm-muted">
-          当前商家主体：{{ store.merchant?.merchantName || '-' }}，一个账号可经营多家店铺
+          <template v-if="isShopStaffOnly">当前为店铺员工，可管理以下已加入的店铺</template>
+          <template v-else>当前商家主体：{{ store.merchant?.merchantName || '-' }}，一个账号可经营多家店铺</template>
         </div>
       </div>
-      <div class="create-wrap">
+      <div v-if="!isShopStaffOnly" class="create-wrap">
         <el-button type="primary" :disabled="!canCreateShop" @click="openCreate">创建店铺</el-button>
         <span v-if="createBlockReason" class="create-hint">{{ createBlockReason }}</span>
       </div>
@@ -164,10 +171,10 @@ onMounted(async () => {
         </div>
 
         <div class="shop-actions">
-          <button @click="router.push(`/merchant/shops/${shop.id}/products`)">商品</button>
-          <button @click="router.push(`/merchant/shops/${shop.id}/orders`)">订单</button>
-          <button @click="router.push(`/merchant/shops/${shop.id}/aftersales`)">售后</button>
-          <button @click="router.push(`/merchant/shops/${shop.id}/finance`)">财务</button>
+          <button v-if="canShopModule(shop, [5])" @click="router.push(`/merchant/shops/${shop.id}/products`)">商品</button>
+          <button v-if="canShopModule(shop, [6, 8])" @click="router.push(`/merchant/shops/${shop.id}/orders`)">订单</button>
+          <button v-if="canShopModule(shop, [6, 8])" @click="router.push(`/merchant/shops/${shop.id}/aftersales`)">售后</button>
+          <button v-if="canShopModule(shop, [7])" @click="router.push(`/merchant/shops/${shop.id}/finance`)">财务</button>
         </div>
 
         <el-alert

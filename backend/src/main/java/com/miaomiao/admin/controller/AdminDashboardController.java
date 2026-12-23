@@ -66,7 +66,7 @@ public class AdminDashboardController {
         overview.put("totalGmv", paid);
         overview.put("netGmv", netSales);
         overview.put("todayGmv", dec(jdbc.queryForObject("""
-                SELECT COALESCE(SUM(paid_amount),0) FROM order_main
+                SELECT COALESCE(SUM(paid_amount - refunded_amount),0) FROM order_main
                 WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
                   AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
                 """, BigDecimal.class)));
@@ -99,29 +99,34 @@ public class AdminDashboardController {
 
         result.put("shopRanking", jdbc.queryForList("""
                 SELECT oi.shop_id AS shopId, MAX(s.shop_name) AS shopName,
-                       SUM(oi.total_amount - COALESCE(oi.coupon_amount,0)) AS sales,
-                       SUM(oi.quantity) AS quantity
+                       SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)) AS sales,
+                       SUM(oi.quantity - COALESCE(oi.refunded_quantity,0)) AS quantity
                 FROM order_item oi
                 JOIN order_main o ON o.id = oi.order_id
                 LEFT JOIN shop s ON s.id = oi.shop_id
                 WHERE o.paid_at IS NOT NULL AND o.status IN %s
                   AND s.status = 'OPEN'
                   AND s.shop_name NOT LIKE '%%测试%%' AND s.shop_name NOT LIKE '%%阶段%%'
-                GROUP BY oi.shop_id ORDER BY sales DESC LIMIT 8
+                GROUP BY oi.shop_id
+                HAVING SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)) > 0
+                ORDER BY sales DESC LIMIT 8
                 """.formatted(paidStatuses)));
 
         result.put("productRanking", jdbc.queryForList("""
-                SELECT oi.spu_id AS spuId, MAX(oi.spu_name) AS spuName,
-                       SUM(oi.quantity) AS quantity,
-                       SUM(oi.total_amount - COALESCE(oi.coupon_amount,0)) AS sales
+                SELECT oi.spu_id AS spuId, MAX(p.name) AS spuName,
+                       SUM(oi.quantity - COALESCE(oi.refunded_quantity,0)) AS quantity,
+                       SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)) AS sales
                 FROM order_item oi
                 JOIN order_main o ON o.id = oi.order_id
                 JOIN shop s ON s.id = oi.shop_id
+                JOIN product_spu p ON p.id = oi.spu_id AND p.status = 'ON_SALE'
                 WHERE o.paid_at IS NOT NULL AND o.status IN %s
                   AND s.status = 'OPEN'
                   AND s.shop_name NOT LIKE '%%测试%%' AND s.shop_name NOT LIKE '%%阶段%%'
-                  AND oi.spu_name NOT LIKE '%%测试%%' AND oi.spu_name NOT LIKE '%%E2E%%'
-                GROUP BY oi.spu_id ORDER BY sales DESC LIMIT 8
+                  AND p.name NOT LIKE '%%测试%%' AND p.name NOT LIKE '%%E2E%%'
+                GROUP BY oi.spu_id
+                HAVING SUM(oi.quantity - COALESCE(oi.refunded_quantity,0)) > 0
+                ORDER BY sales DESC LIMIT 8
                 """.formatted(paidStatuses)));
 
         return ApiResponse.ok(result);

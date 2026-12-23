@@ -16,9 +16,11 @@ import com.miaomiao.order.mapper.OrderMainMapper;
 import com.miaomiao.order.mapper.OrderStatusLogMapper;
 import com.miaomiao.order.mapper.OrderSubMapper;
 import com.miaomiao.order.service.OrderService;
+import com.miaomiao.operation.service.OperationService;
 import com.miaomiao.payment.entity.PaymentRecord;
 import com.miaomiao.payment.mapper.PaymentRecordMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,8 +48,9 @@ public class PaymentService {
     private final CardKeyService cardKeyService;
     private final FulfillmentService fulfillmentService;
     private final FinanceService financeService;
-    private final com.miaomiao.operation.service.OperationService operationService;
+    private final OperationService operationService;
     private final List<PayService> payServices;
+    private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
     // 统一支付入口：按渠道分发到 PayService 实现（喵币正式 / 微信支付宝暂未开放）
@@ -157,6 +160,10 @@ public class PaymentService {
         int rows = orderMainMapper.markPaid(order.getId(), fromStatus, method, paidAt);
         if (rows != 1) {
             throw new BusinessException(409, "订单状态已变更，请刷新后重试");
+        }
+        for (OrderItem item : items) {
+            jdbcTemplate.update("UPDATE product_spu SET sales_count = sales_count + ? WHERE id = ?",
+                    item.getQuantity(), item.getSpuId());
         }
         log(order.getId(), fromStatus, "PAID", operatorType, operatorId, remark);
         financeService.onOrderPaid(order, items);

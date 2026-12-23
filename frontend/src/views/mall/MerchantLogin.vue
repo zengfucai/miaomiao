@@ -37,13 +37,14 @@ async function submit () {
   try {
     await store.login(form)
     await store.fetchMerchant()
+    await store.fetchShops()
     const canManageSelf = store.hasPermission('admin:product:manage')
-    if (!store.isMerchant && !canManageSelf) {
+    const isShopStaff = (store.shops || []).some((s) => s.identity === 'STAFF')
+    if (!store.isMerchant && !canManageSelf && !isShopStaff) {
       ElMessage.warning('该账号还不是商家账号，先提交入驻申请吧')
       router.push('/merchant/apply')
       return
     }
-    await store.fetchShops()
     ElMessage.success('登录成功')
     router.push(safeRedirect() || '/merchant/shops')
   } catch (e) {

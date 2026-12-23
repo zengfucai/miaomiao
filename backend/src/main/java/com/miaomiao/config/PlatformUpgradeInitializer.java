@@ -108,6 +108,9 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         try {
             jdbc.update("DELETE FROM search_keyword_log WHERE keyword REGEXP '测试|阶段[0-9]|冒烟|E2E|smoke|test'");
         } catch (Exception ignored) { }
+        try {
+            jdbc.update("UPDATE coupon_template SET status = 'PAUSED' WHERE name REGEXP '测试|阶段[0-9]|冒烟|E2E|smoke|test' AND status <> 'PAUSED'");
+        } catch (Exception ignored) { }
         // 同名店铺去重后建立全局唯一索引，并同步店铺销量/评分展示数据
         try {
             jdbc.update("""
@@ -121,6 +124,21 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
             log.warn("店铺全局唯一索引初始化跳过：{}", e.getMessage());
         }
         // 店铺销量/评分不落冗余列：商城接口实时从 product_spu / product_review 聚合，避免与商品数据不一致
+        try {
+            jdbc.update("""
+                    UPDATE product_spu p
+                    SET p.sales_count = COALESCE((
+                        SELECT SUM(oi.quantity - COALESCE(oi.refunded_quantity, 0))
+                        FROM order_item oi
+                        JOIN order_sub os ON os.id = oi.sub_order_id
+                        JOIN order_main om ON om.id = os.order_id
+                        WHERE oi.spu_id = p.id AND om.paid_at IS NOT NULL
+                          AND os.status IN ('PAID','SHIPPED','COMPLETED')
+                    ), 0)
+                    """);
+        } catch (Exception e) {
+            log.warn("Backfill product sales count skipped: {}", e.getMessage());
+        }
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

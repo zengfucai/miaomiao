@@ -135,7 +135,8 @@ router.beforeEach(async (to) => {
     const merchant = await store.fetchMerchant()
     await store.fetchShops()
     const canManageSelf = store.hasPermission('admin:product:manage')
-    if (!(merchant?.status === 'NORMAL' || store.isMerchant || canManageSelf)) {
+    const isShopStaff = (store.shops || []).some((s) => s.identity === 'STAFF')
+    if (!(merchant?.status === 'NORMAL' || store.isMerchant || canManageSelf || isShopStaff)) {
       ElMessage.warning('请先完成商家入驻并通过审核')
       return { path: '/merchant/apply' }
     }

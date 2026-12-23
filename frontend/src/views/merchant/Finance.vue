@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { shopFinanceApi } from '../../api'
 
 const props = defineProps({ id: { type: String, required: true } })
+const router = useRouter()
 const shopId = computed(() => Number(props.id))
 
 const loading = ref(false)
@@ -102,7 +104,16 @@ async function submitWithdraw () {
   }
 }
 
-onMounted(loadAll)
+onMounted(async () => {
+  try {
+    await loadAll()
+  } catch (e) {
+    if (e?.status === 403 || e?.isForbidden) {
+      ElMessage.warning('当前岗位无财务权限，已返回店铺首页')
+      router.replace(`/merchant/shops/${shopId.value}`)
+    }
+  }
+})
 </script>
 
 <template>

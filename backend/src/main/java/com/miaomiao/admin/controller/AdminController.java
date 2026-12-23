@@ -55,10 +55,10 @@ public class AdminController {
         data.put("normalUsers", userMapper.countByStatus("NORMAL"));
         data.put("disabledUsers", userMapper.countByStatus("DISABLED"));
         data.put("pendingMerchantApplications", merchantService.listApplications("PENDING", 1, 1).getTotal());
-        data.put("totalMerchants", merchantService.listApplications(null, 1, 1).getTotal());
-        data.put("pendingShops", shopMapper.countByStatus("PENDING"));
-        data.put("totalShops", shopMapper.countAll());
-        data.put("openShops", shopMapper.countByStatus("OPEN"));
+        data.put("totalMerchants", count("SELECT COUNT(DISTINCT s.merchant_id) FROM shop s WHERE s.status='OPEN' AND s.merchant_id IS NOT NULL AND s.shop_name NOT LIKE '%测试%' AND s.shop_name NOT LIKE '%阶段%' AND s.shop_name NOT LIKE '%冒烟%' AND s.shop_name NOT LIKE '%验收%'"));
+        data.put("pendingShops", count("SELECT COUNT(*) FROM shop WHERE status='PENDING' AND shop_name NOT LIKE '%测试%' AND shop_name NOT LIKE '%阶段%' AND shop_name NOT LIKE '%冒烟%' AND shop_name NOT LIKE '%验收%'"));
+        data.put("totalShops", count("SELECT COUNT(*) FROM shop WHERE shop_name NOT LIKE '%测试%' AND shop_name NOT LIKE '%阶段%' AND shop_name NOT LIKE '%冒烟%' AND shop_name NOT LIKE '%验收%'"));
+        data.put("openShops", count("SELECT COUNT(*) FROM shop WHERE status='OPEN' AND shop_name NOT LIKE '%测试%' AND shop_name NOT LIKE '%阶段%' AND shop_name NOT LIKE '%冒烟%' AND shop_name NOT LIKE '%验收%'"));
         return ApiResponse.ok(data);
     }
 

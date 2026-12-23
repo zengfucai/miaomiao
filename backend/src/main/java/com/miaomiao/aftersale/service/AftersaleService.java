@@ -450,6 +450,7 @@ public class AftersaleService {
         mapper.insertRefund(rr);
 
         OrderItem item = fulfillmentMapper.lockItem(a.getOrderItemId());
+        jdbcTemplate.update("UPDATE product_spu SET sales_count = GREATEST(sales_count - ?, 0) WHERE id = ?", a.getQuantity(), item.getSpuId());
         if (fulfillmentMapper.addRefundedQuantity(item.getId(), a.getQuantity(), amount) != 1) {
             throw new BusinessException(409, "商品可退款数量不足，请刷新后重试");
         }
