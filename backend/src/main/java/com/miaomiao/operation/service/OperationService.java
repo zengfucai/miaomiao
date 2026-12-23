@@ -651,12 +651,19 @@ public class OperationService {
         m.put("couponClaimed", qLong("SELECT COUNT(*) FROM user_coupon"));
         m.put("couponUsed", qLong("SELECT COUNT(*) FROM user_coupon WHERE status = 'USED'"));
         LocalDate today = LocalDate.now();
-        m.put("todayOrderCount", jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_main WHERE created_at >= ?", Long.class, today.atStartOfDay()));
+        m.put("todayOrderCount", jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_main WHERE paid_at >= ?", Long.class, today.atStartOfDay()));
         m.put("todayGmv", jdbcTemplate.queryForObject("SELECT COALESCE(SUM(paid_amount),0) FROM order_main WHERE paid_at >= ?", BigDecimal.class, today.atStartOfDay()));
         m.put("topSpu", jdbcTemplate.queryForList("""
-                SELECT oi.spu_id AS spuId, oi.spu_name AS spuName, SUM(oi.quantity) AS qty, SUM(oi.total_amount) AS amount
-                FROM order_item oi JOIN order_main om ON om.id = oi.order_id
-                WHERE om.paid_at IS NOT NULL GROUP BY oi.spu_id, oi.spu_name ORDER BY qty DESC LIMIT 5
+                SELECT oi.spu_id AS spuId, oi.spu_name AS spuName,
+                       SUM(oi.quantity - oi.refunded_quantity) AS qty,
+                       SUM(oi.total_amount - oi.refunded_amount) AS amount
+                FROM order_item oi
+                JOIN order_main om ON om.id = oi.order_id
+                JOIN product_spu p ON p.id = oi.spu_id AND p.status = 'ON_SALE'
+                WHERE om.paid_at IS NOT NULL
+                GROUP BY oi.spu_id, oi.spu_name
+                HAVING SUM(oi.quantity - oi.refunded_quantity) > 0
+                ORDER BY qty DESC LIMIT 5
                 """));
         return m;
     }

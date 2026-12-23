@@ -76,6 +76,7 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
 
         // 权限矩阵：运营负责内容/营销/经营统计，不碰财务对账、系统运维；财务可做退款/结算/充值审核但不调钱包
         ensurePermission("admin:operation:manage", "运营中心管理", "admin");
+        grantPermission("SUPER_ADMIN", "admin:operation:manage");
         grantPermission("PLATFORM_OPERATOR", "admin:operation:manage");
         grantPermission("PLATFORM_OPERATOR", "admin:overview:view");
         grantPermission("PLATFORM_FINANCE", "admin:order:refund");
