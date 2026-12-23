@@ -174,10 +174,11 @@ onMounted(load)
         <div class="as-actions">
           <el-button text size="small" @click="openDetail(row)">查看详情与进度</el-button>
           <span class="spacer"></span>
-          <template v-if="row.status === 'PLATFORM' || row.status === 'PENDING'">
+          <template v-if="row.status === 'PLATFORM'">
             <el-button type="danger" plain round size="small" @click="openResolve(row, 'REJECT')">驳回买家</el-button>
             <el-button type="primary" round size="small" @click="openResolve(row, 'APPROVE')">{{ row.type === 'EXCHANGE' ? '支持换货' : '支持退款' }}</el-button>
           </template>
+          <span v-else-if="row.status === 'PENDING'" style="font-size:12px;color:#909399">等待商家处理，超时自动转平台</span>
         </div>
       </div>
       <div class="pager">
