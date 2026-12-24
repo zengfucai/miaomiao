@@ -4,7 +4,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import {
   DataAnalysis, Operation, User, Shop, Goods, Ticket, Coin, Wallet, Money,
-  List, Warning, Grid, PriceTag, Key, Monitor, Document
+  List, Warning, Grid, PriceTag, Key, Monitor, Document, Setting
 } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import { adminApi } from '../api'
@@ -88,6 +88,7 @@ const allGroups = [
     items: [
       { label: '角色权限', path: '/admin/roles', permission: 'admin:role:manage', icon: Key },
       { label: '风控与运维', path: '/admin/risk', permission: 'admin:system:manage', icon: Monitor },
+      { label: '系统参数', path: '/admin/system-config', permission: 'admin:system:manage', icon: Setting },
       { label: '操作日志', path: '/admin/audit-logs', permission: 'admin:audit:view', icon: Document }
     ]
   }

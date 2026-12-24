@@ -1,10 +1,12 @@
 package com.miaomiao.config;
 
+import com.miaomiao.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,26 @@ public class PlatformConfigService {
     public static final String WALLET_LARGE_RECHARGE_THRESHOLD = "wallet.large_recharge_threshold";
 
     private static final long CACHE_TTL_MS = 30_000L;
+
+    private record ThresholdDef(String key, String group, String label, String unit, String type,
+                                String min, String max, String defaultValue) {
+    }
+
+    private static final List<ThresholdDef> DEFS = List.of(
+            new ThresholdDef(PRODUCT_AUTO_REVIEW_MIN_APPROVED, "商品与审核", "自动审核所需通过件数", "件", "INT", "0", "1000", "3"),
+            new ThresholdDef(PRODUCT_AUTO_REVIEW_OBSERVATION_DAYS, "商品与审核", "新商家观察期", "天", "INT", "0", "365", "7"),
+            new ThresholdDef(PRODUCT_MANUAL_REVIEW_MAX_PRICE, "商品与审核", "高价人工复核线", "元", "DECIMAL", "0", "10000000", "2000"),
+            new ThresholdDef(PRODUCT_HARD_MAX_PRICE, "商品与审核", "商品售价硬上限", "元", "DECIMAL", "0", "10000000", "20000"),
+            new ThresholdDef(AFTERSALE_MERCHANT_TIMEOUT_HOURS, "售后时限", "商家未处理转平台", "小时", "INT", "1", "720", "48"),
+            new ThresholdDef(AFTERSALE_PLATFORM_TIMEOUT_HOURS, "售后时限", "平台未裁决自动处理", "小时", "INT", "1", "720", "48"),
+            new ThresholdDef(AFTERSALE_RETURN_TIMEOUT_HOURS, "售后时限", "退货寄出后商家处理", "小时", "INT", "1", "720", "48"),
+            new ThresholdDef(AFTERSALE_WAIT_RETURN_TIMEOUT_DAYS, "售后时限", "买家待寄回关闭", "天", "INT", "1", "365", "7"),
+            new ThresholdDef(AFTERSALE_AUTO_REFUND_LIMIT, "售后时限", "已发货小额仅退款自动通过上限", "元", "DECIMAL", "0", "1000000", "20"),
+            new ThresholdDef(FINANCE_WITHDRAWAL_AUTO_APPROVE_LIMIT, "资金与提现", "老店默认账户自动通过上限", "元", "DECIMAL", "0", "1000000", "500"),
+            new ThresholdDef(FINANCE_WITHDRAWAL_OLD_SHOP_DAYS, "资金与提现", "开店满多少天可自动通过", "天", "INT", "0", "3650", "30"),
+            new ThresholdDef(FINANCE_AUTO_WITHDRAW_MIN, "资金与提现", "自动提现最低门槛", "元", "DECIMAL", "0", "1000000", "100"),
+            new ThresholdDef(WALLET_LARGE_RECHARGE_THRESHOLD, "资金与提现", "大额充值双审线", "元", "DECIMAL", "0", "10000000", "500")
+    );
 
     private final JdbcTemplate jdbcTemplate;
     private volatile Map<String, String> cache = Map.of();
@@ -104,6 +126,72 @@ public class PlatformConfigService {
         return data;
     }
 
+    /**
+     * 后台系统参数页可编辑的阈值清单。
+     */
+    public List<Map<String, Object>> editableThresholds() {
+        return DEFS.stream().map(def -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("key", def.key());
+            item.put("group", def.group());
+            item.put("label", def.label());
+            item.put("unit", def.unit());
+            item.put("type", def.type());
+            item.put("min", def.min());
+            item.put("max", def.max());
+            item.put("value", get(def.key(), def.defaultValue()));
+            return item;
+        }).toList();
+    }
+
+    /**
+     * 只允许修改白名单中的业务阈值，保存后立即刷新缓存。
+     */
+    public List<Map<String, Object>> updateThresholds(Map<String, Object> body) {
+        if (body == null || body.isEmpty()) throw new BusinessException("没有可更新的配置项");
+        Map<String, String> changes = new LinkedHashMap<>();
+        for (ThresholdDef def : DEFS) {
+            if (!body.containsKey(def.key())) continue;
+            Object rawValue = body.get(def.key());
+            if (rawValue == null || String.valueOf(rawValue).isBlank()) {
+                throw new BusinessException("「" + def.label() + "」不能为空");
+            }
+            BigDecimal value;
+            try {
+                value = new BigDecimal(String.valueOf(rawValue).trim());
+            } catch (Exception e) {
+                throw new BusinessException("「" + def.label() + "」必须是数字");
+            }
+            BigDecimal min = new BigDecimal(def.min());
+            BigDecimal max = new BigDecimal(def.max());
+            if (value.compareTo(min) < 0 || value.compareTo(max) > 0) {
+                throw new BusinessException("「" + def.label() + "」需在 " + min.stripTrailingZeros().toPlainString()
+                        + " ~ " + max.stripTrailingZeros().toPlainString() + " " + def.unit() + "之间");
+            }
+            if ("INT".equals(def.type()) && value.stripTrailingZeros().scale() > 0) {
+                throw new BusinessException("「" + def.label() + "」必须是整数");
+            }
+            String normalized = "INT".equals(def.type())
+                    ? String.valueOf(value.intValueExact())
+                    : value.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+            if (!normalized.equals(get(def.key(), def.defaultValue()))) changes.put(def.key(), normalized);
+        }
+        if (changes.isEmpty()) throw new BusinessException("没有检测到修改");
+        String manual = changes.getOrDefault(PRODUCT_MANUAL_REVIEW_MAX_PRICE,
+                get(PRODUCT_MANUAL_REVIEW_MAX_PRICE, "2000"));
+        String hard = changes.getOrDefault(PRODUCT_HARD_MAX_PRICE,
+                get(PRODUCT_HARD_MAX_PRICE, "20000"));
+        if (new BigDecimal(hard).compareTo(new BigDecimal(manual)) < 0) {
+            throw new BusinessException("商品售价硬上限不能低于高价人工复核线");
+        }
+        changes.forEach((key, value) -> jdbcTemplate.update("""
+                INSERT INTO system_config(config_key, config_value) VALUES(?, ?)
+                ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)
+                """, key, value));
+        refresh();
+        return editableThresholds();
+    }
+
     public void refresh() {
         loadedAt = 0L;
     }
@@ -117,7 +205,7 @@ public class PlatformConfigService {
         try {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                     "SELECT config_key, config_value FROM system_config WHERE config_key IN (" +
-                            String.join(",", java.util.Collections.nCopies(13, "?")) + ")", keys().toArray());
+                            String.join(",", java.util.Collections.nCopies(DEFS.size(), "?")) + ")", keys().toArray());
             for (Map<String, Object> row : rows) {
                 loaded.put(String.valueOf(row.get("config_key")), String.valueOf(row.get("config_value")));
             }
@@ -130,12 +218,6 @@ public class PlatformConfigService {
     }
 
     private List<String> keys() {
-        return List.of(PRODUCT_AUTO_REVIEW_MIN_APPROVED, PRODUCT_AUTO_REVIEW_OBSERVATION_DAYS,
-                PRODUCT_MANUAL_REVIEW_MAX_PRICE, PRODUCT_HARD_MAX_PRICE,
-                AFTERSALE_MERCHANT_TIMEOUT_HOURS, AFTERSALE_PLATFORM_TIMEOUT_HOURS,
-                AFTERSALE_RETURN_TIMEOUT_HOURS, AFTERSALE_WAIT_RETURN_TIMEOUT_DAYS,
-                AFTERSALE_AUTO_REFUND_LIMIT, FINANCE_WITHDRAWAL_AUTO_APPROVE_LIMIT,
-                FINANCE_WITHDRAWAL_OLD_SHOP_DAYS, FINANCE_AUTO_WITHDRAW_MIN,
-                WALLET_LARGE_RECHARGE_THRESHOLD);
+        return DEFS.stream().map(ThresholdDef::key).toList();
     }
 }

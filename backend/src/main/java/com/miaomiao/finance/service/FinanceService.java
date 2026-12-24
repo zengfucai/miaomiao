@@ -684,6 +684,40 @@ public class FinanceService {
         return v.length() <= 4 ? "****" : "****" + v.substring(v.length() - 4);
     }
 
+    /**
+     * 平台人工核对提现单收款账户：同步修正待打款单据与默认收款账户，避免只改默认账户但打款仍走旧账号。
+     */
+    @Transactional
+    public Map<String, Object> adminUpdateWithdrawalAccount(Long adminId, Long id, Map<String, Object> body) {
+        WithdrawalRequest w = mapper.lockWithdrawal(id);
+        if (w == null) throw new BusinessException(404, "提现申请不存在");
+        if (!"PENDING".equals(w.getStatus()) && !"PAYABLE".equals(w.getStatus())) {
+            throw new BusinessException("只有待审核或待打款的提现单可以核对收款账户");
+        }
+        String name = body == null || body.get("accountName") == null ? "" : String.valueOf(body.get("accountName")).trim();
+        String bank = body == null || body.get("bankName") == null ? "" : String.valueOf(body.get("bankName")).trim();
+        String no = body == null || body.get("accountNo") == null ? "" : String.valueOf(body.get("accountNo")).trim().replace(" ", "");
+        if (name.length() < 2 || name.length() > 60) throw new BusinessException("收款人姓名需 2~60 个字符");
+        if (bank.length() < 2 || bank.length() > 100) throw new BusinessException("开户行需 2~100 个字符");
+        if (no.length() < 4 || no.length() > 60) throw new BusinessException("收款账号需 4~60 个字符");
+        String before = String.valueOf(w.getAccountName()) + "/" + w.getBankName() + "/" + maskAccountNo(w.getAccountNo());
+        jdbcTemplate.update("""
+                UPDATE withdrawal_request SET account_name = ?, bank_name = ?, account_no = ?
+                WHERE id = ? AND status IN ('PENDING','PAYABLE')
+                """, name, bank, no, id);
+        MerchantAccount account = mapper.lockAccount(w.getShopId());
+        if (account == null) throw new BusinessException(409, "商家账户不存在");
+        jdbcTemplate.update("""
+                UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
+                WHERE id = ?
+                """, name, bank, no, account.getId());
+        jdbcTemplate.update("""
+                INSERT INTO audit_log(operator_id, action, target_type, target_id, detail)
+                VALUES(?, 'WITHDRAWAL_ACCOUNT_UPDATE', 'WITHDRAWAL', ?, ?)
+                """, adminId, String.valueOf(id),
+                "人工核对后修正提现收款账户：" + before + " -> " + name + "/" + bank + "/" + maskAccountNo(no));
+        return findWithdrawalView(id);
+    }
     /** 第一步：审核提现申请，只标记为待打款，不动资金、不标记已打款 */
     @Transactional
     public Map<String, Object> approveWithdrawal(Long adminId, Long id) {

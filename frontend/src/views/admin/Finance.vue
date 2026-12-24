@@ -41,6 +41,10 @@ const reconForm = reactive({ startDate: '', endDate: '' })
 const generating = ref(false)
 const detailVisible = ref(false)
 const reconDetail = ref(null)
+const accountVisible = ref(false)
+const savingAccount = ref(false)
+const accountRow = ref(null)
+const accountForm = reactive({ accountName: '', bankName: '', accountNo: '' })
 
 function pad (n) { return String(n).padStart(2, '0') }
 function dateStr (d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
@@ -111,6 +115,36 @@ async function rejectWithdrawal (row) {
   await Promise.all([loadOverview(), loadWithdrawals()])
 }
 
+function openAccountDialog (row) {
+  accountRow.value = row
+  accountForm.accountName = row.accountName || ''
+  accountForm.bankName = row.bankName || ''
+  accountForm.accountNo = row.accountNo || ''
+  accountVisible.value = true
+}
+
+async function saveWithdrawalAccount () {
+  if (!accountRow.value) return
+  if (!accountForm.accountName.trim() || !accountForm.bankName.trim() || !accountForm.accountNo.trim()) {
+    return ElMessage.warning('请完整填写收款户名、开户行和账号')
+  }
+  savingAccount.value = true
+  try {
+    const res = await adminFinanceApi.updateWithdrawalAccount(accountRow.value.id, {
+      accountName: accountForm.accountName.trim(),
+      bankName: accountForm.bankName.trim(),
+      accountNo: accountForm.accountNo.trim()
+    })
+    if (res && typeof res === 'object') Object.assign(accountRow.value, res)
+    ElMessage.success('收款账户已核对并同步为店铺默认账户')
+    accountVisible.value = false
+    await Promise.all([loadOverview(), loadWithdrawals()])
+  } catch (e) {
+    ElMessage.error(e?.message || '账户核对失败')
+  } finally {
+    savingAccount.value = false
+  }
+}
 async function loadRules () {
   rules.value = await adminFinanceApi.rules()
 }
@@ -400,7 +434,10 @@ onMounted(loadAll)
             <el-table-column label="收款信息" min-width="210">
               <template #default="{ row }">
                 <div>{{ row.accountName }} · {{ row.bankName }}</div>
-                <div class="mm-muted">{{ row.accountNo }}</div>
+                <div class="mm-muted">
+                  {{ row.accountNo }}
+                  <el-button v-if="row.status === 'PENDING' || row.status === 'PAYABLE'" link type="primary" @click="openAccountDialog(row)">核对</el-button>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="状态" width="90">
@@ -575,6 +612,31 @@ onMounted(loadAll)
       </el-tabs>
     </div>
 
+    <el-dialog v-model="accountVisible" title="人工核对提现收款账户" width="520px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="核对后立即生效"
+        description="保存会同时修正本提现单与店铺默认收款账户，避免审核后打款仍走旧账号；已打款或已驳回的提现单不能修改。"
+        style="margin-bottom: 14px"
+      />
+      <el-form :model="accountForm" label-width="90px">
+        <el-form-item label="收款户名">
+          <el-input v-model="accountForm.accountName" maxlength="60" placeholder="与银行卡一致的姓名" />
+        </el-form-item>
+        <el-form-item label="开户行">
+          <el-input v-model="accountForm.bankName" maxlength="100" placeholder="如：建设银行惠州分行" />
+        </el-form-item>
+        <el-form-item label="收款账号">
+          <el-input v-model="accountForm.accountNo" maxlength="60" placeholder="银行卡号" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="accountVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingAccount" @click="saveWithdrawalAccount">确认核对并保存</el-button>
+      </template>
+    </el-dialog>
     <el-dialog v-model="ruleVisible" :title="editingRuleId ? '编辑佣金规则' : '新增佣金规则'" width="500px">
       <el-form :model="ruleForm" label-width="100px">
         <el-form-item label="规则名称">

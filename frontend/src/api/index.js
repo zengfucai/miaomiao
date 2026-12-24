@@ -164,7 +164,12 @@ export const adminApi = {
   runBackup () {
     return http.post('/admin/ops/backup')
   },
-  dashboard () {
+  systemConfig () {
+    return http.get('/admin/system-config')
+  },
+  updateSystemConfig (data) {
+    return http.put('/admin/system-config', data)
+  },  dashboard () {
     return http.get('/admin/dashboard')
   },
   financeExport (params) {
@@ -706,7 +711,9 @@ export const adminFinanceApi = {
   payWithdrawal (id, voucher) {
     return http.post(`/admin/finance/withdrawals/${id}/pay`, { voucher })
   },
-  rejectWithdrawal (id, reason) {
+  updateWithdrawalAccount (id, data) {
+    return http.put(`/admin/finance/withdrawals/${id}/account`, data)
+  },  rejectWithdrawal (id, reason) {
     return http.post(`/admin/finance/withdrawals/${id}/reject`, { reason })
   },
   ledger (params) {
