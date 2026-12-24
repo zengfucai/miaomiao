@@ -293,19 +293,30 @@ public class RiskService {
         }
     }
 
+    @Transactional
     public void clearListingLimit(Long adminId, Long shopId, String remark) {
-        if (remark == null || remark.trim().length() < 2) throw new BusinessException("请填写解除原因");
+        clearListingLimit(adminId, shopId, remark, true);
+    }
+
+    private void clearListingLimit(Long adminId, Long shopId, String remark, boolean requireExisting) {
+        String why = remark == null ? "" : remark.trim();
+        if (why.length() < 2) throw new BusinessException("请填写解除原因");
         Shop shop = shopAccess.requireShop(shopId);
-        if (shop.getListingLimit() == null) throw new BusinessException("该店铺当前没有上架限制");
+        if (shop.getListingLimit() == null && requireExisting) {
+            throw new BusinessException("该店铺当前没有上架限制");
+        }
         jdbc.update("UPDATE shop SET listing_limit = NULL WHERE id = ?", shopId);
-        jdbc.update("UPDATE risk_exception SET status = 'RESOLVED', action = 'RESTORE', resolution = ?, handled_by = ?, handled_at = NOW() WHERE shop_id = ? AND type = 'LISTING_LIMIT' AND status = 'OPEN'",
-                remark.trim(), adminId, shopId);
+        jdbc.update("""
+                UPDATE risk_exception SET status = 'RESOLVED', action = 'RESTORE', resolution = ?,
+                       handled_by = ?, handled_at = NOW()
+                WHERE shop_id = ? AND type = 'LISTING_LIMIT' AND status = 'OPEN'
+                """, why, adminId, shopId);
         jdbc.update("""
                 INSERT INTO audit_log(operator_id, action, target_type, target_id, detail, before_value, after_value)
                 VALUES(?, 'SHOP_LISTING_LIMIT_CLEAR', 'SHOP', ?, ?, ?, 'NULL')
-                """, adminId, String.valueOf(shopId), remark.trim(),
+                """, adminId, String.valueOf(shopId), why,
                 shop.getListingLimit() == null ? null : String.valueOf(shop.getListingLimit()));
-        notifyShop(shopId, "上架限制已解除", "平台已解除你的店铺上架数量限制：" + remark.trim(), "SHOP", shopId);
+        notifyShop(shopId, "上架限制已解除", "平台已解除你的店铺上架数量限制：" + why, "SHOP", shopId);
     }
 
     public PageResult<Map<String, Object>> listExceptions(String type, String status, String keyword,
@@ -354,8 +365,18 @@ public class RiskService {
         String targetType = str(row.get("target_type"));
         Long targetId = longOf(row.get("target_id"));
         Long shopId = longOf(row.get("shop_id"));
-        boolean appeal = "APPEAL".equals(str(row.get("type")));
+        String exceptionType = str(row.get("type"));
+        boolean appeal = "APPEAL".equals(exceptionType);
         String act = action == null ? "RESOLVE" : action.trim().toUpperCase();
+        // 上架数量限制不是店铺暂停：必须解除限制，不能走“恢复店铺营业”分支把自己卡死
+        if ("LISTING_LIMIT".equals(exceptionType)) {
+            if (!Set.of("RESTORE", "RESOLVE", "DISMISS").contains(act)) {
+                throw new BusinessException("上架限制异常仅支持解除限制");
+            }
+            if (shopId == null) throw new BusinessException("该异常缺少店铺信息");
+            clearListingLimit(adminId, shopId, safeRemark(remark), false);
+            return;
+        }
         if ("PRODUCT".equals(targetType) && targetId != null) {
             Map<String, Object> product = jdbc.queryForMap(
                     "SELECT shop_id, status FROM product_spu WHERE id = ?", targetId);
@@ -653,6 +674,7 @@ public class RiskService {
                 """ + where + " ORDER BY a.id DESC LIMIT 200", args.toArray());
     }
 
+    @Transactional
     public void resolveAppeal(Long adminId, Long id, boolean approve, String remark) {
         if (remark == null || remark.isBlank()) throw new BusinessException("请填写申诉处理说明");
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM merchant_appeal WHERE id = ?", id);
@@ -674,6 +696,12 @@ public class RiskService {
                     jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status = 'SUSPENDED'", shopId);
                     logShopStatus(shopId, shop.getStatus(), "OPEN", "申诉通过恢复营业：" + remark, adminId);
                 }
+            }
+            // 申诉通过后必须真正解除上架限制，否则商家改名重新提交仍会被“在售上限”拦住
+            if (shopId != null) {
+                Long limit = jdbc.query("SELECT listing_limit FROM shop WHERE id = ?",
+                        rs -> rs.next() ? (Long) rs.getObject(1, Long.class) : null, shopId);
+                if (limit != null) clearListingLimit(adminId, shopId, "申诉通过解除上架限制：" + remark, false);
             }
         }
         notifyShop(shopId, "申诉处理结果", (approve ? "申诉通过：" : "申诉未通过：") + remark,

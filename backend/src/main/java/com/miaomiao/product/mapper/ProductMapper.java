@@ -34,7 +34,16 @@ public interface ProductMapper {
             LEFT JOIN shop sh ON sh.id = s.shop_id
             WHERE 1 = 1
             <if test="shopId != null"> AND s.shop_id = #{shopId}</if>
-            <if test="status != null and status != ''"> AND s.status = #{status}</if>
+            <choose>
+              <when test="status == 'PENDING_REVIEW'">
+                AND (s.status = 'PENDING_REVIEW'
+                  OR EXISTS (SELECT 1 FROM product_revision r WHERE r.spu_id = s.id AND r.status = 'PENDING'))
+              </when>
+              <when test="status == 'REVISION_PENDING'">
+                AND EXISTS (SELECT 1 FROM product_revision r WHERE r.spu_id = s.id AND r.status = 'PENDING')
+              </when>
+              <when test="status != null and status != ''"> AND s.status = #{status}</when>
+            </choose>
             <if test="keyword != null and keyword != ''"> AND s.name LIKE CONCAT('%', #{keyword}, '%')</if>
             ORDER BY s.id DESC
             LIMIT #{limit} OFFSET #{offset}
@@ -50,7 +59,16 @@ public interface ProductMapper {
             <script>
             SELECT COUNT(*) FROM product_spu s WHERE 1 = 1
             <if test="shopId != null"> AND s.shop_id = #{shopId}</if>
-            <if test="status != null and status != ''"> AND s.status = #{status}</if>
+            <choose>
+              <when test="status == 'PENDING_REVIEW'">
+                AND (s.status = 'PENDING_REVIEW'
+                  OR EXISTS (SELECT 1 FROM product_revision r WHERE r.spu_id = s.id AND r.status = 'PENDING'))
+              </when>
+              <when test="status == 'REVISION_PENDING'">
+                AND EXISTS (SELECT 1 FROM product_revision r WHERE r.spu_id = s.id AND r.status = 'PENDING')
+              </when>
+              <when test="status != null and status != ''"> AND s.status = #{status}</when>
+            </choose>
             <if test="keyword != null and keyword != ''"> AND s.name LIKE CONCAT('%', #{keyword}, '%')</if>
             </script>
             """)
@@ -109,6 +127,20 @@ public interface ProductMapper {
             WHERE id = #{spuId} AND status = 'PENDING_REVIEW'
             """)
     int updatePendingReviewReason(@Param("spuId") Long spuId, @Param("reason") String reason);
+
+    @Update("""
+            UPDATE product_revision SET reason = #{reason}
+            WHERE spu_id = #{spuId} AND status = 'PENDING'
+            """)
+    int updatePendingRevisionReason(@Param("spuId") Long spuId, @Param("reason") String reason);
+
+    @Select("""
+            SELECT COUNT(*) FROM product_revision
+            WHERE spu_id = #{spuId} AND status = 'PENDING'
+              AND JSON_UNQUOTE(JSON_EXTRACT(new_payload, '$.productType')) = 'VIRTUAL'
+              AND JSON_UNQUOTE(JSON_EXTRACT(new_payload, '$.virtualDeliveryType')) IN ('CARD_KEY', 'REDEEM_CODE')
+            """)
+    int countPendingVirtualCardRevision(Long spuId);
 
     // ---------------- 公开检索 ----------------
 

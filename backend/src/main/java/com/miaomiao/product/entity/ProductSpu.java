@@ -5,6 +5,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Data
 public class ProductSpu {
@@ -46,6 +47,7 @@ public class ProductSpu {
     private Boolean autoApproved;
     private String autoReviewReason;
     private List<ProductSku> skus;
+    private Map<String, Object> pendingRevision;
     private String categoryName;
     private String brandName;
     private String shopName;

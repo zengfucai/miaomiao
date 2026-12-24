@@ -245,6 +245,18 @@ onMounted(load)
         show-icon
         class="mb16"
       />
+      <el-alert
+        v-if="shop?.listingLimit"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="mb16"
+        :title="`店铺上架受限：当前最多在售 ${shop.listingLimit} 件`"
+      >
+        <div>原因：{{ shop.listingLimitReason || '店铺违规累计触发在售数量限制' }}</div>
+        <div>解除方式：{{ shop.listingLimitRelease || '提交申诉，平台复核通过后解除；无自动到期' }}</div>
+        <div v-if="shop.listingLimitSince">触发时间：{{ String(shop.listingLimitSince).replace('T', ' ').slice(0, 19) }}</div>
+      </el-alert>
     </div>
 
     <div v-if="has('shop:setting:manage')" class="mm-card">

@@ -164,7 +164,10 @@ public interface AftersaleMapper {
             JOIN order_item i ON i.id = a.order_item_id
             LEFT JOIN sys_user u ON u.id = a.user_id
             WHERE a.shop_id = #{shopId}
-            <if test="status != null and status != ''"> AND a.status = #{status}</if>
+            <choose>
+              <when test="status == 'NEED_ACTION'"> AND a.status IN ('PENDING','RETURNED')</when>
+              <when test="status != null and status != ''"> AND a.status = #{status}</when>
+            </choose>
             <if test="keyword != null and keyword != ''">
               AND (a.after_sale_no LIKE CONCAT('%', #{keyword}, '%') OR m.order_no LIKE CONCAT('%', #{keyword}, '%')
                    OR i.spu_name LIKE CONCAT('%', #{keyword}, '%'))
@@ -181,7 +184,10 @@ public interface AftersaleMapper {
             JOIN order_main m ON m.id = a.order_id
             JOIN order_item i ON i.id = a.order_item_id
             WHERE a.shop_id = #{shopId}
-            <if test="status != null and status != ''"> AND a.status = #{status}</if>
+            <choose>
+              <when test="status == 'NEED_ACTION'"> AND a.status IN ('PENDING','RETURNED')</when>
+              <when test="status != null and status != ''"> AND a.status = #{status}</when>
+            </choose>
             <if test="keyword != null and keyword != ''">
               AND (a.after_sale_no LIKE CONCAT('%', #{keyword}, '%') OR m.order_no LIKE CONCAT('%', #{keyword}, '%')
                    OR i.spu_name LIKE CONCAT('%', #{keyword}, '%'))

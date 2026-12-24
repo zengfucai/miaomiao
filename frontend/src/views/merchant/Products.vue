@@ -11,7 +11,8 @@ import {
   cardApi,
   fileApi,
   mallApi,
-  appealApi
+  appealApi,
+  shopApi
 } from '../../api'
 import { resolveFileUrl } from '../../config'
 import { compressImage } from '../../utils/image'
@@ -21,6 +22,8 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 const props = defineProps({ id: { type: String, required: true } })
 const shopId = computed(() => Number(props.id))
 const router = useRouter()
+
+const shopInfo = ref(null)
 
 const statusMap = {
   DRAFT: { label: '草稿', type: 'info' },
@@ -100,6 +103,10 @@ async function load () {
     loading.value = false
     initialized.value = true
   }
+}
+
+async function loadShop () {
+  shopInfo.value = await shopApi.detail(shopId.value).catch(() => null)
 }
 
 async function loadMeta () {
@@ -437,7 +444,7 @@ function notifyProductSaved (res, editing) {
   const spu = res?.spu || res || {}
   const status = spu.status
   const reason = spu.rejectReason
-  const revision = res?.pendingRevision
+  const revision = res?.latestRevision || res?.pendingRevision
   if (editing && revision?.status === 'REJECTED') {
     ElMessage.error(`改版未通过，未保存：${revision.reason || '请按提示修改后重试'}；旧版继续销售`)
   } else if (status === 'REJECTED') {
@@ -612,8 +619,19 @@ const cardStatus = ref('')
 const cardLoading = ref(false)
 let cardLoadSeq = 0
 
+function pendingVirtualDelivery (row) {
+  const next = row?.pendingRevision?.new
+  if (!next || next.productType !== 'VIRTUAL') return null
+  return ['CARD_KEY', 'REDEEM_CODE'].includes(next.virtualDeliveryType) ? next.virtualDeliveryType : null
+}
+
 function isCardProduct (row) {
-  return row.productType === 'VIRTUAL' && ['CARD_KEY', 'REDEEM_CODE'].includes(row.virtualDeliveryType)
+  return (row.productType === 'VIRTUAL' && ['CARD_KEY', 'REDEEM_CODE'].includes(row.virtualDeliveryType))
+    || !!pendingVirtualDelivery(row)
+}
+
+function cardButtonLabel (row) {
+  return cardKindOf(pendingVirtualDelivery(row) || row.virtualDeliveryType)
 }
 
 function cardKindOf (type) {
@@ -630,7 +648,7 @@ async function openCards (row) {
   const seq = ++cardLoadSeq
   cardVisible.value = true
   cardLoading.value = true
-  cardProduct.value = { id: row.id, name: row.name, virtualDeliveryType: row.virtualDeliveryType }
+  cardProduct.value = { id: row.id, name: row.name, virtualDeliveryType: pendingVirtualDelivery(row) || row.virtualDeliveryType }
   cardSkus.value = []
   cardSkuId.value = null
   cardList.value = []
@@ -640,9 +658,16 @@ async function openCards (row) {
   try {
     const detail = await sellerProductApi.detail(shopId.value, row.id)
     if (seq !== cardLoadSeq) return
-    cardProduct.value = detail.spu
+    const pending = detail.pendingRevision
+    cardProduct.value = {
+      ...detail.spu,
+      virtualDeliveryType: pending?.new?.virtualDeliveryType || detail.spu.virtualDeliveryType
+    }
     cardSkus.value = detail.skus
-    cardSkuId.value = detail.skus[0]?.id || null
+    const pendingIds = (pending?.new?.skus || []).map((x) => Number(x.id)).filter((x) => Number.isFinite(x) && x > 0)
+    cardSkuId.value = pendingIds.length
+      ? (detail.skus.find((x) => pendingIds.includes(Number(x.id)))?.id || pendingIds[0])
+      : (detail.skus[0]?.id || null)
     await loadCards(seq)
   } finally {
     if (seq === cardLoadSeq) cardLoading.value = false
@@ -701,19 +726,19 @@ async function voidCard (card) {
 
 onMounted(async () => {
   mallApi.platformConfig().then((cfg) => { platformConfig.value = cfg }).catch(() => {})
-  await loadMeta()
+  await Promise.all([loadMeta(), loadShop()])
   await load()
   window.addEventListener('focus', refreshOnFocus)
   document.addEventListener('visibilitychange', refreshOnVisibility)
   refreshTimer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') load().catch(() => {})
+    if (document.visibilityState === 'visible') { load().catch(() => {}); loadShop().catch(() => {}) }
   }, 15000)
 })
 
 let refreshTimer = null
-function refreshOnFocus () { load().catch(() => {}) }
+function refreshOnFocus () { load().catch(() => {}); loadShop().catch(() => {}) }
 function refreshOnVisibility () {
-  if (document.visibilityState === 'visible') load().catch(() => {})
+  if (document.visibilityState === 'visible') { load().catch(() => {}); loadShop().catch(() => {}) }
 }
 onUnmounted(() => {
   window.removeEventListener('focus', refreshOnFocus)
@@ -761,6 +786,18 @@ onUnmounted(() => {
       />
 
       <el-alert
+        v-if="shopInfo?.listingLimit"
+        class="stock-alert"
+        type="warning"
+        :closable="false"
+        show-icon
+        :title="`店铺上架受限：当前最多在售 ${shopInfo.listingLimit} 件`"
+      >
+        <div>原因：{{ shopInfo.listingLimitReason || '店铺违规累计触发在售数量限制' }}</div>
+        <div>解除方式：{{ shopInfo.listingLimitRelease || '提交申诉，平台复核通过后解除；无自动到期' }}</div>
+      </el-alert>
+
+      <el-alert
         v-if="lowStockCount"
         class="stock-alert"
         type="warning"
@@ -773,9 +810,14 @@ onUnmounted(() => {
         <el-table-column type="selection" width="42" />
         <el-table-column label="商品" min-width="220">
           <template #default="{ row }">
-            <div class="name">{{ row.name }}</div>
+            <div class="name">
+              {{ row.name }}
+              <el-tag v-if="row.pendingRevision?.status === 'PENDING'" size="small" type="warning" effect="plain">改版待审</el-tag>
+            </div>
             <div class="mm-muted">
-              {{ row.productType === 'VIRTUAL' ? `虚拟 · ${cardKindOf(row.virtualDeliveryType)}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
+              {{ row.productType === 'VIRTUAL'
+                ? `虚拟 · ${cardKindOf(row.virtualDeliveryType)}`
+                : (pendingVirtualDelivery(row) ? `实体 → 待审虚拟 · ${cardKindOf(pendingVirtualDelivery(row))}` : '实体商品') }} · 分类 {{ row.categoryName || row.categoryId }}
             </div>
           </template>
         </el-table-column>
@@ -811,7 +853,7 @@ onUnmounted(() => {
             <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
             <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
             <el-button link @click="openStock(row)">库存</el-button>
-            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">{{ cardKindOf(row.virtualDeliveryType) }}</el-button>
+            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">{{ cardButtonLabel(row) }}</el-button>
             <el-button v-if="row.rejectReason || ['REJECTED', 'FROZEN'].includes(row.status)" link type="warning" @click="appealProduct(row)">申诉</el-button>
             <el-button link @click="copyProduct(row)">复制</el-button>
           </template>
@@ -840,7 +882,7 @@ onUnmounted(() => {
             <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
             <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
             <el-button link @click="openStock(row)">库存</el-button>
-            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">{{ cardKindOf(row.virtualDeliveryType) }}</el-button>
+            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">{{ cardButtonLabel(row) }}</el-button>
             <el-button v-if="row.rejectReason || ['REJECTED', 'FROZEN'].includes(row.status)" link type="warning" @click="appealProduct(row)">申诉</el-button>
             <el-button link @click="copyProduct(row)">复制</el-button>
           </div>

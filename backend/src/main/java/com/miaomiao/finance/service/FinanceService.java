@@ -344,8 +344,11 @@ public class FinanceService {
             return mapper.findSettlementBySub(subId);
         }
         if ("PENDING".equals(existing.getStatus()) || "FROZEN".equals(existing.getStatus())) {
+            boolean frozen = "FROZEN".equals(existing.getStatus());
+            // 冻结中的结算单只刷新金额，状态与冻结原因保留，任何自动路径都不得推进为已结算
             mapper.updateSettlementAmounts(existing.getId(), goods, freight, refunded, commission, settleAmount,
-                    "PENDING", remark == null ? existing.getRemark() : remark);
+                    frozen ? "FROZEN" : "PENDING",
+                    frozen ? existing.getRemark() : (remark == null ? existing.getRemark() : remark));
         }
         return mapper.findSettlementBySub(subId);
     }
@@ -369,24 +372,10 @@ public class FinanceService {
     public Map<String, Object> settle(Long adminId, Long settlementId) {
         MerchantSettlement s = mapper.lockSettlement(settlementId);
         if (s == null) throw new BusinessException(404, "结算单不存在");
-        if (!"FROZEN".equals(s.getStatus())) {
-            if ("PENDING".equals(s.getStatus())) {
-                throw new BusinessException("普通待结算单由系统自动结算，人工仅处理 FROZEN 异常冻结单");
-            }
-            throw new BusinessException("该结算单当前状态为「" + settlementStatusText(s.getStatus()) + "」，不可重复结算");
+        if (!"PENDING".equals(s.getStatus())) {
+            throw new BusinessException("冻结中的结算单不能直接结算，请先解冻；解冻后由系统按原规则继续结算");
         }
-        String subStatus = jdbcTemplate.queryForObject("SELECT status FROM order_sub WHERE id = ?", String.class, s.getSubOrderId());
-        boolean virtual = allVirtual(s.getSubOrderId());
-        boolean canSettle = "COMPLETED".equals(subStatus)
-                || (virtual && Set.of("PAID", "SHIPPED", "COMPLETED").contains(subStatus));
-        if (!canSettle) {
-            throw new BusinessException("订单未发货/未确认收货，禁止结算（当前子订单状态：" + subStatus + "）");
-        }
-        if (hasOpenAftersale(s.getSubOrderId())) {
-            throw new BusinessException("该订单存在进行中的售后纠纷，结算已冻结，请先处理售后异常单");
-        }
-        settleInternal(settlementId, adminId, "管理员处理异常结算单");
-        return findSettlementView(settlementId);
+        throw new BusinessException("普通待结算单由系统自动结算，人工不再直接结算");
     }
 
     /** 财务手动冻结待结算单；冻结后不自动入账，商家不可提现该笔。 */
@@ -433,11 +422,16 @@ public class FinanceService {
         if (changed != 1) throw new BusinessException(409, "结算单状态已变更，请刷新后重试");
         auditService.record("SETTLEMENT_UNFREEZE", "SETTLEMENT", settlementId,
                 "settlementNo=" + s.getSettlementNo() + ", reason=" + why, WebUtils.currentIp());
+        // 解冻后先按订单/退款现状重算；已全额退款则关闭，不再留下待结算残单
+        MerchantSettlement refreshed = createOrRefreshSettlement(s.getSubOrderId(), "解冻后刷新结算金额：" + why);
+        if (refreshed == null || !"PENDING".equals(refreshed.getStatus())) {
+            return findSettlementView(settlementId);
+        }
         String subStatus = jdbcTemplate.queryForObject("SELECT status FROM order_sub WHERE id = ?", String.class, s.getSubOrderId());
         boolean virtual = allVirtual(s.getSubOrderId());
         boolean canSettle = "COMPLETED".equals(subStatus)
                 || (virtual && Set.of("PAID", "SHIPPED", "COMPLETED").contains(subStatus));
-        if (canSettle) {
+        if (canSettle && !hasOpenAftersale(s.getSubOrderId())) {
             settleInternal(settlementId, adminId, "管理员解冻后继续结算");
         }
         return findSettlementView(settlementId);
@@ -445,8 +439,8 @@ public class FinanceService {
     private void settleInternal(Long settlementId, Long operatorId, String settleRemark) {
         MerchantSettlement s = mapper.lockSettlement(settlementId);
         if (s == null) throw new BusinessException(404, "结算单不存在");
-        if (!"PENDING".equals(s.getStatus()) && !"FROZEN".equals(s.getStatus())) {
-            return;
+        if (!"PENDING".equals(s.getStatus())) {
+            throw new BusinessException(409, "结算单当前状态为「" + settlementStatusText(s.getStatus()) + "」，不能结算");
         }
         if (mapper.markSettlementSettled(settlementId, operatorId, LocalDateTime.now()) != 1) {
             throw new BusinessException(409, "结算单状态已变更，请刷新重试");

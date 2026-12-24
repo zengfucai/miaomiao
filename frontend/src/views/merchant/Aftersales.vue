@@ -16,11 +16,11 @@ const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = ref(6)
-const status = ref('PENDING')
+const status = ref('NEED_ACTION')
 const keyword = ref('')
 
 const tabs = [
-  { label: '待处理', value: 'PENDING' },
+  { label: '待处理（含待收货）', value: 'NEED_ACTION' },
   { label: '待买家退货', value: 'WAIT_RETURN' },
   { label: '待商家收货', value: 'RETURNED' },
   { label: '已退款', value: 'REFUNDED' },

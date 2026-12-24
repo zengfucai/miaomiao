@@ -251,6 +251,7 @@ public class CardKeyService {
                 ? "已导入 " + available + " 张可用卡密，等待人工复核（系统已校验库存）"
                 : "卡密/兑换码商品需至少导入 1 张可用卡密后才能上架";
         productMapper.updatePendingReviewReason(spuId, reason);
+        productMapper.updatePendingRevisionReason(spuId, reason);
     }
 
     private ProductSpu requireVirtualCardSpu(Long spuId) {
@@ -258,9 +259,12 @@ public class CardKeyService {
         if (spu == null) {
             throw new BusinessException("商品不存在");
         }
-        if (!"VIRTUAL".equals(spu.getProductType())
-                || (!"CARD_KEY".equals(spu.getVirtualDeliveryType()) && !"REDEEM_CODE".equals(spu.getVirtualDeliveryType()))) {
-            throw new BusinessException("仅虚拟商品且交付方式为卡密/兑换码的商品支持卡密库存");
+        boolean virtualCard = "VIRTUAL".equals(spu.getProductType())
+                && ("CARD_KEY".equals(spu.getVirtualDeliveryType()) || "REDEEM_CODE".equals(spu.getVirtualDeliveryType()));
+        // 实物改虚拟卡密的待审改版：SPU 暂时仍是实物，但必须允许商家给待审 SKU 补卡密，否则审核永远无法通过
+        boolean pendingVirtualCard = productMapper.countPendingVirtualCardRevision(spuId) > 0;
+        if (!virtualCard && !pendingVirtualCard) {
+            throw new BusinessException("仅虚拟商品（或待审核的实物改卡密改版）支持卡密库存");
         }
         return spu;
     }

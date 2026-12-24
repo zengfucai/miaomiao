@@ -52,7 +52,7 @@ public class AdminProductController {
 
     @GetMapping("/{spuId}/revision")
     public ApiResponse<Map<String, Object>> revision(@PathVariable Long spuId) {
-        return ApiResponse.ok(productService.latestRevision(spuId));
+        return ApiResponse.ok(productService.latestPendingRevision(spuId));
     }
 
     @PostMapping("/{spuId}/revision/review")

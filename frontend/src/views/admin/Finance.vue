@@ -75,6 +75,7 @@ async function settleRow (row) {
   await adminFinanceApi.settle(row.id)
   ElMessage.success('结算完成，金额已入账商家可用余额')
   await Promise.all([loadOverview(), loadSettlements()])
+  refreshBadges()
 }
 
 async function freezeSettlement (row) {
@@ -86,6 +87,7 @@ async function freezeSettlement (row) {
   await adminFinanceApi.freezeSettlement(row.id, value.trim())
   ElMessage.success('已冻结该笔结算')
   await Promise.all([loadOverview(), loadSettlements()])
+  refreshBadges()
 }
 
 async function unfreezeSettlement (row) {
@@ -97,6 +99,7 @@ async function unfreezeSettlement (row) {
   const res = await adminFinanceApi.unfreezeSettlement(row.id, value.trim())
   ElMessage.success(res?.status === 'SETTLED' ? '已解冻并完成结算' : '已解冻，结算将继续走完')
   await Promise.all([loadOverview(), loadSettlements()])
+  refreshBadges()
 }
 async function loadWithdrawals () {
   const res = await adminFinanceApi.withdrawals({ status: withdrawals.status || undefined, page: withdrawals.page, size: withdrawals.size })
@@ -134,6 +137,10 @@ async function rejectWithdrawal (row) {
   ElMessage.success('已驳回，冻结金额已退回可用余额')
   notifyDataChanged('withdrawals', { withdrawalId: row.id, rejected: true })
   await Promise.all([loadOverview(), loadWithdrawals()])
+}
+
+function refreshBadges () {
+  window.dispatchEvent(new Event('mm:admin-badges-refresh'))
 }
 
 function openAccountDialog (row) {

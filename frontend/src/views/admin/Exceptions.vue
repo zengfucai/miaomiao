@@ -52,14 +52,16 @@
                 <template v-if="isAppeal(row)">
                   <el-button v-if="isProductTarget(row)" link type="success" @click="resolve(row, 'RESTORE')">恢复上架</el-button>
                   <el-button v-if="isProductTarget(row)" link type="danger" @click="resolve(row, 'UPHOLD')">维持驳回</el-button>
-                  <el-button v-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
+                  <el-button v-if="isListingLimit(row)" link type="success" @click="resolve(row, 'RESTORE')">解除上架限制</el-button>
+                  <el-button v-else-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
                   <el-button v-if="row.targetType === 'SHOP'" link type="danger" @click="resolve(row, 'UPHOLD')">维持驳回</el-button>
                 </template>
                 <template v-else>
                   <el-button v-if="isProductTarget(row)" link type="success" @click="resolve(row, 'RESTORE')">恢复商品</el-button>
                   <el-button v-if="isProductTarget(row)" link type="danger" @click="resolve(row, 'DELIST')">下架商品</el-button>
-                  <el-button v-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
-                  <el-button v-if="row.targetType === 'SHOP'" link type="danger" @click="resolve(row, 'CLOSE')">关闭店铺</el-button>
+                  <el-button v-if="isListingLimit(row)" link type="success" @click="resolve(row, 'RESTORE')">解除上架限制</el-button>
+                  <el-button v-else-if="row.targetType === 'SHOP'" link type="success" @click="resolve(row, 'RESTORE')">恢复店铺</el-button>
+                  <el-button v-if="row.targetType === 'SHOP' && !isListingLimit(row)" link type="danger" @click="resolve(row, 'CLOSE')">关闭店铺</el-button>
                 </template>
                 <el-button v-if="!isAppeal(row)" link type="primary" @click="resolve(row, 'DISMISS')">标记处理</el-button>
               </template>
@@ -175,6 +177,10 @@ function isAppeal (row) {
   return row?.type === 'APPEAL'
 }
 
+function isListingLimit (row) {
+  return row?.type === 'LISTING_LIMIT'
+}
+
 function reportStatusText (status) {
   return {
     PENDING: '待核查',
@@ -203,7 +209,8 @@ async function loadAll () {
 
 async function resolve (row, action) {
   try {
-    const restoreLabel = isAppeal(row) && isProductTarget(row) ? '恢复上架' : (isAppeal(row) ? '恢复店铺' : '恢复')
+    const restoreLabel = isListingLimit(row) ? '解除上架限制'
+      : (isAppeal(row) && isProductTarget(row) ? '恢复上架' : (isAppeal(row) ? '恢复店铺' : '恢复'))
     const label = { RESTORE: restoreLabel, DELIST: '下架', CLOSE: '关闭店铺', UPHOLD: '维持驳回', DISMISS: '标记已处理' }[action]
     const { value } = await ElMessageBox.prompt(`请填写${label}原因（会通知商家）`, `处理异常 #${row.id}`, {
       inputValue: label, inputValidator: (v) => (v && v.trim().length >= 2) || '至少 2 个字'

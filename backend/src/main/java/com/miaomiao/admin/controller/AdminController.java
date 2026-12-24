@@ -69,7 +69,11 @@ public class AdminController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("merchantApplications", count("SELECT COUNT(*) FROM merchant_application WHERE status = 'PENDING'"));
         data.put("shops", count("SELECT COUNT(*) FROM shop WHERE status = 'PENDING'"));
-        data.put("products", count("SELECT COUNT(*) FROM product_spu WHERE status = 'PENDING_REVIEW'"));
+        data.put("products", count("""
+                SELECT COUNT(*) FROM product_spu p
+                WHERE p.status = 'PENDING_REVIEW'
+                   OR EXISTS (SELECT 1 FROM product_revision r WHERE r.spu_id = p.id AND r.status = 'PENDING')
+                """));
         data.put("recharges", count("SELECT COUNT(*) FROM recharge_order WHERE status = 'WAITING_REVIEW'"));
         data.put("aftersales", count("SELECT COUNT(*) FROM aftersale WHERE status IN ('PENDING','PLATFORM')"));
         data.put("refunds", count("SELECT COUNT(*) FROM order_sub WHERE status IN ('REFUND_REQUESTED','REFUNDING')"));

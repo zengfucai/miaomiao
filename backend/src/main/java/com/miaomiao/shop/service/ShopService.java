@@ -579,6 +579,19 @@ public class ShopService {
         item.put("autoReviewEnabled", shop.getAutoReviewEnabled());
         item.put("violationCount", shop.getViolationCount());
         item.put("listingLimit", shop.getListingLimit());
+        if (shop.getListingLimit() != null) {
+            Map<String, Object> limit = jdbcTemplate.query("""
+                    SELECT detail, created_at AS createdAt FROM risk_exception
+                    WHERE shop_id = ? AND type = 'LISTING_LIMIT' AND status = 'OPEN'
+                    ORDER BY id DESC LIMIT 1
+                    """, rs -> rs.next() ? Map.of(
+                    "detail", rs.getString("detail") == null ? "" : rs.getString("detail"),
+                    "createdAt", rs.getTimestamp("createdAt") == null ? "" : rs.getTimestamp("createdAt").toLocalDateTime().toString()
+            ) : null, shop.getId());
+            item.put("listingLimitReason", limit == null ? "店铺违规累计触发在售数量限制" : limit.get("detail"));
+            item.put("listingLimitSince", limit == null ? null : limit.get("createdAt"));
+            item.put("listingLimitRelease", "无自动到期。提交申诉并经平台复核通过后自动解除，或由平台在商家管理中手动解除。");
+        }
         item.put("observationStartedAt", shop.getObservationStartedAt());
         return item;
     }

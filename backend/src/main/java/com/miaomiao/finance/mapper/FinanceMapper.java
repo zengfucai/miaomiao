@@ -140,7 +140,7 @@ public interface FinanceMapper {
     @Update("""
             UPDATE merchant_settlement
             SET status = 'SETTLED', settled_at = #{now}, settled_by = #{settledBy}
-            WHERE id = #{id} AND status IN ('PENDING','FROZEN')
+            WHERE id = #{id} AND status = 'PENDING'
             """)
     int markSettlementSettled(@Param("id") Long id,
                               @Param("settledBy") Long settledBy,

@@ -30,6 +30,10 @@ const statusMap = {
   DRAFT: { label: '草稿', type: 'info' }
 }
 
+const statusOptions = computed(() => Object.entries(statusMap)
+  .filter(([k]) => k !== 'PENDING_REVIEW')
+  .map(([value, meta]) => ({ value, ...meta })))
+
 const loading = ref(true)
 const initialized = ref(false)
 const list = ref([])
@@ -62,6 +66,10 @@ const revisionRows = computed(() => {
 const detailVisible = ref(false)
 const detail = ref(null)
 
+function refreshBadges () {
+  window.dispatchEvent(new Event('mm:admin-badges-refresh'))
+}
+
 async function load () {
   loading.value = true
   try {
@@ -89,6 +97,7 @@ async function approve (row) {
   await adminProductApi.review(row.id, true)
   ElMessage.success('复核通过，商品已自动上架')
   await load()
+  refreshBadges()
 }
 
 async function reject (row) {
@@ -100,6 +109,7 @@ async function reject (row) {
   await adminProductApi.review(row.id, false, value)
   ElMessage.success(`已驳回：${value}`)
   await load()
+  refreshBadges()
 }
 
 async function freeze (row) {
@@ -111,6 +121,7 @@ async function freeze (row) {
   await adminProductApi.freeze(row.id, value)
   ElMessage.success('已冻结，商品已从前台撤下')
   await load()
+  refreshBadges()
 }
 
 async function unfreeze (row) {
@@ -118,6 +129,7 @@ async function unfreeze (row) {
   await adminProductApi.unfreeze(row.id)
   ElMessage.success('已解冻')
   await load()
+  refreshBadges()
 }
 
 async function openRevision (row) {
@@ -141,7 +153,9 @@ async function reviewRevision (approve) {
   await adminProductApi.reviewRevision(revisionSpuId.value, { approve, reason })
   ElMessage.success(approve ? '新版已通过并切换，旧版停止展示' : '改版已驳回，旧版继续销售')
   revisionVisible.value = false
+  revisionData.value = null
   await load()
+  refreshBadges()
 }
 
 onMounted(load)
@@ -152,13 +166,15 @@ onMounted(load)
     <div class="head">
       <div>
         <h2 class="mm-title">商品审核与管控</h2>
-        <div class="mm-muted">老商家低风险实体商品自动通过；新商家、虚拟商品和高风险商品人工审核；已上架商品可随时冻结</div>
+        <div class="mm-muted">老商家低风险实体商品自动通过；新商家、虚拟商品和高风险商品人工审核；待复核与在售商品均可冻结，解冻严格回原状态</div>
       </div>
     </div>
 
     <div class="filters">
-      <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 160px" @change="() => { query.page = 1; load() }">
-        <el-option v-for="(v, k) in statusMap" :key="k" :label="v.label" :value="k" />
+      <el-select v-model="query.status" placeholder="待处理队列" clearable style="width: 220px" @change="() => { query.page = 1; load() }">
+        <el-option label="待处理（新品+改版）" value="PENDING_REVIEW" />
+        <el-option label="仅改版待审" value="REVISION_PENDING" />
+        <el-option v-for="o in statusOptions" :key="o.value" :label="o.label" :value="o.value" />
       </el-select>
       <el-input
         v-model="query.keyword"
@@ -176,7 +192,10 @@ onMounted(load)
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column label="商品" min-width="220">
         <template #default="{ row }">
-          <div class="name">{{ row.name }}</div>
+          <div class="name">
+            {{ row.name }}
+            <el-tag v-if="row.pendingRevision" size="small" type="warning" effect="plain">改版待审</el-tag>
+          </div>
           <div class="mm-muted">
             店铺：{{ row.shopName || row.shopId }} · {{ row.productType === 'VIRTUAL' ? `虚拟/${row.virtualDeliveryType}` : '实体' }}
           </div>
@@ -204,13 +223,13 @@ onMounted(load)
       <el-table-column label="操作" width="300">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-          <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="openRevision(row)">改版审核</el-button>
+          <el-button v-if="row.pendingRevision" link type="warning" @click="openRevision(row)">改版审核</el-button>
           <template v-if="row.status === 'PENDING_REVIEW'">
             <el-button link type="success" @click="approve(row)">通过</el-button>
             <el-button link type="danger" @click="reject(row)">驳回</el-button>
           </template>
           <el-button
-            v-if="['ON_SALE', 'OFF_SALE', 'APPROVED', 'REJECTED'].includes(row.status)"
+            v-if="['ON_SALE', 'OFF_SALE', 'APPROVED', 'REJECTED', 'PENDING_REVIEW'].includes(row.status)"
             link type="danger"
             @click="freeze(row)"
           >冻结</el-button>
