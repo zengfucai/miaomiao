@@ -45,13 +45,14 @@ const revisionRows = computed(() => {
   const now = data.new || {}
   const oldPrice = data.oldPriceText ?? old.priceText ?? old.price ?? '-'
   const newPrice = data.newPriceText ?? now.priceText ?? now.price ?? '-'
-  const skuChanged = Array.isArray(data.changes) && data.changes.includes('skus')
+  const priceNumbers = (v) => String(v ?? '').match(/\d+(?:\.\d+)?/g)?.map(Number) || []
+  const priceChanged = JSON.stringify(priceNumbers(oldPrice)) !== JSON.stringify(priceNumbers(newPrice))
   const oldDelivery = old.virtualDeliveryType ?? old.deliveryType
   const newDelivery = now.virtualDeliveryType ?? now.deliveryType
   const same = (a, b) => String(a ?? '') === String(b ?? '')
   return [
     { field: '标题', old: old.name || '-', new: now.name || '-', changed: !same(old.name, now.name) },
-    { field: '价格', old: oldPrice, new: newPrice, changed: skuChanged },
+    { field: '价格', old: oldPrice, new: newPrice, changed: priceChanged },
     { field: '商品类型', old: typeLabel(old.productType), new: typeLabel(now.productType), changed: !same(old.productType, now.productType) },
     { field: '交付方式', old: deliveryLabel(oldDelivery), new: deliveryLabel(newDelivery), changed: !same(oldDelivery, newDelivery) },
     { field: '描述', old: old.description || '-', new: now.description || '-', changed: !same(old.description, now.description) },
