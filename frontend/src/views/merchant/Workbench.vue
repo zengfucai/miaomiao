@@ -6,6 +6,7 @@ import { merchantApi } from '../../api'
 import { uploadImageFile } from '../../utils/upload'
 import { resolveFileUrl } from '../../config'
 import { useUserStore } from '../../stores/user'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const store = useUserStore()
 const router = useRouter()
@@ -142,6 +143,8 @@ onMounted(async () => {
       </div>
     </div>
 
+    <MmSkeleton v-if="loading" type="list" :count="6" />
+    <template v-else>
     <!-- 核心指标 -->
     <div class="kpi-grid">
       <div class="kpi main">
@@ -241,6 +244,7 @@ onMounted(async () => {
       </el-table>
     </div>
 
+    </template>
     <el-dialog v-model="dialogVisible" title="创建店铺" width="520px">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="店铺名称" prop="shopName">

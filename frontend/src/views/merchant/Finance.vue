@@ -3,12 +3,15 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { shopFinanceApi } from '../../api'
+import { onDataChanged } from '../../utils/dataSync'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
 const router = useRouter()
 const shopId = computed(() => Number(props.id))
 
-const loading = ref(false)
+const loading = ref(true)
+const ready = ref(false)
 const account = ref({})
 const activeTab = ref('settlements')
 
@@ -99,6 +102,7 @@ async function loadAll () {
     await Promise.all([loadAccount(), loadPayout(), loadSettlements(), loadCommissions(), loadLedger(), loadWithdrawals()])
   } finally {
     loading.value = false
+    ready.value = true
   }
 }
 
@@ -140,8 +144,9 @@ async function submitWithdraw () {
 }
 
 let refreshTimer = null
-function refreshMoneyState () {
-  if (document.hidden) return
+let stopDataSync = null
+function refreshMoneyState (force = false) {
+  if (document.hidden && !force) return
   Promise.all([loadAccount(), loadWithdrawals(), loadLedger()]).catch(() => {})
 }
 onMounted(async () => {
@@ -155,11 +160,15 @@ onMounted(async () => {
   }
   window.addEventListener('focus', refreshMoneyState)
   document.addEventListener('visibilitychange', refreshMoneyState)
+  stopDataSync = onDataChanged((msg) => {
+    if (!msg?.scope || msg.scope === 'all' || msg.scope === 'withdrawals') refreshMoneyState(true)
+  })
   refreshTimer = setInterval(refreshMoneyState, 15000)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshMoneyState)
   document.removeEventListener('visibilitychange', refreshMoneyState)
+  stopDataSync?.()
   if (refreshTimer) clearInterval(refreshTimer)
 })
 </script>
@@ -178,7 +187,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="stat-grid">
+      <MmSkeleton v-if="!ready" type="list" :count="5" />
+      <div v-else class="stat-grid">
         <div class="stat-box primary">
           <div class="stat-label">可用余额</div>
           <div class="stat-value">{{ money(account.availableBalance) }}</div>

@@ -10,6 +10,8 @@
     <el-tabs v-model="tab" @tab-change="onTab">
       <!-- 统计 -->
       <el-tab-pane label="运营统计" name="stats">
+        <MmSkeleton v-if="!statsReady" type="list" :count="5" />
+        <template v-else>
         <div v-loading="loading.stats" class="stats-grid">
           <div class="stat-card"><div class="label">用户总数</div><div class="val">{{ stats.userCount ?? '-' }}</div></div>
           <div class="stat-card"><div class="label">营业中店铺</div><div class="val">{{ stats.shopCount ?? '-' }}</div></div>
@@ -30,6 +32,7 @@
             <el-table-column label="销售额" width="140"><template #default="{ row }">¥{{ money(row.amount) }}</template></el-table-column>
           </el-table>
         </el-card>
+        </template>
       </el-tab-pane>
 
       <!-- 平台优惠券 -->
@@ -221,9 +224,11 @@ import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminOperationApi } from '../../api'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const tab = ref('stats')
 const stats = ref({})
+const statsReady = ref(false)
 const coupons = ref([])
 const activities = ref([])
 const home = ref({})
@@ -271,7 +276,7 @@ async function loadStats () {
   loading.stats = true
   try { stats.value = (await adminOperationApi.stats()) || {} }
   catch (e) { ElMessage.error(e.message || '加载统计失败') }
-  finally { loading.stats = false }
+  finally { loading.stats = false; statsReady.value = true }
 }
 async function loadCoupons () {
   loading.coupons = true

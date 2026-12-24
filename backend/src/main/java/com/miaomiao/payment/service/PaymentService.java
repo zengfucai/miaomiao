@@ -191,9 +191,23 @@ public class PaymentService {
         invoiceService.generateForPaidOrder(order);
         operationService.notify(order.getUserId(), "PAYMENT", "订单支付成功",
                 allVirtualOrder
-                        ? "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，卡密/虚拟内容已发放，请到订单详情查看并复制使用"
+                        ? "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，" + virtualDeliveryNotice(items)
                         : "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，商家将尽快发货",
                 "ORDER", order.getId());
+    }
+
+    private String virtualDeliveryNotice(List<OrderItem> items) {
+        List<String> types = items.stream()
+                .map(OrderItem::getVirtualDeliveryType)
+                .filter(t -> t != null && !t.isBlank())
+                .distinct()
+                .toList();
+        String type = types.size() == 1 ? types.get(0) : null;
+        if ("CARD_KEY".equals(type)) return "卡密已发放，请到订单详情查看并复制使用";
+        if ("REDEEM_CODE".equals(type)) return "兑换码已发放，请到订单详情查看并复制使用";
+        if ("MEMBERSHIP".equals(type)) return "会员权益已开通，请到订单详情或账户中查看";
+        if ("DIGITAL_FILE".equals(type)) return "数字文件已发放，请到订单详情查看并下载";
+        return "虚拟商品已交付，请到订单详情查看";
     }
 
     private void log(Long orderId, String from, String to, String operatorType, Long operatorId, String remark) {

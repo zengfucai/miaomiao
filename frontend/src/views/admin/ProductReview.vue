@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminProductApi } from '../../api'
 import { resolveFileUrl } from '../../config'
+import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const reviewActionMap = {
   SUBMIT: '提交审核',
@@ -26,7 +27,8 @@ const statusMap = {
   DRAFT: { label: '草稿', type: 'info' }
 }
 
-const loading = ref(false)
+const loading = ref(true)
+const initialized = ref(false)
 const list = ref([])
 const revisionVisible = ref(false)
 const revisionData = ref(null)
@@ -50,6 +52,7 @@ async function load () {
     total.value = res.total
   } finally {
     loading.value = false
+    initialized.value = true
   }
 }
 
@@ -61,7 +64,7 @@ async function openDetail (row) {
 async function approve (row) {
   await ElMessageBox.confirm(`确定通过商品「${row.name}」的审核吗？`, '审核通过', { type: 'success' })
   await adminProductApi.review(row.id, true)
-  ElMessage.success('已通过审核，商家可上架')
+  ElMessage.success('复核通过，商品已自动上架')
   await load()
 }
 
@@ -72,7 +75,7 @@ async function reject (row) {
     type: 'warning'
   })
   await adminProductApi.review(row.id, false, value)
-  ElMessage.success('已驳回')
+  ElMessage.success(`已驳回：${value}`)
   await load()
 }
 
@@ -144,6 +147,8 @@ onMounted(load)
       <el-button type="primary" @click="() => { query.page = 1; load() }">搜索</el-button>
     </div>
 
+    <MmSkeleton v-if="!initialized" type="list" :count="6" />
+    <template v-else>
     <el-table :data="list" size="small">
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column label="商品" min-width="220">
@@ -201,6 +206,7 @@ onMounted(load)
       />
     </div>
 
+    </template>
     <el-drawer v-model="detailVisible" title="商品详情" size="600px">
       <template v-if="detail">
         <el-descriptions :column="2" border size="small">

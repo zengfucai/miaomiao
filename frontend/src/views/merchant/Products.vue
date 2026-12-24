@@ -31,7 +31,8 @@ const statusMap = {
   FROZEN: { label: '已冻结', type: 'danger' }
 }
 
-const loading = ref(false)
+const loading = ref(true)
+const initialized = ref(false)
 const list = ref([])
 const total = ref(0)
 const query = reactive({ status: '', keyword: '', page: 1, size: 10 })
@@ -96,6 +97,7 @@ async function load () {
     total.value = res.total
   } finally {
     loading.value = false
+    initialized.value = true
   }
 }
 
@@ -406,6 +408,23 @@ async function uploadSkuImage (row, { file }) {
   }
 }
 
+function notifyProductSaved (res, editing) {
+  const spu = res?.spu || res || {}
+  const status = spu.status
+  const reason = spu.rejectReason
+  if (status === 'REJECTED') {
+    ElMessage.error(`商品已被驳回${reason ? '：' + reason : '，请按提示修改后重新提交'}`)
+  } else if (status === 'PENDING_REVIEW') {
+    ElMessage.warning(`商品已提交，等待人工复核${reason ? '：' + reason : '，复核通过后自动上架'}`)
+  } else if (editing && res?.pendingRevision?.status === 'PENDING') {
+    ElMessage.success('商品已保存，改版审核中；旧版继续正常销售')
+  } else if (status === 'ON_SALE') {
+    ElMessage.success(editing ? '商品已保存，当前正常销售中' : '商品已自动上架，无需再点上架')
+  } else {
+    ElMessage.success('商品已保存')
+  }
+}
+
 async function saveProduct () {
   if (!form.categoryId) return ElMessage.warning('请选择分类')
   if (!form.name.trim()) return ElMessage.warning('请填写商品名称')
@@ -446,11 +465,11 @@ async function saveProduct () {
   saving.value = true
   try {
     if (editingId.value) {
-      await sellerProductApi.update(shopId.value, editingId.value, payload)
-      ElMessage.success('商品已保存')
+      const res = await sellerProductApi.update(shopId.value, editingId.value, payload)
+      notifyProductSaved(res, true)
     } else {
-      await sellerProductApi.create(shopId.value, payload)
-      ElMessage.success('商品已发布，系统审核通过后立即上架')
+      const res = await sellerProductApi.create(shopId.value, payload)
+      notifyProductSaved(res, false)
     }
     editorVisible.value = false
     await load()
@@ -464,12 +483,13 @@ async function saveProduct () {
 // ------------------------------------------------------------------
 async function doSubmit (row) {
   const res = await sellerProductApi.submit(shopId.value, row.id)
-  if (res?.status === 'ON_SALE') {
+  const spu = res?.spu || res || {}
+  if (spu.status === 'ON_SALE') {
     ElMessage.success('系统审核已通过，商品已自动上架，无需再点上架')
-  } else if (res?.status === 'PENDING_REVIEW') {
-    ElMessage.success('已进入人工复核，复核通过后自动上架')
-  } else if (res?.status === 'REJECTED') {
-    ElMessage.error(res?.rejectReason || '商品被系统拦截，请按提示修改后重试')
+  } else if (spu.status === 'PENDING_REVIEW') {
+    ElMessage.warning(`已提交，等待人工复核${spu.rejectReason ? '：' + spu.rejectReason : '，通过后自动上架'}`)
+  } else if (spu.status === 'REJECTED') {
+    ElMessage.error(`商品已被驳回${spu.rejectReason ? '：' + spu.rejectReason : '，请按提示修改后重试'}`)
   } else {
     ElMessage.success('已提交')
   }
@@ -567,11 +587,22 @@ function isCardProduct (row) {
   return row.productType === 'VIRTUAL' && ['CARD_KEY', 'REDEEM_CODE'].includes(row.virtualDeliveryType)
 }
 
+function cardKindOf (type) {
+  if (type === 'REDEEM_CODE') return '兑换码'
+  if (type === 'MEMBERSHIP') return '会员权益'
+  if (type === 'DIGITAL_FILE') return '数字文件'
+  if (type === 'CUSTOM') return '虚拟内容'
+  return '卡密'
+}
+
+const cardKind = computed(() => cardKindOf(cardProduct.value?.virtualDeliveryType))
+const cardAvailableLabel = computed(() => `可用${cardKind.value}`)
+
 async function openCards (row) {
   const seq = ++cardLoadSeq
   cardVisible.value = true
   cardLoading.value = true
-  cardProduct.value = { id: row.id, name: row.name }
+  cardProduct.value = { id: row.id, name: row.name, virtualDeliveryType: row.virtualDeliveryType }
   cardSkus.value = []
   cardSkuId.value = null
   cardList.value = []
@@ -621,7 +652,7 @@ function closeCards () {
 
 async function importCards () {
   const lines = cardInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
-  if (!lines.length) return ElMessage.warning('请输入卡密，每行一条')
+  if (!lines.length) return ElMessage.warning(`请输入${cardKind.value}，每行一条`)
   cardImporting.value = true
   try {
     const res = await cardApi.importCards(shopId.value, cardProduct.value.id, cardSkuId.value, cardInput.value)
@@ -634,7 +665,7 @@ async function importCards () {
 }
 
 async function voidCard (card) {
-  await ElMessageBox.confirm('确定作废这张卡密吗？', '提示', { type: 'warning' })
+  await ElMessageBox.confirm(`确定作废这张${cardKind.value}吗？`, '提示', { type: 'warning' })
   await cardApi.voidCard(shopId.value, cardProduct.value.id, cardSkuId.value, card.id)
   ElMessage.success('已作废')
   await loadCards()
@@ -668,7 +699,7 @@ onUnmounted(() => {
       <div class="head">
         <div>
           <h2 class="mm-title">商品管理</h2>
-          <div class="mm-muted">支持实体/虚拟商品、多 SKU、审核流转、库存与卡密</div>
+          <div class="mm-muted">支持实体/虚拟商品、多 SKU、审核流转、库存与虚拟交付</div>
         </div>
         <div class="head-actions">
           <el-button @click="router.push(`/merchant/shops/${shopId}`)">返回店铺</el-button>
@@ -708,7 +739,7 @@ onUnmounted(() => {
         :title="`库存预警：本页有 ${lowStockCount} 个商品库存 ≤ 5，请及时补货`"
       />
 
-      <MmSkeleton v-if="loading && !list.length" type="list" :count="5" />
+      <MmSkeleton v-if="!initialized" type="list" :count="5" />
       <el-table v-else class="product-table" v-loading="loading" :data="list" size="small" scrollbar-always-on @selection-change="onSelectionChange">
         <el-table-column type="selection" width="42" />
         <el-table-column label="商品" min-width="220">
@@ -751,7 +782,7 @@ onUnmounted(() => {
             <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
             <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
             <el-button link @click="openStock(row)">库存</el-button>
-            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">卡密</el-button>
+            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">{{ cardKindOf(row.virtualDeliveryType) }}</el-button>
             <el-button v-if="row.rejectReason || ['REJECTED', 'FROZEN'].includes(row.status)" link type="warning" @click="appealProduct(row)">申诉</el-button>
             <el-button link @click="copyProduct(row)">复制</el-button>
           </template>
@@ -759,7 +790,7 @@ onUnmounted(() => {
       </el-table>
 
       <div class="product-cards">
-        <div v-if="!loading && !list.length" class="product-empty" style="padding:16px;text-align:center;color:var(--mm-text-secondary)">暂无商品，点击“新建商品”开始上架</div>
+        <div v-if="initialized && !list.length" class="product-empty" style="padding:16px;text-align:center;color:var(--mm-text-secondary)">暂无商品，点击“新建商品”开始上架</div>
         <div v-for="row in list" :key="row.id" class="product-card">
           <div class="product-card-head">
             <div class="name">{{ row.name }}</div>
@@ -780,14 +811,14 @@ onUnmounted(() => {
             <el-button v-if="row.approved && ['APPROVED', 'OFF_SALE'].includes(row.status)" link type="success" @click="doPublish(row)">上架</el-button>
             <el-button v-if="row.status === 'ON_SALE'" link type="warning" @click="doOffSale(row)">下架</el-button>
             <el-button link @click="openStock(row)">库存</el-button>
-            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">卡密</el-button>
+            <el-button v-if="isCardProduct(row)" link @click="openCards(row)">{{ cardKindOf(row.virtualDeliveryType) }}</el-button>
             <el-button v-if="row.rejectReason || ['REJECTED', 'FROZEN'].includes(row.status)" link type="warning" @click="appealProduct(row)">申诉</el-button>
             <el-button link @click="copyProduct(row)">复制</el-button>
           </div>
         </div>
       </div>
 
-      <div class="pager">
+      <div v-if="initialized" class="pager">
         <el-pagination
           v-model:current-page="query.page"
           :page-size="query.size"
@@ -1031,11 +1062,11 @@ onUnmounted(() => {
       </el-table>
     </el-dialog>
 
-    <!-- 卡密弹窗 -->
-    <el-dialog v-model="cardVisible" :title="`卡密库存 - ${cardProduct?.name || ''}`" width="860px" @closed="closeCards">
+    <!-- 卡密/兑换码库存弹窗 -->
+    <el-dialog v-model="cardVisible" :title="`${cardKind}库存 - ${cardProduct?.name || ''}`" width="860px" @closed="closeCards">
       <div class="card-bar">
         <el-select v-model="cardSkuId" style="width: 220px" @change="() => loadCards()">
-          <el-option v-for="s in cardSkus" :key="s.id" :label="`${s.skuCode}（可用卡密 ${s.cardAvailable ?? 0}）`" :value="s.id" />
+          <el-option v-for="s in cardSkus" :key="s.id" :label="`${s.skuCode}（${cardAvailableLabel} ${s.cardAvailable ?? 0}）`" :value="s.id" />
         </el-select>
         <el-select v-model="cardStatus" placeholder="全部状态" clearable style="width: 130px" @change="() => loadCards()">
           <el-option label="可用" value="AVAILABLE" />
@@ -1050,14 +1081,14 @@ onUnmounted(() => {
         v-model="cardInput"
         type="textarea"
         :rows="4"
-        placeholder="每行一条卡密，自动去重；整段连续粘贴的多条卡密会自动拆分"
+        placeholder="每行一条，自动去重；整段连续粘贴的多条内容会自动拆分"
       />
       <div style="margin: 10px 0">
-        <el-button type="primary" :loading="cardImporting" @click="importCards">批量导入卡密</el-button>
+        <el-button type="primary" :loading="cardImporting" @click="importCards">批量导入{{ cardKind }}</el-button>
       </div>
       <el-table v-loading="cardLoading" :data="cardList" size="small" max-height="320" scrollbar-always-on>
         <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column prop="cardContent" label="卡密内容" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="cardContent" :label="`${cardKind}内容`" min-width="220" show-overflow-tooltip />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag size="small" :type="row.status === 'AVAILABLE' ? 'success' : (row.status === 'USED' ? 'info' : 'danger')">

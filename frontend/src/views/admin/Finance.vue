@@ -4,6 +4,7 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminApi, adminCatalogApi, adminFinanceApi } from '../../api'
+import { notifyDataChanged } from '../../utils/dataSync'
 
 const overview = ref({})
 const activeTab = ref('settlements')
@@ -86,6 +87,7 @@ async function approveWithdrawal (row) {
   row.paidAt = new Date().toISOString()
   withdrawals.list = [...withdrawals.list]
   ElMessage.success('已标记打款，商家端状态与累计提现已同步')
+  notifyDataChanged('withdrawals', { withdrawalId: row.id })
   await Promise.all([loadOverview(), loadWithdrawals()])
 }
 
@@ -96,6 +98,7 @@ async function rejectWithdrawal (row) {
   })
   await adminFinanceApi.rejectWithdrawal(row.id, value)
   ElMessage.success('已驳回，冻结金额已退回可用余额')
+  notifyDataChanged('withdrawals', { withdrawalId: row.id, rejected: true })
   await Promise.all([loadOverview(), loadWithdrawals()])
 }
 

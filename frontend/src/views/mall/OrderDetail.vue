@@ -316,9 +316,34 @@ const virtualOnly = computed(() => {
 function subIsVirtual (sub) {
   return (sub.items || []).length > 0 && (sub.items || []).every((it) => it.productType === 'VIRTUAL')
 }
+const virtualDeliveryTypes = computed(() => {
+  const subs = order.value?.subOrders || []
+  const items = subs.flatMap((s) => s.items || [])
+  return [...new Set(items.filter((it) => it.productType === 'VIRTUAL').map((it) => it.virtualDeliveryType).filter(Boolean))]
+})
+const virtualDeliveredTitle = computed(() => {
+  const types = virtualDeliveryTypes.value
+  if (types.length !== 1) return '虚拟商品已发放'
+  const type = types[0]
+  if (type === 'CARD_KEY') return '卡密已发放'
+  if (type === 'REDEEM_CODE') return '兑换码已发放'
+  if (type === 'MEMBERSHIP') return '会员权益已开通'
+  if (type === 'DIGITAL_FILE') return '数字文件已发放'
+  return '虚拟内容已发放'
+})
+const virtualDeliveredDesc = computed(() => {
+  const types = virtualDeliveryTypes.value
+  if (types.length === 1 && types[0] === 'MEMBERSHIP') {
+    return '会员权益已开通，可在账户中查看；如有问题可联系店铺客服。'
+  }
+  if (types.length === 1 && types[0] === 'DIGITAL_FILE') {
+    return '数字文件已发放，请在本页查看或下载；如有问题可联系店铺客服。'
+  }
+  return `${virtualDeliveredTitle.value}，请在本页复制使用；如有问题可联系店铺客服。`
+})
 const meta = computed(() => {
   if (order.value?.status === 'COMPLETED' && virtualOnly.value) {
-    return { text: '已完成', type: 'success', icon: '成', desc: '卡密/虚拟内容已发放，请在本页复制使用；如有问题可联系店铺客服。' }
+    return { text: '已完成', type: 'success', icon: '成', desc: virtualDeliveredDesc.value }
   }
   return statusMeta[order.value?.status] || { text: order.value?.statusText || '', type: 'info', icon: '单', desc: '' }
 })
@@ -334,6 +359,14 @@ const countdownText = computed(() => {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 })
 
+
+function virtualTypeLabel (type) {
+  if (type === 'CARD_KEY') return '卡密'
+  if (type === 'REDEEM_CODE') return '兑换码'
+  if (type === 'MEMBERSHIP') return '会员权益'
+  if (type === 'DIGITAL_FILE') return '数字文件'
+  return '虚拟内容'
+}
 
 function specText (spec) {
   if (!spec || typeof spec !== 'object') return ''
@@ -665,7 +698,7 @@ onBeforeUnmount(() => {
                       <span v-if="specText(item.spec)">{{ specText(item.spec) }}</span>
                       <span v-else class="mm-muted">默认规格</span>
                       <span v-if="item.productType === 'VIRTUAL'" class="virtual-chip">
-                        虚拟{{ item.virtualDeliveryType === 'CARD_KEY' ? ' · 卡密' : (item.virtualDeliveryType === 'REDEEM_CODE' ? ' · 兑换码' : '') }}
+                        虚拟 · {{ virtualTypeLabel(item.virtualDeliveryType) }}
                       </span>
                     </div>
                   </div>
@@ -675,10 +708,10 @@ onBeforeUnmount(() => {
                 </div>
                 <!-- 已发放卡密 -->
                 <div v-if="item.cards && item.cards.length" class="cards-box">
-                  <div class="cards-label"> 已发放{{ item.virtualDeliveryType === 'REDEEM_CODE' ? '兑换码' : '卡密' }}（{{ item.cards.length }} 张）</div>
+                  <div class="cards-label">已发放{{ virtualTypeLabel(item.virtualDeliveryType) }}（{{ item.cards.length }} 张）</div>
                   <div v-for="c in item.cards" :key="c.id" class="card-row">
                     <code class="card-content">{{ c.cardContent }}</code>
-                    <el-button text size="small" :icon="CopyDocument" @click="copy(c.cardContent, item.virtualDeliveryType === 'REDEEM_CODE' ? '兑换码' : '卡密')">复制</el-button>
+                    <el-button text size="small" :icon="CopyDocument" @click="copy(c.cardContent, virtualTypeLabel(item.virtualDeliveryType))">复制</el-button>
                   </div>
                 </div>
                 <!-- 虚拟商品交付内容（卡密/兑换码已在上方逐条展示） -->
@@ -891,7 +924,7 @@ onBeforeUnmount(() => {
         <div class="agp-info">
           <div class="agp-name">{{ asItem.spuName }}</div>
           <div class="mm-muted" style="font-size: 12px">{{ specText(asItem.spec) || '默认规格' }} · 单价 ¥{{ Number(asItem.unitPrice).toFixed(2) }} × {{ asItem.quantity }}</div>
-          <div v-if="asItem.productType === 'VIRTUAL'" class="agp-virtual">虚拟商品仅支持「仅退款」，卡密类商品不支持售后</div>
+          <div v-if="asItem.productType === 'VIRTUAL'" class="agp-virtual">虚拟商品仅支持「仅退款」，已发放的虚拟内容不支持售后</div>
         </div>
       </div>
       <el-form label-position="top" style="margin-top: 14px">
