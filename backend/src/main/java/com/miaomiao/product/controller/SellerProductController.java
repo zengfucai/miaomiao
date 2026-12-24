@@ -6,6 +6,7 @@ import com.miaomiao.product.dto.ProductRequest;
 import com.miaomiao.product.entity.ProductSpu;
 import com.miaomiao.product.service.ProductService;
 import com.miaomiao.security.AuthContext;
+import com.miaomiao.shop.service.ShopAccessService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +19,7 @@ import java.util.Map;
 public class SellerProductController {
 
     private final ProductService productService;
+    private final ShopAccessService shopAccess;
 
     @GetMapping
     public ApiResponse<PageResult<ProductSpu>> list(@PathVariable Long shopId,
@@ -25,6 +27,7 @@ public class SellerProductController {
                                                     @RequestParam(required = false) String keyword,
                                                     @RequestParam(defaultValue = "1") int page,
                                                     @RequestParam(defaultValue = "10") int size) {
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:product:manage");
         return ApiResponse.ok(productService.listShopProducts(
                 AuthContext.currentUserId(), shopId, status, keyword, page, size));
     }
@@ -43,6 +46,7 @@ public class SellerProductController {
 
     @GetMapping("/{spuId}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable Long shopId, @PathVariable Long spuId) {
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:product:manage");
         return ApiResponse.ok(productService.getSellerProductDetail(AuthContext.currentUserId(), shopId, spuId));
     }
 

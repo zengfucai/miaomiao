@@ -58,7 +58,7 @@ public class InventoryController {
     }
 
     private void requireShopSku(Long shopId, Long skuId) {
-        shopAccess.requireShopAccess(AuthContext.currentUserId(), shopId);
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:inventory:manage");
         ProductSpu spu = inventoryService.requireSpuOfSku(skuId);
         if (spu == null || !spu.getShopId().equals(shopId)) {
             throw new BusinessException("SKU 不存在或不属于当前店铺");

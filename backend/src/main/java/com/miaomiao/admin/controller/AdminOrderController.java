@@ -138,7 +138,7 @@ public class AdminOrderController {
         return ApiResponse.ok(orderService.adminUpdateStatus(AuthContext.currentUserId(), id, status, reason));
     }
 
-    /** 后台强制退款：仅超级管理员，退剩余实付（含运费）到喵币钱包 */
+    /** 后台强制退款：拥有 admin:order:refund 的岗位可操作，逐子单联动财务后退剩余实付（含运费）到喵币钱包 */
     @PostMapping("/{id}/force-refund")
     @RequirePermission("admin:order:refund")
     public ApiResponse<Map<String, Object>> forceRefund(@PathVariable Long id, @RequestBody Map<String, Object> body) {

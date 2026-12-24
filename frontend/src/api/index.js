@@ -135,6 +135,24 @@ export const adminApi = {
   riskOverview () {
     return http.get('/admin/risk/overview')
   },
+  sensitiveWords (params) {
+    return http.get('/admin/sensitive-words', { params })
+  },
+  createSensitiveWord (data) {
+    return http.post('/admin/sensitive-words', data)
+  },
+  updateSensitiveWord (id, data) {
+    return http.put(`/admin/sensitive-words/${id}`, data)
+  },
+  deleteSensitiveWord (id) {
+    return http.delete(`/admin/sensitive-words/${id}`)
+  },
+  importSensitiveWords (data) {
+    return http.post('/admin/sensitive-words/import', data)
+  },
+  testSensitiveWords (text) {
+    return http.post('/admin/sensitive-words/test', { text })
+  },
   opsStatus () {
     return http.get('/admin/ops/status')
   },
@@ -277,7 +295,8 @@ export const inventoryApi = {
 
 export const cardApi = {
   list (shopId, spuId, skuId, params) {
-    return http.get(`/shops/${shopId}/products/${spuId}/skus/${skuId}/cards`, { params })
+    // 库存管理页需要核对/复制卡密内容，显式请求明文；其他接口默认脱敏
+    return http.get(`/shops/${shopId}/products/${spuId}/skus/${skuId}/cards`, { params: { ...(params || {}), reveal: true } })
   },
   importCards (shopId, spuId, skuId, cards) {
     return http.post(`/shops/${shopId}/products/${spuId}/skus/${skuId}/cards/import`, { cards })
@@ -476,6 +495,9 @@ export const orderApi = {
   detail (id) {
     return http.get(`/orders/${id}`)
   },
+  digitalFile (id, itemId) {
+    return http.get(`/orders/${id}/items/${itemId}/digital-file`)
+  },
   invoiceFile (id, invoiceId, download = 0) {
     return http.get(`/orders/${id}/invoice/${invoiceId}/view`, { params: { download }, responseType: 'blob' })
   },
@@ -672,6 +694,9 @@ export const adminFinanceApi = {
   },
   approveWithdrawal (id) {
     return http.post(`/admin/finance/withdrawals/${id}/approve`)
+  },
+  payWithdrawal (id, voucher) {
+    return http.post(`/admin/finance/withdrawals/${id}/pay`, { voucher })
   },
   rejectWithdrawal (id, reason) {
     return http.post(`/admin/finance/withdrawals/${id}/reject`, { reason })

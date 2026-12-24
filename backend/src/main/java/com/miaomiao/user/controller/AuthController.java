@@ -243,10 +243,10 @@ public class AuthController {
                                          HttpServletRequest request,
                                          HttpServletResponse response) {
         Long userId = AuthContext.currentUserId();
-        sessionRegistryService.kick(userId, sid);
-        sessionTokenService.revokeAdmin(sid);
-        sessionTokenService.revokeMall(sid);
-        if (currentSid(request).equals(sid)) {
+        String current = currentSid(request);
+        boolean currentDevice = sessionRegistryService.isCurrentDevice(userId, sid, current);
+        sessionRegistryService.kickDevice(userId, sid);
+        if (currentDevice) {
             HttpSession session = request.getSession(false);
             if (session != null) session.invalidate();
             ResponseCookie clear = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
@@ -262,7 +262,8 @@ public class AuthController {
     @PostMapping("/sessions/kick-others")
     public ApiResponse<Void> kickOthers(HttpServletRequest request) {
         Long userId = AuthContext.currentUserId();
-        sessionRegistryService.kickAllExcept(userId, currentSid(request));
+        String type = request.getRequestURI().startsWith("/api/admin") ? "ADMIN" : "MALL";
+        sessionRegistryService.kickAllExcept(userId, currentSid(request), type);
         return ApiResponse.ok();
     }
 

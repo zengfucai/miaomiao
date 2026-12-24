@@ -2,12 +2,15 @@ package com.miaomiao.file.controller;
 
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.BusinessException;
+import com.miaomiao.fulfillment.service.FulfillmentService;
 import com.miaomiao.security.PublicApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -17,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -35,9 +39,12 @@ public class FileController {
     private static final Pattern SAFE_NAME = Pattern.compile("^[a-f0-9-]{36}\\.(jpg|png|gif|webp)$");
 
     private final Path uploadDir;
+    private final FulfillmentService fulfillmentService;
 
-    public FileController(@Value("${miaomiao.upload.dir:/var/lib/miaomiao/uploads}") String uploadDir) {
+    public FileController(@Value("${miaomiao.upload.dir:/var/lib/miaomiao/uploads}") String uploadDir,
+                          FulfillmentService fulfillmentService) {
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
+        this.fulfillmentService = fulfillmentService;
     }
 
     @PostMapping("/images")
@@ -90,6 +97,28 @@ public class FileController {
                 .contentType(type)
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
                 .header("X-Content-Type-Options", "nosniff")
+                .body(new FileSystemResource(file));
+    }
+
+    /** 一次性临时令牌下载；令牌 5 分钟过期，使用后立即作废 */
+    @PublicApi
+    @GetMapping("/private/{token}")
+    public ResponseEntity<Resource> downloadPrivate(@PathVariable String token) {
+        Map<String, Object> row = fulfillmentService.resolveDigitalFileToken(token);
+        if (row == null) return ResponseEntity.notFound().build();
+        String key = String.valueOf(row.get("storageKey")).trim();
+        while (key.startsWith("/")) key = key.substring(1);
+        Path privateDir = uploadDir.resolve("private").normalize();
+        Path file = privateDir.resolve(key).normalize();
+        if (!file.startsWith(privateDir) || !Files.isRegularFile(file)) {
+            return ResponseEntity.notFound().build();
+        }
+        String filename = file.getFileName().toString();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .body(new FileSystemResource(file));
     }
 

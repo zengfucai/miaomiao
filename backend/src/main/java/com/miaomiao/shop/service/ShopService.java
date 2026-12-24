@@ -60,12 +60,22 @@ public class ShopService {
     @Transactional
     public Shop createShop(Long userId, CreateShopRequest req) {
         Merchant merchant = merchantService.requireMerchant(userId);
-        String shopName = req.getShopName().trim();
+        String shopName = req.getShopName() == null ? "" : req.getShopName().trim();
+        if (shopName.length() < 2) {
+            throw new BusinessException("请填写至少 2 个字符的店铺名称");
+        }
         // 幂等防重：同一商家重复提交同名店铺（如超时重试）时返回已创建店铺，不再插入新记录
         Shop existing = shopMapper.findByMerchantAndName(merchant.getId(), shopName);
         if (existing != null) {
             existing.setReused(true);
             return existing;
+        }
+        String hit = riskService.sensitiveHit(shopName, req.getAnnouncement(), req.getDescription());
+        if (hit != null) {
+            riskService.recordException("SHOP_NAME_SENSITIVE", "HIGH", "新建店铺名称触发敏感词",
+                    "商家 " + merchant.getId() + " 申请新建店铺「" + shopName + "」命中敏感词「" + hit + "」，已拦截未建店。",
+                    "MERCHANT", merchant.getId(), null);
+            throw new BusinessException("店铺名称/公告/简介包含敏感词「" + hit + "」，请修改后再建店");
         }
         Shop sameName = shopMapper.findByShopName(shopName);
         if (sameName != null) {
@@ -80,7 +90,11 @@ public class ShopService {
         shop.setAnnouncement(blankToNull(req.getAnnouncement()));
         shop.setDescription(blankToNull(req.getDescription()));
         shop.setShopType("THIRD_PARTY");
-        shop.setStatus("PENDING");
+        // 平台采用自动审核 + 后台监管：新建店铺直接 OPEN，不再进入人工待审核
+        shop.setStatus("OPEN");
+        shop.setAutoReviewEnabled(false);
+        shop.setObservationStartedAt(LocalDateTime.now());
+        shop.setViolationCount(0);
         shopMapper.insert(shop);
 
         // 商家负责人自动成为该店铺的 SHOP_OWNER，纳入统一的店铺员工/权限模型
@@ -94,7 +108,38 @@ public class ShopService {
         owner.setInvitedBy(userId);
         shopStaffMapper.insert(owner);
 
+        ensureDefaultFreightTemplate(shop.getId());
+        riskService.recordException("SHOP_QUALIFICATION_SPOT_CHECK", "LOW", "新店资质抽查",
+                "店铺「" + shopName + "」已自动开通，进入观察期；请抽查营业执照/资质，异常时可暂停或关闭。",
+                "SHOP", shop.getId(), shop.getId());
+        riskService.notifyUser(userId, "店铺已开通",
+                "「" + shopName + "」已自动开店，可直接发布商品上架销售。", "SHOP", shop.getId());
+        auditService.record("SHOP_AUTO_OPEN", "SHOP", shop.getId(),
+                "merchantId=" + merchant.getId() + ", shopName=" + shopName, WebUtils.currentIp());
+
         return shopMapper.findById(shop.getId());
+    }
+
+    private void ensureDefaultFreightTemplate(Long shopId) {
+        if (!freightMapper.findTemplatesByShop(shopId).isEmpty()) return;
+        FreightTemplate t = new FreightTemplate();
+        t.setShopId(shopId);
+        t.setName("默认包邮模板");
+        t.setChargeType("PIECE");
+        t.setFreeEnabled(true);
+        t.setFreeAmount(java.math.BigDecimal.ZERO);
+        t.setStatus("ACTIVE");
+        freightMapper.insertTemplate(t);
+        FreightRule rule = new FreightRule();
+        rule.setTemplateId(t.getId());
+        rule.setRegionCodes("ALL");
+        rule.setFirstUnit(1);
+        rule.setFirstPrice(java.math.BigDecimal.ZERO);
+        rule.setAdditionalUnit(1);
+        rule.setAdditionalPrice(java.math.BigDecimal.ZERO);
+        rule.setFreeEnabled(true);
+        rule.setSort(0);
+        freightMapper.insertRule(rule);
     }
 
     /** 我名下（自有或作为员工被授权）的所有店铺，附带我的身份和岗位 */
@@ -121,6 +166,10 @@ public class ShopService {
             item.put("identityName", staff == null ? "员工" : staff.getTitle() == null ? "员工" : staff.getTitle());
             item.put("roleCode", staff == null ? null : staff.getRoleId());
             item.put("shopsPermissionAll", false);
+            item.put("permissions", shopStaffMapper.listPermissionCodesByUser(userId).stream()
+                    .filter(m -> String.valueOf(shop.getId()).equals(String.valueOf(m.get("shopId"))))
+                    .map(m -> String.valueOf(m.get("code")))
+                    .distinct().toList());
             result.put(shop.getId(), item);
         }
         // 平台自营店铺：拥有自营商品管理权限的平台人员可见

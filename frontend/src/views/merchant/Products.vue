@@ -128,6 +128,7 @@ const form = reactive({
   virtualDeliveryType: 'CARD_KEY',
   autoDelivery: true,
   virtualFileUrl: '',
+  membershipDays: 30,
   specDefs: [],
   skus: []
 })
@@ -196,6 +197,7 @@ function openCreate () {
     virtualDeliveryType: 'CARD_KEY',
     autoDelivery: true,
     virtualFileUrl: '',
+    membershipDays: 30,
     specDefs: [],
     skus: [{ ...newSku(), skuCode: 'DEFAULT', price: 9.9, initialStock: 10 }]
   })
@@ -221,6 +223,7 @@ async function copyProduct (row) {
     virtualDeliveryType: spu.virtualDeliveryType || 'CARD_KEY',
     autoDelivery: spu.autoDelivery !== false,
     virtualFileUrl: spu.virtualFileUrl || '',
+    membershipDays: spu.membershipDays || 30,
     specDefs: [],
     skus: (detail.skus || []).filter((s) => s.status !== 'DELETED').map((s, i) => ({
       id: null,
@@ -268,6 +271,7 @@ async function openEdit (row) {
     virtualDeliveryType: spu.virtualDeliveryType && spu.virtualDeliveryType !== 'NONE' ? spu.virtualDeliveryType : 'CARD_KEY',
     autoDelivery: !!spu.autoDelivery,
     virtualFileUrl: spu.virtualFileUrl || '',
+    membershipDays: spu.membershipDays || 30,
     specDefs: JSON.parse(spu.specDefs || '[]').map((d) => ({ name: d.name, _values: (d.values || []).join(',') })),
     skus: detail.skus.map((s) => {
       const spec = s.spec || {}
@@ -412,7 +416,10 @@ function notifyProductSaved (res, editing) {
   const spu = res?.spu || res || {}
   const status = spu.status
   const reason = spu.rejectReason
-  if (status === 'REJECTED') {
+  const revision = res?.pendingRevision
+  if (editing && revision?.status === 'REJECTED') {
+    ElMessage.error(`改版未通过，未保存：${revision.reason || '请按提示修改后重试'}；旧版继续销售`)
+  } else if (status === 'REJECTED') {
     ElMessage.error(`商品已被驳回${reason ? '：' + reason : '，请按提示修改后重新提交'}`)
   } else if (status === 'PENDING_REVIEW') {
     ElMessage.warning(`商品已提交，等待人工复核${reason ? '：' + reason : '，复核通过后自动上架'}`)
@@ -452,6 +459,7 @@ async function saveProduct () {
     virtualDeliveryType: form.productType === 'VIRTUAL' ? form.virtualDeliveryType : 'NONE',
     autoDelivery: form.autoDelivery,
     virtualFileUrl: form.virtualFileUrl,
+    membershipDays: form.membershipDays,
     freightTemplateId: form.productType === 'PHYSICAL' ? form.freightTemplateId : null,
     weightGrams: form.weightGrams || 0,
     shipAddress: form.shipAddress,
@@ -497,8 +505,9 @@ async function doSubmit (row) {
 }
 
 async function doPublish (row) {
-  await sellerProductApi.publish(shopId.value, row.id)
-  ElMessage.success('已上架')
+  const res = await sellerProductApi.publish(shopId.value, row.id)
+  // 按实际状态提示：直接上架 / 转人工复核 / 自助修复被退回，不能一律说已上架
+  notifyProductSaved(res, false)
   await load()
 }
 
@@ -591,7 +600,6 @@ function cardKindOf (type) {
   if (type === 'REDEEM_CODE') return '兑换码'
   if (type === 'MEMBERSHIP') return '会员权益'
   if (type === 'DIGITAL_FILE') return '数字文件'
-  if (type === 'CUSTOM') return '虚拟内容'
   return '卡密'
 }
 
@@ -746,7 +754,7 @@ onUnmounted(() => {
           <template #default="{ row }">
             <div class="name">{{ row.name }}</div>
             <div class="mm-muted">
-              {{ row.productType === 'VIRTUAL' ? `虚拟 · ${row.virtualDeliveryType}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
+              {{ row.productType === 'VIRTUAL' ? `虚拟 · ${cardKindOf(row.virtualDeliveryType)}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
             </div>
           </template>
         </el-table-column>
@@ -797,7 +805,7 @@ onUnmounted(() => {
             <el-tag :type="statusMap[row.status]?.type" size="small">{{ statusMap[row.status]?.label || row.status }}</el-tag>
           </div>
           <div class="mm-muted product-meta">
-            {{ row.productType === 'VIRTUAL' ? `虚拟 · ${row.virtualDeliveryType}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
+            {{ row.productType === 'VIRTUAL' ? `虚拟 · ${cardKindOf(row.virtualDeliveryType)}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
           </div>
           <div v-for="s in row.skus" :key="s.id" class="sku-line">
             {{ s.skuCode }}：￥{{ s.price }}
@@ -922,18 +930,21 @@ onUnmounted(() => {
                   <el-option label="兑换码" value="REDEEM_CODE" />
                   <el-option label="数字文件" value="DIGITAL_FILE" />
                   <el-option label="会员权益" value="MEMBERSHIP" />
-                  <el-option label="自定义" value="CUSTOM" />
                 </el-select>
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="自动发货">
-                <el-switch v-model="form.autoDelivery" />
+              <el-form-item label="交付说明">
+                <span class="muted-text">虚拟商品支付成功后自动交付，无需手动发货</span>
               </el-form-item>
             </el-col>
           </el-row>
           <el-form-item v-if="form.virtualDeliveryType === 'DIGITAL_FILE'" label="文件标识">
-            <el-input v-model="form.virtualFileUrl" placeholder="对象存储 key（非公开直链）" />
+            <el-input v-model="form.virtualFileUrl" placeholder="私有存储 key，例如 course/lesson1.pdf；买家只能从订单鉴权下载" />
+          </el-form-item>
+          <el-form-item v-if="form.virtualDeliveryType === 'MEMBERSHIP'" label="会员有效天数">
+            <el-input-number v-model="form.membershipDays" :min="1" :max="3650" />
+            <span class="muted-text" style="margin-left: 8px">从支付成功开始计算，到期时间写入会员权益记录</span>
           </el-form-item>
         </template>
         <el-form-item label="商品描述">

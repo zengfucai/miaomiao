@@ -14,7 +14,17 @@ const router = useRouter()
 const route = useRoute()
 const pending = ref({})
 
+const canViewPending = computed(() => [
+  'admin:merchant:review', 'admin:shop:manage', 'admin:product:review',
+  'admin:finance:manage', 'admin:aftersale:manage', 'admin:order:manage'
+].some((p) => store.hasPermission(p)))
+
 async function loadPending () {
+  // 没有任何待办入口权限的岗位（如纯日志查看）不请求角标，避免无谓接口与 403
+  if (!canViewPending.value) {
+    pending.value = {}
+    return
+  }
   try {
     pending.value = await adminApi.pendingCounts() || {}
   } catch (e) {
@@ -56,6 +66,7 @@ const allGroups = [
       { label: '用户管理', path: '/admin/users', permission: 'admin:user:manage', icon: User },
       { label: '商家审核', path: '/admin/merchants', permission: 'admin:merchant:review', icon: Shop },
       { label: '异常清单', path: '/admin/exceptions', permission: 'admin:exception:manage', icon: Warning },
+      { label: '敏感词管理', path: '/admin/sensitive-words', permission: 'admin:sensitive-word:manage', icon: Warning },
       { label: '店铺管理', path: '/admin/shops', permission: 'admin:shop:manage', icon: Shop },
       { label: '商品审核', path: '/admin/products', permission: 'admin:product:review', icon: Goods },
       { label: '分类管理', path: '/admin/categories', permission: 'admin:category:manage', icon: Grid },

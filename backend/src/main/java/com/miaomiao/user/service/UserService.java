@@ -43,6 +43,8 @@ public class UserService {
     private final WalletMapper walletMapper;
     private final InvoiceService invoiceService;
     private final JdbcTemplate jdbcTemplate;
+    private final com.miaomiao.security.SessionTokenService sessionTokenService;
+    private final com.miaomiao.security.SessionRegistryService sessionRegistryService;
 
     // ------------------------------------------------------------------
     // 注册 / 登录
@@ -192,6 +194,8 @@ public class UserService {
             throw new BusinessException("新密码不能与原密码相同");
         }
         userMapper.updatePassword(userId, passwordEncoder.encode(req.getNewPassword()));
+        sessionTokenService.revokeUserTokens(userId);
+        sessionRegistryService.kickAllExcept(userId, "");
     }
 
     // ------------------------------------------------------------------
@@ -289,6 +293,8 @@ public class UserService {
             throw new BusinessException(403, "只有超级管理员可以重置超级管理员账号密码");
         }
         userMapper.updatePassword(targetUserId, passwordEncoder.encode(newPassword));
+        sessionTokenService.revokeUserTokens(targetUserId);
+        sessionRegistryService.kickAllExcept(targetUserId, "");
         auditService.record("USER_PASSWORD_RESET", "USER", targetUserId,
                 "管理员重置了用户密码", WebUtils.currentIp());
     }
@@ -312,11 +318,28 @@ public class UserService {
         if (ROLE_SUPER_ADMIN.equals(role.getCode())) {
             throw new BusinessException("超级管理员角色默认拥有全部平台权限，不可修改");
         }
-        roleMapper.deleteRolePermissions(roleId);
+        if ("MEMBER".equals(role.getScope())) {
+            throw new BusinessException("买家会员角色禁止配置后台权限");
+        }
+        Map<Long, String> permissionScopes = new HashMap<>();
+        for (var p : roleMapper.findAllPermissions()) {
+            permissionScopes.put(p.getId(), p.getScope());
+        }
+        Set<Long> unique = new LinkedHashSet<>();
         if (permissionIds != null) {
             for (Long pid : permissionIds) {
-                roleMapper.insertRolePermission(roleId, pid);
+                if (pid == null) continue;
+                String scope = permissionScopes.get(pid);
+                if (scope == null) throw new BusinessException("权限项不存在：" + pid);
+                if (!role.getScope().equals(scope)) {
+                    throw new BusinessException("角色范围 " + role.getScope() + " 不能授予 " + scope + " 范围权限（权限ID " + pid + "）");
+                }
+                unique.add(pid);
             }
+        }
+        roleMapper.deleteRolePermissions(roleId);
+        for (Long pid : unique) {
+            roleMapper.insertRolePermission(roleId, pid);
         }
         auditService.record("ROLE_PERMISSION_UPDATE", "ROLE", roleId,
                 "permissionIds=" + permissionIds, WebUtils.currentIp());
@@ -336,6 +359,8 @@ public class UserService {
             throw new BusinessException("账号当前不可用，请联系平台客服");
         }
         userMapper.updatePassword(user.getId(), passwordEncoder.encode(newPassword));
+        sessionTokenService.revokeUserTokens(user.getId());
+        sessionRegistryService.kickAllExcept(user.getId(), "");
         saveLoginLog(user.getId(), user.getUsername(), WebUtils.currentIp(), WebUtils.currentUserAgent(), true, "自助重置密码");
         auditService.record("USER_PASSWORD_FORGOT", "USER", user.getId(), "用户通过绑定手机号自助重置密码", WebUtils.currentIp());
     }

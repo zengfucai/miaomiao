@@ -59,7 +59,7 @@ function applyRolePreset (preset) {
 }
 
 const statusMap = {
-  PENDING: { label: '待审核', type: 'warning' },
+  PENDING: { label: '处理中', type: 'warning' },
   OPEN: { label: '营业中', type: 'success' },
   REJECTED: { label: '已驳回', type: 'danger' },
   SUSPENDED: { label: '已暂停', type: 'danger' },
@@ -225,6 +225,8 @@ onMounted(load)
           <el-button v-if="has('shop:product:manage')" type="primary" @click="router.push(`/merchant/shops/${shopId}/products`)">商品管理</el-button>
           <el-button v-if="has('shop:product:manage')" @click="router.push(`/merchant/shops/${shopId}/qa`)">商品问答</el-button>
           <el-button v-if="has('shop:setting:manage')" @click="router.push(`/merchant/shops/${shopId}/freight`)">运费模板</el-button>
+          <el-button v-if="has('shop:setting:manage')" @click="router.push(`/merchant/shops/${shopId}/reviews`)">评价管理</el-button>
+          <el-button v-if="has('shop:setting:manage')" @click="router.push(`/merchant/shops/${shopId}/coupons`)">优惠券</el-button>
           <el-button v-if="has('shop:order:manage') || has('shop:ship:manage')" @click="router.push(`/merchant/shops/${shopId}/orders`)">订单履约</el-button>
           <el-button v-if="has('shop:aftersale:manage')" @click="router.push(`/merchant/shops/${shopId}/aftersales`)">售后处理</el-button>
           <el-button v-if="has('shop:finance:view') || has('shop:finance:operate')" @click="router.push(`/merchant/shops/${shopId}/finance`)">财务结算</el-button>

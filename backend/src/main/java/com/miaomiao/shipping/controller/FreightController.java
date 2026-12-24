@@ -3,6 +3,7 @@ package com.miaomiao.shipping.controller;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.PublicApi;
+import com.miaomiao.shop.service.ShopAccessService;
 import com.miaomiao.shipping.dto.FreightTemplateRequest;
 import com.miaomiao.shipping.entity.FreightTemplate;
 import com.miaomiao.shipping.service.FreightService;
@@ -19,14 +20,17 @@ import java.util.Map;
 public class FreightController {
 
     private final FreightService freightService;
+    private final ShopAccessService shopAccess;
 
     @GetMapping("/api/shops/{shopId}/freight-templates")
     public ApiResponse<List<FreightTemplate>> list(@PathVariable Long shopId) {
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:product:manage");
         return ApiResponse.ok(freightService.listTemplates(AuthContext.currentUserId(), shopId));
     }
 
     @GetMapping("/api/shops/{shopId}/freight-templates/{id}")
     public ApiResponse<FreightTemplate> detail(@PathVariable Long shopId, @PathVariable Long id) {
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:product:manage");
         return ApiResponse.ok(freightService.getTemplate(AuthContext.currentUserId(), shopId, id));
     }
 

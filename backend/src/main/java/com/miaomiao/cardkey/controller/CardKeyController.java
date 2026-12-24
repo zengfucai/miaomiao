@@ -28,10 +28,24 @@ public class CardKeyController {
                                                  @PathVariable Long skuId,
                                                  @RequestParam(required = false) String status,
                                                  @RequestParam(defaultValue = "1") int page,
-                                                 @RequestParam(defaultValue = "20") int size) {
+                                                 @RequestParam(defaultValue = "20") int size,
+                                                 @RequestParam(defaultValue = "false") boolean reveal) {
         requireShopSpu(shopId, spuId);
-        shopAccess.requireShopAccess(AuthContext.currentUserId(), shopId);
-        return ApiResponse.ok(cardKeyService.listCards(spuId, skuId, status, page, size));
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:product:manage");
+        Map<String, Object> result = cardKeyService.listCards(spuId, skuId, status, page, size);
+        if (!reveal && result.get("list") instanceof List<?> rows) {
+            for (Object o : rows) {
+                if (o instanceof com.miaomiao.cardkey.entity.CardKey card && card.getCardContent() != null) {
+                    card.setCardContent(mask(card.getCardContent()));
+                }
+            }
+        }
+        return ApiResponse.ok(result);
+    }
+
+    private String mask(String content) {
+        if (content.length() <= 6) return "******";
+        return content.substring(0, 3) + "******" + content.substring(content.length() - 3);
     }
 
     @PostMapping("/import")

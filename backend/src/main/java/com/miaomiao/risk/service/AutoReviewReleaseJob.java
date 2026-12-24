@@ -27,9 +27,9 @@ public class AutoReviewReleaseJob {
                   AND ((SELECT COUNT(*) FROM product_spu p WHERE p.shop_id = s.id AND p.approved = 1) >= 3
                        OR (SELECT COUNT(*) FROM product_spu p WHERE p.shop_id = s.id AND p.approved = 1
                                  AND p.product_type = 'VIRTUAL') >= 1)
-                  AND NOT EXISTS (SELECT 1 FROM merchant_violation v
-                                  WHERE v.shop_id = s.id AND v.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-                                    AND v.level IN ('HIGH','CRITICAL'))
+                  AND NOT EXISTS (SELECT 1 FROM product_spu p
+                                  WHERE p.shop_id = s.id AND p.status IN ('REJECTED','FROZEN')
+                                    AND p.updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY))
                   AND NOT EXISTS (SELECT 1 FROM aftersale a
                                   WHERE a.shop_id = s.id AND a.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
                                     AND a.status IN ('PENDING','WAIT_RETURN','RETURNED','PLATFORM'))

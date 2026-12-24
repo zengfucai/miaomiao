@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 审核自动化后的平台监管中枢：敏感词、异常清单、违规记录、处置通知、举报与申诉。
@@ -28,27 +29,21 @@ public class RiskService {
     /** 命中后需要人工核实的举报类型 */
     private static final List<String> HIGH_RISK_REPORT_REASONS = List.of(
             "违禁品", "诈骗", "假货", "假冒", "毒品", "色情", "假币", "枪支");
-    private static final List<String> FALLBACK_WORDS = List.of(
-            "违禁", "毒品", "冰毒", "海洛因", "大麻", "枪支", "弹药", "炸药", "雷管", "仿真枪",
-            "管制刀具", "假币", "假钞", "假证", "办证", "代开发票", "赌博", "博彩", "洗钱", "诈骗",
-            "传销", "淫秽", "色情", "招嫖", "卖淫", "裸聊", "迷药", "窃听器", "黑客", "木马",
-            "刷单", "代孕", "器官买卖", "高利贷", "处方药");
+    private static final long WORD_CACHE_MILLIS = 30_000L;
+    private static final String WORD_LIB_UNAVAILABLE = "敏感词库未配置或暂不可用，内容暂不能发布";
 
     private final JdbcTemplate jdbc;
     private final ShopAccessService shopAccess;
 
+    private volatile List<String> wordCache = List.of();
+    private volatile long wordCacheAt = 0L;
+
     // ------------------------------------------------------------------
-    // 敏感词
+    // 敏感词（数据库 sensitive_word 为唯一词库）
     // ------------------------------------------------------------------
 
     public String sensitiveHit(String... texts) {
-        List<String> words = new ArrayList<>(FALLBACK_WORDS);
-        try {
-            words.addAll(jdbc.queryForList(
-                    "SELECT word FROM sensitive_word WHERE enabled = 1", String.class));
-        } catch (Exception ignored) {
-            // 表未就绪时退回内置词库，保证审核链路不中断
-        }
+        List<String> words = activeWords();
         for (String text : texts) {
             if (text == null || text.isBlank()) continue;
             for (String word : words) {
@@ -58,6 +53,204 @@ public class RiskService {
             }
         }
         return null;
+    }
+
+    public void refreshSensitiveWordCache() {
+        wordCacheAt = 0L;
+        wordCache = List.of();
+    }
+
+    private List<String> activeWords() {
+        long now = System.currentTimeMillis();
+        if (now - wordCacheAt < WORD_CACHE_MILLIS && !wordCache.isEmpty()) {
+            return wordCache;
+        }
+        try {
+            List<String> words = jdbc.queryForList(
+                    "SELECT word FROM sensitive_word WHERE enabled = 1 ORDER BY id", String.class);
+            if (words == null || words.isEmpty()) {
+                flagWordLibraryProblem("敏感词库为空，所有商品/店铺/问答/聊天内容将被临时拦截，请管理员在「敏感词管理」中新增或启用词条。");
+                return List.of(WORD_LIB_UNAVAILABLE);
+            }
+            wordCache = List.copyOf(words);
+            wordCacheAt = now;
+            return wordCache;
+        } catch (Exception e) {
+            log.error("敏感词库查询失败，已临时拦截内容发布", e);
+            flagWordLibraryProblem("敏感词库查询失败：" + e.getMessage() + "；内容发布已临时拦截，请检查数据库。");
+            return List.of(WORD_LIB_UNAVAILABLE);
+        }
+    }
+
+    private void flagWordLibraryProblem(String detail) {
+        try {
+            Long open = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM risk_exception WHERE type = 'SENSITIVE_WORD' AND status = 'OPEN'",
+                    Long.class);
+            if (open != null && open > 0) return;
+            recordException("SENSITIVE_WORD", "HIGH", "敏感词库不可用", detail, "SYSTEM", null, null);
+        } catch (Exception e) {
+            log.error("记录敏感词库异常失败: {}", e.getMessage());
+        }
+    }
+
+    public PageResult<Map<String, Object>> listSensitiveWords(String keyword, String category,
+                                                              Boolean enabled, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        List<Object> args = new ArrayList<>();
+        if (keyword != null && !keyword.isBlank()) {
+            where.append(" AND word LIKE ?");
+            args.add("%" + keyword.trim() + "%");
+        }
+        if (category != null && !category.isBlank()) {
+            where.append(" AND category = ?");
+            args.add(category.trim().toUpperCase());
+        }
+        if (enabled != null) {
+            where.append(" AND enabled = ?");
+            args.add(enabled ? 1 : 0);
+        }
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM sensitive_word" + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add((safePage - 1) * safeSize);
+        pageArgs.add(safeSize);
+        List<Map<String, Object>> list = jdbc.queryForList("""
+                SELECT id, word, category, enabled, created_at AS createdAt
+                FROM sensitive_word
+                """ + where + " ORDER BY id DESC LIMIT ?, ?", pageArgs.toArray());
+        return new PageResult<>(list, total == null ? 0 : total, safePage, safeSize);
+    }
+
+    @Transactional
+    public Map<String, Object> createSensitiveWord(Long adminId, String word, String category) {
+        String w = normalizeWord(word);
+        String cat = normalizeCategory(category);
+        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM sensitive_word WHERE word = ?", Integer.class, w);
+        if (exists != null && exists > 0) throw new BusinessException("该敏感词已存在");
+        jdbc.update("INSERT INTO sensitive_word(word, category, enabled) VALUES(?, ?, 1)", w, cat);
+        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        auditWord(adminId, "SENSITIVE_WORD_CREATE", id, null, w + "/" + cat);
+        refreshSensitiveWordCache();
+        resolveWordLibraryProblem(adminId);
+        return Map.of("id", id, "word", w, "category", cat, "enabled", true);
+    }
+
+    @Transactional
+    public void updateSensitiveWord(Long adminId, Long id, String word, String category, Boolean enabled) {
+        Map<String, Object> old = requireWord(id);
+        String w = word == null || word.isBlank() ? str(old.get("word")) : normalizeWord(word);
+        String cat = category == null || category.isBlank() ? str(old.get("category")) : normalizeCategory(category);
+        boolean en = enabled == null ? ((Number) old.get("enabled")).intValue() == 1 : enabled;
+        Integer dup = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sensitive_word WHERE word = ? AND id <> ?", Integer.class, w, id);
+        if (dup != null && dup > 0) throw new BusinessException("该敏感词已存在");
+        jdbc.update("UPDATE sensitive_word SET word = ?, category = ?, enabled = ? WHERE id = ?",
+                w, cat, en ? 1 : 0, id);
+        auditWord(adminId, "SENSITIVE_WORD_UPDATE", id,
+                str(old.get("word")) + "/" + str(old.get("category")) + "/" + old.get("enabled"),
+                w + "/" + cat + "/" + (en ? 1 : 0));
+        refreshSensitiveWordCache();
+    }
+
+    @Transactional
+    public void deleteSensitiveWord(Long adminId, Long id) {
+        Map<String, Object> old = requireWord(id);
+        jdbc.update("DELETE FROM sensitive_word WHERE id = ?", id);
+        auditWord(adminId, "SENSITIVE_WORD_DELETE", id, str(old.get("word")), null);
+        refreshSensitiveWordCache();
+        Long remain = jdbc.queryForObject("SELECT COUNT(*) FROM sensitive_word WHERE enabled = 1", Long.class);
+        if (remain == null || remain == 0) {
+            flagWordLibraryProblem("敏感词库已无启用词条，内容发布已被临时拦截。");
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> importSensitiveWords(Long adminId, String content, String category) {
+        if (content == null || content.isBlank()) throw new BusinessException("请粘贴要导入的敏感词");
+        String cat = normalizeCategory(category);
+        String[] parts = content.split("[\\r\\n,，、;；]+");
+        int total = 0, imported = 0, skipped = 0;
+        List<String> errors = new ArrayList<>();
+        for (String part : parts) {
+            String w = part == null ? "" : part.trim();
+            if (w.isEmpty()) continue;
+            total++;
+            if (w.length() > 30) {
+                skipped++;
+                if (errors.size() < 10) errors.add(w + "（超过30字）");
+                continue;
+            }
+            int n = jdbc.update("INSERT IGNORE INTO sensitive_word(word, category, enabled) VALUES(?, ?, 1)", w, cat);
+            if (n > 0) imported++; else skipped++;
+        }
+        auditWord(adminId, "SENSITIVE_WORD_IMPORT", null, null,
+                "total=" + total + ", imported=" + imported + ", skipped=" + skipped);
+        refreshSensitiveWordCache();
+        resolveWordLibraryProblem(adminId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", total);
+        result.put("imported", imported);
+        result.put("skipped", skipped);
+        result.put("errors", errors);
+        return result;
+    }
+
+    public Map<String, Object> testSensitiveWords(String text) {
+        String hit = sensitiveHit(text);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("hit", hit);
+        result.put("matched", hit != null);
+        if (hit != null) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT id, word, category, enabled FROM sensitive_word WHERE word = ? LIMIT 1", hit);
+            result.put("word", rows.isEmpty() ? null : rows.get(0));
+        }
+        return result;
+    }
+
+    private Map<String, Object> requireWord(Long id) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, word, category, enabled FROM sensitive_word WHERE id = ?", id);
+        if (rows.isEmpty()) throw new BusinessException("敏感词不存在");
+        return rows.get(0);
+    }
+
+    private String normalizeWord(String word) {
+        String w = word == null ? "" : word.trim();
+        if (w.isEmpty()) throw new BusinessException("敏感词不能为空");
+        if (w.length() > 30) throw new BusinessException("单个敏感词不能超过 30 个字");
+        return w;
+    }
+
+    private String normalizeCategory(String category) {
+        String c = category == null || category.isBlank() ? "GENERAL" : category.trim().toUpperCase();
+        if (!Set.of("GENERAL", "PROHIBITED", "RESTRICTED").contains(c)) {
+            throw new BusinessException("敏感词分类只能为 GENERAL / PROHIBITED / RESTRICTED");
+        }
+        return c;
+    }
+
+    private void auditWord(Long adminId, String action, Long id, String before, String after) {
+        try {
+            jdbc.update("""
+                    INSERT INTO audit_log(operator_id, action, target_type, target_id, detail, before_value, after_value)
+                    VALUES(?, ?, 'SENSITIVE_WORD', ?, ?, ?, ?)
+                    """, adminId, action, id == null ? "0" : String.valueOf(id), action, before, after);
+        } catch (Exception e) {
+            log.warn("敏感词操作日志写入失败: {}", e.getMessage());
+        }
+    }
+
+    private void resolveWordLibraryProblem(Long adminId) {
+        try {
+            jdbc.update("""
+                    UPDATE risk_exception SET status = 'RESOLVED', action = 'RESOLVE', resolution = ?,
+                           handled_by = ?, handled_at = NOW()
+                    WHERE type = 'SENSITIVE_WORD' AND status = 'OPEN'
+                    """, "敏感词库已恢复可用", adminId);
+        } catch (Exception ignored) { }
     }
 
     // ------------------------------------------------------------------
@@ -86,7 +279,8 @@ public class RiskService {
                 INSERT INTO merchant_violation(shop_id, type, target_type, target_id, reason)
                 VALUES(?, ?, 'PRODUCT', ?, ?)
                 """, shopId, type, targetId, detail);
-        jdbc.update("UPDATE shop SET violation_count = violation_count + 1 WHERE id = ?", shopId);
+        // 违规后降回观察期，重新累计自动上架资格
+        jdbc.update("UPDATE shop SET violation_count = violation_count + 1, auto_review_enabled = 0, observation_started_at = NOW() WHERE id = ?", shopId);
         Integer onSale = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM product_spu WHERE shop_id = ? AND status = 'ON_SALE'", Integer.class, shopId);
         Long limit = jdbc.query("SELECT listing_limit FROM shop WHERE id = ?",
@@ -151,29 +345,47 @@ public class RiskService {
 
     @Transactional
     public void resolveException(Long adminId, Long id, String action, String remark) {
-        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM risk_exception WHERE id = ?", id);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM risk_exception WHERE id = ?", id);
+        if (rows.isEmpty()) throw new BusinessException(404, "异常记录不存在");
+        Map<String, Object> row = rows.get(0);
+        if (!"OPEN".equals(str(row.get("status")))) {
+            throw new BusinessException(409, "该异常已处理，请勿重复操作");
+        }
         String targetType = str(row.get("target_type"));
         Long targetId = longOf(row.get("target_id"));
         Long shopId = longOf(row.get("shop_id"));
         boolean appeal = "APPEAL".equals(str(row.get("type")));
         String act = action == null ? "RESOLVE" : action.trim().toUpperCase();
         if ("PRODUCT".equals(targetType) && targetId != null) {
+            Map<String, Object> product = jdbc.queryForMap(
+                    "SELECT shop_id, status FROM product_spu WHERE id = ?", targetId);
+            if (shopId == null) shopId = longOf(product.get("shop_id"));
+            if (!shopId.equals(longOf(product.get("shop_id")))) {
+                throw new BusinessException(409, "异常记录与商品归属店铺不一致，已阻止操作");
+            }
             if ("DELIST".equals(act) || "REJECT".equals(act)) {
                 freezeProduct(targetId, "管理员依据异常清单下架：" + safeRemark(remark));
                 recordViolation(shopId, "ADMIN_DELIST", safeRemark(remark), targetId);
             } else if ("RESTORE".equals(act)) {
-                restoreProduct(targetId);
-                notifyShop(shopId, "商品已恢复", "你被拦截的商品已通过核查，现已恢复销售。", "PRODUCT", targetId);
+                if (restoreProduct(targetId)) {
+                    notifyShop(shopId, "商品已恢复", "你被拦截的商品已通过核查，现已恢复销售。", "PRODUCT", targetId);
+                }
+            } else {
+                throw new BusinessException("商品异常仅支持下架/维持驳回或恢复上架");
             }
         }
         if ("SHOP".equals(targetType) && shopId != null && "RESTORE".equals(act)) {
             Shop shop = shopAccess.requireShop(shopId);
-            jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ?", shopId);
+            if (!"SUSPENDED".equals(shop.getStatus()) && !"CLOSED".equals(shop.getStatus())) {
+                throw new BusinessException("店铺当前状态为「" + shop.getStatus() + "」，无需恢复");
+            }
+            jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status IN ('SUSPENDED','CLOSED')", shopId);
             logShopStatus(shopId, shop.getStatus(), "OPEN", "异常核查通过恢复营业：" + safeRemark(remark), adminId);
             notifyShop(shopId, "店铺已恢复营业", "平台已完成核查，你的店铺恢复正常营业。", "SHOP", shopId);
         }
         if ("SHOP".equals(targetType) && shopId != null && "CLOSE".equals(act)) {
             Shop shop = shopAccess.requireShop(shopId);
+            if ("CLOSED".equals(shop.getStatus())) throw new BusinessException("店铺已关闭，请勿重复操作");
             jdbc.update("UPDATE shop SET status = 'CLOSED' WHERE id = ?", shopId);
             logShopStatus(shopId, shop.getStatus(), "CLOSED", safeRemark(remark), adminId);
             notifyShop(shopId, "店铺已关闭", "平台依据核查结果关闭店铺：" + safeRemark(remark), "SHOP", shopId);
@@ -186,10 +398,11 @@ public class RiskService {
                         targetType, targetId);
             }
         }
-        jdbc.update("""
+        int changed = jdbc.update("""
                 UPDATE risk_exception SET status = 'RESOLVED', action = ?, resolution = ?,
-                       handled_by = ?, handled_at = NOW() WHERE id = ?
+                       handled_by = ?, handled_at = NOW() WHERE id = ? AND status = 'OPEN'
                 """, act, safeRemark(remark), adminId, id);
+        if (changed != 1) throw new BusinessException(409, "异常已被其他管理员处理，请刷新");
     }
 
     /** 系统拦截页直接处理申诉时，同步关闭商家申诉单，避免申诉页仍显示待处理。 */
@@ -255,26 +468,35 @@ public class RiskService {
     // ------------------------------------------------------------------
 
     public void freezeProduct(Long spuId, String reason) {
-        jdbc.update("""
+        int changed = jdbc.update("""
                 UPDATE product_spu
-                SET status_before_freeze = CASE WHEN status IN ('ON_SALE','OFF_SALE') THEN status ELSE status_before_freeze END,
+                SET status_before_freeze = status,
                     status = 'FROZEN', approved = 0, reject_reason = ?
-                WHERE id = ? AND status <> 'FROZEN'
+                WHERE id = ? AND status IN ('ON_SALE','OFF_SALE','APPROVED')
                 """, reason, spuId);
+        if (changed == 0) {
+            throw new BusinessException("商品当前状态不能冻结（草稿/待审/已冻结均不可重复冻结）");
+        }
         insertReview(spuId, "FREEZE", reason);
         Long shopId = jdbc.query("SELECT shop_id FROM product_spu WHERE id = ?",
                 rs -> rs.next() ? rs.getLong(1) : null, spuId);
         notifyShop(shopId, "商品被平台下架", "商品因「" + reason + "」已被强制下架，可在商家端提交申诉。", "PRODUCT", spuId);
     }
 
-    public void restoreProduct(Long spuId) {
-        jdbc.update("""
+    /** 严格恢复到冻结前状态；冻结前不是在售的（草稿/待审/驳回）绝不恢复为在售 */
+    public boolean restoreProduct(Long spuId) {
+        int changed = jdbc.update("""
                 UPDATE product_spu
-                SET status = CASE WHEN status_before_freeze = 'OFF_SALE' THEN 'OFF_SALE' ELSE 'ON_SALE' END,
-                    approved = 1, stock_auto_off = 0, reject_reason = NULL
+                SET status = CASE WHEN status_before_freeze = 'ON_SALE' THEN 'ON_SALE'
+                                  WHEN status_before_freeze = 'OFF_SALE' THEN 'OFF_SALE'
+                                  ELSE 'OFF_SALE' END,
+                    approved = CASE WHEN status_before_freeze IN ('ON_SALE','OFF_SALE') THEN 1 ELSE 0 END,
+                    stock_auto_off = 0, reject_reason = NULL
                 WHERE id = ? AND status = 'FROZEN'
                 """, spuId);
+        if (changed == 0) return false;
         insertReview(spuId, "UNFREEZE", "平台恢复商品");
+        return true;
     }
 
     private void insertReview(Long spuId, String action, String reason) {
@@ -386,6 +608,21 @@ public class RiskService {
         }
         String type = targetType == null ? "SHOP" : targetType.trim().toUpperCase();
         Long target = targetId == null ? shopId : targetId;
+        if ("PRODUCT".equals(type)) {
+            Long owner = jdbc.queryForObject("SELECT shop_id FROM product_spu WHERE id = ?", Long.class, target);
+            if (owner == null || !owner.equals(shopId)) throw new BusinessException("商品不属于当前店铺");
+        } else if ("SHOP".equals(type) && !shopId.equals(target)) {
+            throw new BusinessException("店铺申诉对象不匹配");
+        } else if (!"SHOP".equals(type) && !"PRODUCT".equals(type)) {
+            throw new BusinessException("申诉对象仅支持商品或店铺");
+        }
+        Integer pending = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM merchant_appeal
+                WHERE shop_id = ? AND target_type = ? AND target_id = ? AND status = 'PENDING'
+                """, Integer.class, shopId, type, target);
+        if (pending != null && pending > 0) {
+            throw new BusinessException(409, "该对象已有待处理申诉，请等待平台处理");
+        }
         jdbc.update("""
                 INSERT INTO merchant_appeal(shop_id, target_type, target_id, reason, status)
                 VALUES(?, ?, ?, ?, 'PENDING')
@@ -422,15 +659,19 @@ public class RiskService {
         Long targetId = longOf(row.get("target_id"));
         Long shopId = longOf(row.get("shop_id"));
         String status = approve ? "APPROVED" : "REJECTED";
-        jdbc.update("""
-                UPDATE merchant_appeal SET status = ?, result = ?, handled_by = ?, handled_at = NOW() WHERE id = ?
+        int changed = jdbc.update("""
+                UPDATE merchant_appeal SET status = ?, result = ?, handled_by = ?, handled_at = NOW()
+                WHERE id = ? AND status = 'PENDING'
                 """, status, remark, adminId, id);
+        if (changed != 1) throw new BusinessException(409, "该申诉已被其他管理员处理，请刷新");
         if (approve) {
             if ("PRODUCT".equals(targetType) && targetId != null) restoreProduct(targetId);
             if ("SHOP".equals(targetType) && shopId != null) {
                 Shop shop = shopAccess.requireShop(shopId);
-                jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ?", shopId);
-                logShopStatus(shopId, shop.getStatus(), "OPEN", "申诉通过恢复营业：" + remark, adminId);
+                if ("SUSPENDED".equals(shop.getStatus()) || "CLOSED".equals(shop.getStatus())) {
+                    jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status IN ('SUSPENDED','CLOSED')", shopId);
+                    logShopStatus(shopId, shop.getStatus(), "OPEN", "申诉通过恢复营业：" + remark, adminId);
+                }
             }
         }
         notifyShop(shopId, "申诉处理结果", (approve ? "申诉通过：" : "申诉未通过：") + remark,

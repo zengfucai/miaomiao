@@ -19,7 +19,7 @@ spring:
 
 miaomiao:
   cors:
-    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,https://*.zengyu6239.cc.cd}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
   init:
     admin-username: ${MM_ADMIN_USERNAME:}
     admin-password: ${MM_ADMIN_PASSWORD:}

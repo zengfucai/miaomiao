@@ -55,7 +55,7 @@ public class AftersaleService {
     private static final Set<String> ACTIVE_STATUS = Set.of("PENDING", "WAIT_RETURN", "RETURNED", "REJECTED", "PLATFORM");
     /** 售后处理时限：商家 48 小时未处理转平台，平台 24 小时未裁决自动退款，退货签收 48 小时自动退款 */
     private static final int MERCHANT_TIMEOUT_HOURS = 48;
-    private static final int PLATFORM_TIMEOUT_HOURS = 24;
+    private static final int PLATFORM_TIMEOUT_HOURS = 48;
     private static final int RETURN_TIMEOUT_HOURS = 48;
     private static final BigDecimal AUTO_REFUND_LIMIT = new BigDecimal("20");
 
@@ -326,6 +326,7 @@ public class AftersaleService {
             }
             log(id, "PENDING", "REFUNDED", "MERCHANT", userId, "商家同意仅退款" + suffix(remark));
             doRefundEffects(a, "MERCHANT", userId, "REFUND_ONLY", "商家同意仅退款" + suffix(remark));
+            financeService.onAfterSaleClosed(a.getSubOrderId());
         } else {
             if (mapper.merchantTransition(id, "PENDING", "WAIT_RETURN", remark) != 1) {
                 throw new BusinessException(409, "售后状态已变更，请刷新后重试");
@@ -453,6 +454,7 @@ public class AftersaleService {
             }
             log(id, fromStatus, "REFUNDED", "PLATFORM", adminId, "平台介入支持买家退款：" + remark);
             doRefundEffects(a, "PLATFORM", adminId, "PLATFORM", "平台介入裁定退款：" + remark);
+            financeService.onAfterSaleClosed(a.getSubOrderId());
         }
         return findViewById(id);
     }
@@ -472,7 +474,7 @@ public class AftersaleService {
         rr.setUserId(a.getUserId());
         rr.setAmount(amount);
         rr.setType(refundType);
-        rr.setChannel("MOCK");
+        rr.setChannel("WALLET");
         rr.setStatus("SUCCESS");
         rr.setOperatorType(operatorType);
         rr.setOperatorId(operatorId);
@@ -682,7 +684,7 @@ public class AftersaleService {
         }
     }
 
-    /** 售后超时自动处理：商家 48h 转平台、平台 24h 自动退款、退货签收 48h 自动退款；查询列表时也会即时判定 */
+    /** 售后超时自动处理：商家 48h 转平台、平台 48h 自动裁决、退货寄出后 48h 自动处理、驳回/待退货超时自动关闭；查询列表时也会即时判定 */
     @Scheduled(fixedDelay = 300_000, initialDelay = 30_000)
     @Transactional
     public void autoHandleTimeout() {
@@ -704,16 +706,27 @@ public class AftersaleService {
             }
         }
         List<Long> platformIds = jdbcTemplate.queryForList("""
-                SELECT id FROM aftersale WHERE status = 'PLATFORM' AND updated_at < ?
+                SELECT id FROM aftersale WHERE status = 'PLATFORM' AND platform_time IS NOT NULL
+                  AND platform_time < ?
                 """, Long.class, now.minusHours(PLATFORM_TIMEOUT_HOURS));
         for (Long id : platformIds) {
             AfterSale a = mapper.lockById(id);
-            if (a == null || !"PLATFORM".equals(a.getStatus()) || "EXCHANGE".equals(a.getType())) continue;
-            String why = "平台超过 " + PLATFORM_TIMEOUT_HOURS + " 小时未裁决，系统自动支持买家退款";
-            if (mapper.platformResolve(id, "REFUNDED", "APPROVE", why, 0L, now) == 1) {
-                log(id, "PLATFORM", "REFUNDED", "SYSTEM", 0L, why);
-                doRefundEffects(a, "SYSTEM", 0L, "PLATFORM", "平台超时自动退款");
-                notifyUser(a.getUserId(), "平台超时自动退款", "售后单 " + a.getAfterSaleNo() + " 已自动退款。", "AFTERSALE", id);
+            if (a == null || !"PLATFORM".equals(a.getStatus())) continue;
+            String why = "平台超过 " + PLATFORM_TIMEOUT_HOURS + " 小时未裁决，系统自动支持买家";
+            if ("EXCHANGE".equals(a.getType())) {
+                String exchangeWhy = why + "换货，请按商家地址寄回商品";
+                if (mapper.platformResolve(id, "WAIT_RETURN", "APPROVE", exchangeWhy, 0L, now) == 1) {
+                    log(id, "PLATFORM", "WAIT_RETURN", "SYSTEM", 0L, exchangeWhy);
+                    notifyUser(a.getUserId(), "平台超时支持换货", "售后单 " + a.getAfterSaleNo() + " 已自动通过换货，请寄回商品。", "AFTERSALE", id);
+                    notifyShop(a.getShopId(), "换货超时自动通过", "售后单 " + a.getAfterSaleNo() + " 平台超时未裁决，已自动通过换货。", "AFTERSALE", id);
+                }
+            } else {
+                String refundWhy = why + "退款";
+                if (mapper.platformResolve(id, "REFUNDED", "APPROVE", refundWhy, 0L, now) == 1) {
+                    log(id, "PLATFORM", "REFUNDED", "SYSTEM", 0L, refundWhy);
+                    doRefundEffects(a, "SYSTEM", 0L, "PLATFORM", "平台超时自动退款");
+                    notifyUser(a.getUserId(), "平台超时自动退款", "售后单 " + a.getAfterSaleNo() + " 已自动退款。", "AFTERSALE", id);
+                }
             }
         }
         List<Long> returnedIds = jdbcTemplate.queryForList("""
@@ -724,14 +737,41 @@ public class AftersaleService {
         for (Long id : returnedIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"RETURNED".equals(a.getStatus())) continue;
-            String why = "退货物流签收超过 " + RETURN_TIMEOUT_HOURS + " 小时商家未处理，系统自动退款";
+            String why = "退货寄出后超过 " + RETURN_TIMEOUT_HOURS + " 小时商家未处理，系统自动退款";
             if (mapper.markRefunded(id, now) == 1) {
                 log(id, "RETURNED", "REFUNDED", "SYSTEM", 0L, why);
                 doRefundEffects(a, "SYSTEM", 0L, "RETURN_REFUND", "退货签收超时自动退款");
                 notifyUser(a.getUserId(), "退货超时已自动退款", "售后单 " + a.getAfterSaleNo() + " 已自动退款。", "AFTERSALE", id);
                 notifyShop(a.getShopId(), "退货超时已自动退款",
-                        "售后单 " + a.getAfterSaleNo() + " 签收后超过 " + RETURN_TIMEOUT_HOURS + " 小时未处理，系统已自动退款。",
+                        "售后单 " + a.getAfterSaleNo() + " 退货寄出后超过 " + RETURN_TIMEOUT_HOURS + " 小时未处理，系统已自动退款。",
                         "AFTERSALE", id);
+            }
+        }
+        // 商家已驳回超过 48h 买家未申请平台介入，自动关闭；待退货超过 7 天未寄出，自动关闭
+        List<Long> rejectedIds = jdbcTemplate.queryForList(
+                "SELECT id FROM aftersale WHERE status = 'REJECTED' AND updated_at < ?",
+                Long.class, now.minusHours(48));
+        for (Long id : rejectedIds) {
+            AfterSale a = mapper.lockById(id);
+            if (a == null || !"REJECTED".equals(a.getStatus())) continue;
+            if (mapper.closeByTimeout(id, "REJECTED", now.minusHours(48),
+                    "商家驳回后超过 48 小时买家未申请平台介入，系统自动关闭") == 1) {
+                log(id, "REJECTED", "CANCELLED", "SYSTEM", 0L, "驳回后超时自动关闭");
+                notifyUser(a.getUserId(), "售后已自动关闭",
+                        "售后单 " + a.getAfterSaleNo() + " 商家驳回后 48 小时内未申请平台介入，已自动关闭。", "AFTERSALE", id);
+            }
+        }
+        List<Long> waitReturnIds = jdbcTemplate.queryForList(
+                "SELECT id FROM aftersale WHERE status = 'WAIT_RETURN' AND updated_at < ?",
+                Long.class, now.minusDays(7));
+        for (Long id : waitReturnIds) {
+            AfterSale a = mapper.lockById(id);
+            if (a == null || !"WAIT_RETURN".equals(a.getStatus())) continue;
+            if (mapper.closeByTimeout(id, "WAIT_RETURN", now.minusDays(7),
+                    "待买家退货超过 7 天未寄出，系统自动关闭") == 1) {
+                log(id, "WAIT_RETURN", "CANCELLED", "SYSTEM", 0L, "待退货超时自动关闭");
+                notifyUser(a.getUserId(), "售后已自动关闭",
+                        "售后单 " + a.getAfterSaleNo() + " 超过 7 天未寄回商品，已自动关闭。", "AFTERSALE", id);
             }
         }
         try {

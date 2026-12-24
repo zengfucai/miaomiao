@@ -83,6 +83,13 @@ public class OrderController {
                 : (invoices.stream().anyMatch(r -> "ISSUED".equals(String.valueOf(r.get("status")))) ? "ISSUED" : "PENDING"));
     }
 
+    /** 数字文件：仅订单买家本人可申请 5 分钟临时下载令牌，原始存储标识不下发 */
+    @GetMapping("/{id}/items/{itemId}/digital-file")
+    public ApiResponse<Map<String, Object>> digitalFile(@PathVariable Long id, @PathVariable Long itemId) {
+        return ApiResponse.ok(fulfillmentService.createDigitalFileDownload(
+                AuthContext.currentUserId(), id, itemId));
+    }
+
     /** 发票查看/下载：返回可打印的发票 HTML，买家可另存为 PDF */
     @GetMapping(value = "/{id}/invoice/{invoiceId}/view", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<byte[]> viewInvoice(@PathVariable Long id, @PathVariable Long invoiceId,

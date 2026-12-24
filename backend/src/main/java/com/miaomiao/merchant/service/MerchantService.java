@@ -17,6 +17,7 @@ import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.shop.mapper.ShopMapper;
 import com.miaomiao.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MerchantService {
@@ -112,46 +114,7 @@ public class MerchantService {
 
         userService.grantRole(userId, UserService.ROLE_MERCHANT, "MEMBER");
 
-        Shop shop = new Shop();
-        shop.setMerchantId(merchant.getId());
-        shop.setShopName(shopName);
-        shop.setLogoUrl(shopLogo);
-        shop.setShopType("THIRD_PARTY");
-        shop.setStatus("OPEN");
-        shop.setAutoReviewEnabled(false);
-        shop.setObservationStartedAt(LocalDateTime.now());
-        shop.setViolationCount(0);
-        shopMapper.insert(shop);
-
-        Long ownerRoleId = jdbcTemplate.queryForObject(
-                "SELECT id FROM sys_role WHERE code = 'SHOP_OWNER' LIMIT 1", Long.class);
-        jdbcTemplate.update("""
-                INSERT INTO shop_staff(shop_id, user_id, role_id, title, status, invited_by)
-                VALUES(?, ?, ?, '店铺负责人', 'ACTIVE', ?)
-                """, shop.getId(), userId, ownerRoleId, userId);
-
-        // 首店默认包邮模板，发布实体商品时不用先建模板
-        if (freightMapper.findTemplatesByShop(shop.getId()).isEmpty()) {
-            FreightTemplate t = new FreightTemplate();
-            t.setShopId(shop.getId());
-            t.setName("默认包邮模板");
-            t.setChargeType("PIECE");
-            t.setFreeEnabled(true);
-            t.setFreeAmount(BigDecimal.ZERO);
-            t.setStatus("ACTIVE");
-            freightMapper.insertTemplate(t);
-            FreightRule rule = new FreightRule();
-            rule.setTemplateId(t.getId());
-            rule.setRegionCodes("ALL");
-            rule.setFirstUnit(1);
-            rule.setFirstPrice(BigDecimal.ZERO);
-            rule.setAdditionalUnit(1);
-            rule.setAdditionalPrice(BigDecimal.ZERO);
-            rule.setFreeEnabled(true);
-            rule.setSort(0);
-            freightMapper.insertRule(rule);
-        }
-
+        Shop shop = autoOpenShop(merchant, userId, shopName, shopLogo);
         riskService.notifyUser(userId, "入驻已自动通过，店铺已开通",
                 "系统预审已通过，「" + shopName + "」已自动开店，现在就可以发布商品开始销售。",
                 "SHOP", shop.getId());
@@ -241,13 +204,102 @@ public class MerchantService {
         merchantMapper.insert(merchant);
 
         userService.grantRole(app.getUserId(), UserService.ROLE_MERCHANT, "MEMBER");
+        String approvedShopName = app.getShopName() == null || app.getShopName().isBlank()
+                ? app.getMerchantName() + "的店铺" : app.getShopName();
+        Shop shop = autoOpenShop(merchant, app.getUserId(), approvedShopName, app.getShopLogo());
         jdbcTemplate.update("""
                 INSERT INTO notification(user_id, type, title, content, biz_type, biz_id)
-                VALUES(?, 'SYSTEM', '商家入驻审核已通过', '恭喜！您的商家入驻申请已通过审核，请前往商家工作台创建店铺并完成店铺审核。', 'MERCHANT', ?)
-                """, app.getUserId(), merchant.getId());
+                VALUES(?, 'SYSTEM', '商家入驻审核已通过，店铺已开通', ?, 'SHOP', ?)
+                """, app.getUserId(), "「" + shop.getShopName() + "」已自动开店，可直接发布商品上架销售。", shop.getId());
         auditService.record("MERCHANT_APPROVE", "MERCHANT_APPLICATION", applicationId,
                 "merchantId=" + merchant.getId() + ", userId=" + app.getUserId(), WebUtils.currentIp());
         return merchant;
+    }
+
+    /** 存量 PENDING 入驻申请按现行自动预审口径一次性处理，与 apply/approve 共用建店全流程 */
+    @Transactional
+    public int autoApprovePendingApplications() {
+        List<Long> ids = jdbcTemplate.queryForList("""
+                SELECT id FROM merchant_application
+                WHERE status = 'PENDING'
+                  AND license_no IS NOT NULL AND TRIM(license_no) <> ''
+                  AND license_image IS NOT NULL AND TRIM(license_image) <> ''
+                  AND license_image NOT LIKE '%[object%'
+                ORDER BY id
+                """, Long.class);
+        int done = 0;
+        for (Long id : ids) {
+            MerchantApplication app = applicationMapper.findById(id);
+            if (app == null || !"PENDING".equals(app.getStatus())) continue;
+            if (merchantMapper.findByUserId(app.getUserId()) != null) continue;
+            try {
+                approve(0L, id);
+                done++;
+            } catch (Exception e) {
+                log.warn("存量入驻申请自动通过失败，保留待人工处理：applicationId={}, {}", id, e.getMessage());
+            }
+        }
+        return done;
+    }
+
+    /** 入驻/历史审核共用同一建店流程：机器检查 + 自动 OPEN + 店主 + 默认包邮 + 观察期 + 资质抽查 */
+    private Shop autoOpenShop(Merchant merchant, Long userId, String rawName, String logo) {
+        String base = rawName == null || rawName.isBlank() ? merchant.getMerchantName() + "的店铺" : rawName.trim();
+        String shopName = base;
+        int seq = 2;
+        while (shopMapper.findByShopName(shopName) != null) {
+            shopName = base + "-" + seq++;
+            if (seq > 50) throw new BusinessException("店铺名称重复过多，请更换店名");
+        }
+        String hit = riskService.sensitiveHit(shopName);
+        if (hit != null) {
+            riskService.recordException("SHOP_NAME_SENSITIVE", "HIGH", "入驻建店名称触发敏感词",
+                    "商家 " + merchant.getId() + " 的店铺「" + shopName + "」命中敏感词「" + hit + "」，已拦截建店。",
+                    "MERCHANT", merchant.getId(), null);
+            throw new BusinessException("店铺名称包含敏感词「" + hit + "」，请修改后再提交");
+        }
+        Shop shop = new Shop();
+        shop.setMerchantId(merchant.getId());
+        shop.setShopName(shopName);
+        shop.setLogoUrl(logo);
+        shop.setShopType("THIRD_PARTY");
+        shop.setStatus("OPEN");
+        shop.setAutoReviewEnabled(false);
+        shop.setObservationStartedAt(LocalDateTime.now());
+        shop.setViolationCount(0);
+        shopMapper.insert(shop);
+
+        Long ownerRoleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sys_role WHERE code = 'SHOP_OWNER' LIMIT 1", Long.class);
+        jdbcTemplate.update("""
+                INSERT INTO shop_staff(shop_id, user_id, role_id, title, status, invited_by)
+                VALUES(?, ?, ?, '店铺负责人', 'ACTIVE', ?)
+                """, shop.getId(), userId, ownerRoleId, userId);
+
+        if (freightMapper.findTemplatesByShop(shop.getId()).isEmpty()) {
+            FreightTemplate t = new FreightTemplate();
+            t.setShopId(shop.getId());
+            t.setName("默认包邮模板");
+            t.setChargeType("PIECE");
+            t.setFreeEnabled(true);
+            t.setFreeAmount(BigDecimal.ZERO);
+            t.setStatus("ACTIVE");
+            freightMapper.insertTemplate(t);
+            FreightRule rule = new FreightRule();
+            rule.setTemplateId(t.getId());
+            rule.setRegionCodes("ALL");
+            rule.setFirstUnit(1);
+            rule.setFirstPrice(BigDecimal.ZERO);
+            rule.setAdditionalUnit(1);
+            rule.setAdditionalPrice(BigDecimal.ZERO);
+            rule.setFreeEnabled(true);
+            rule.setSort(0);
+            freightMapper.insertRule(rule);
+        }
+        riskService.recordException("SHOP_QUALIFICATION_SPOT_CHECK", "LOW", "新店资质抽查",
+                "店铺「" + shopName + "」已自动开通，进入观察期；请抽查资质，异常时可暂停或关闭。",
+                "SHOP", shop.getId(), shop.getId());
+        return shop;
     }
 
     @Transactional

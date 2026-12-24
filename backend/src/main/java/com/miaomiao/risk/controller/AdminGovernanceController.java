@@ -4,6 +4,7 @@ import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.risk.service.RiskService;
 import com.miaomiao.security.AuthContext;
+import com.miaomiao.security.RequirePermission;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,6 +15,7 @@ import java.util.Map;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/admin")
+@RequirePermission("admin:exception:manage")
 public class AdminGovernanceController {
 
     private final RiskService riskService;

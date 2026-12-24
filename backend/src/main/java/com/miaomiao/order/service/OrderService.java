@@ -18,6 +18,7 @@ import com.miaomiao.cart.entity.CartItem;
 import com.miaomiao.cart.mapper.CartMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.inventory.service.InventoryService;
 import com.miaomiao.order.entity.*;
 import com.miaomiao.order.mapper.*;
@@ -68,6 +69,7 @@ public class OrderService {
     private final WalletService walletService;
     private final RoleMapper roleMapper;
     private final AuditService auditService;
+    private final FinanceService financeService;
 
     // ==================================================================
     // 结算预览
@@ -87,7 +89,8 @@ public class OrderService {
         List<ShopGroup> groups = groupAndCalculate(items, regionCode);
         String rawDelivery = body == null || body.get("deliveryMethod") == null
                 ? "EXPRESS" : body.get("deliveryMethod").toString().trim().toUpperCase();
-        String deliveryMethod = List.of("EXPRESS", "EXPRESS_FAST", "PICKUP").contains(rawDelivery) ? rawDelivery : "EXPRESS";
+        // 加急/自提尚未完成全链路（自提核销、加急履约），先下线，仅保留普通快递
+        String deliveryMethod = "EXPRESS";
         if ("PICKUP".equals(deliveryMethod)) {
             for (ShopGroup g : groups) g.freightAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
@@ -132,6 +135,14 @@ public class OrderService {
         }
         List<Long> itemIds = parseIds(body.get("itemIds"));
         List<CartItem> items = resolveCheckoutItems(userId, itemIds);
+        for (CartItem ci : items) {
+            if ("VIRTUAL".equals(ci.getProductType()) && ci.getQuantity() != null && ci.getQuantity() > 1) {
+                String type = ci.getVirtualDeliveryType();
+                if (!"CARD_KEY".equals(type) && !"REDEEM_CODE".equals(type)) {
+                    throw new BusinessException("会员权益/数字文件商品单次限购 1 件，请修改数量后重新提交");
+                }
+            }
+        }
         boolean virtualOnly = !items.isEmpty()
                 && items.stream().allMatch(ci -> "VIRTUAL".equals(ci.getProductType()));
         UserAddress address = null;
@@ -141,7 +152,8 @@ public class OrderService {
             throw new BusinessException("请选择收货地址");
         }
         String rawDelivery = body.get("deliveryMethod") == null ? "EXPRESS" : body.get("deliveryMethod").toString().trim().toUpperCase();
-        String deliveryMethod = List.of("EXPRESS", "EXPRESS_FAST", "PICKUP").contains(rawDelivery) ? rawDelivery : "EXPRESS";
+        // 加急/自提尚未完成全链路（自提核销、加急履约），先下线，仅保留普通快递
+        String deliveryMethod = "EXPRESS";
         List<ShopGroup> groups = groupAndCalculate(items, address == null ? null : address.getProvinceCode());
         if ("PICKUP".equals(deliveryMethod) || virtualOnly) {
             // 上门自提、纯虚拟商品不产生运费
@@ -253,6 +265,11 @@ public class OrderService {
                         ? ci.getSkuImage() : ci.getMainImage());
                 oi.setProductType(ci.getProductType());
                 oi.setVirtualDeliveryType(ci.getVirtualDeliveryType() == null ? "NONE" : ci.getVirtualDeliveryType());
+                if ("VIRTUAL".equals(ci.getProductType()) && "DIGITAL_FILE".equals(ci.getVirtualDeliveryType())) {
+                    oi.setVirtualFileUrl(jdbcTemplate.query(
+                            "SELECT virtual_file_url FROM product_spu WHERE id = ?",
+                            rs -> rs.next() ? rs.getString(1) : null, ci.getSpuId()));
+                }
                 oi.setUnitPrice(unitPrice);
                 oi.setQuantity(ci.getQuantity());
                 oi.setTotalAmount(totalAmount);
@@ -460,8 +477,13 @@ public class OrderService {
                 if (!"PAID".equals(from) && !"SHIPPED".equals(from)) {
                     throw new BusinessException("只有已支付/已发货订单可以改为已完成");
                 }
+                List<Long> completedSubs = jdbcTemplate.queryForList(
+                        "SELECT id FROM order_sub WHERE order_id = ? AND status IN ('PAID','SHIPPED')", Long.class, orderId);
                 fulfillmentMapper.setMainStatus(orderId, "COMPLETED");
                 jdbcTemplate.update("UPDATE order_sub SET status = 'COMPLETED' WHERE order_id = ? AND status IN ('PAID','SHIPPED')", orderId);
+                for (Long subId : completedSubs) {
+                    financeService.onSubOrderCompleted(subId, "ADMIN", adminId);
+                }
                 log(orderId, null, from, "COMPLETED", "ADMIN", adminId, r);
                 operationService.notify(order.getUserId(), "ORDER", "订单状态已更新",
                         "订单 " + order.getOrderNo() + " 已由平台更新为已完成：" + r, "ORDER", orderId);
@@ -477,9 +499,6 @@ public class OrderService {
     /** 后台强制退款：仅超级管理员可调用，退回剩余实付金额（含运费），写钱包流水/订单日志/审计日志 */
     @Transactional
     public Map<String, Object> adminForceRefund(Long adminId, Long orderId, String reason) {
-        if (roleMapper.countUserRole(adminId, "SUPER_ADMIN") == 0) {
-            throw new BusinessException(403, "只有超级管理员可以执行强制退款");
-        }
         String r = reason == null ? "" : reason.trim();
         if (r.length() < 2 || r.length() > 200) {
             throw new BusinessException("请填写 2~200 个字符的强制退款原因");
@@ -505,11 +524,13 @@ public class OrderService {
         if (fulfillmentMapper.addMainRefundedAmount(orderId, remaining) != 1) {
             throw new BusinessException(409, "退款金额超出订单实付，请刷新后重试");
         }
+        // 先快照订单项，再批量把 refunded_amount 置满；否则财务联动按“已退金额”计算会得到 0
+        List<OrderItem> refundItems = orderItemMapper.listByOrderId(orderId);
         jdbcTemplate.update("UPDATE order_item SET refunded_quantity = quantity, refunded_amount = total_amount WHERE order_id = ?", orderId);
         jdbcTemplate.update("UPDATE order_sub SET refunded_amount = payable_amount, status = 'REFUNDED' WHERE order_id = ?", orderId);
         fulfillmentMapper.setMainStatus(orderId, "REFUNDED");
         // 未发货的实物商品回补已售库存
-        for (OrderItem item : orderItemMapper.listByOrderId(orderId)) {
+        for (OrderItem item : refundItems) {
             if ("VIRTUAL".equals(item.getProductType()) || item.getSkuId() == null) continue;
             int shipped = item.getShippedQuantity() == null ? 0 : item.getShippedQuantity();
             int alreadyRefunded = item.getRefundedQuantity() == null ? 0 : item.getRefundedQuantity();
@@ -517,6 +538,36 @@ public class OrderService {
             if (shipped == 0 && qty > 0) {
                 inventoryService.restoreSold(item.getSkuId(), qty, "ORDER_ITEM", item.getId(), "管理员强制退款回补库存");
             }
+        }
+        // 财务联动：逐子单冲销佣金、关闭/调整结算单，并写退款记录（与售后同一收口）
+        List<Map<String, Object>> subRows = jdbcTemplate.queryForList(
+                "SELECT id, payable_amount AS payableAmount, refunded_amount AS refundedAmount FROM order_sub WHERE order_id = ?", orderId);
+        for (Map<String, Object> subRow : subRows) {
+            Long subId = ((Number) subRow.get("id")).longValue();
+            List<OrderItem> subItems = refundItems.stream()
+                    .filter(it -> subId.equals(it.getSubOrderId())).toList();
+            for (OrderItem item : subItems) {
+                BigDecimal itemTotal = item.getTotalAmount() == null ? BigDecimal.ZERO : item.getTotalAmount();
+                BigDecimal itemRefunded = item.getRefundedAmount() == null ? BigDecimal.ZERO : item.getRefundedAmount();
+                BigDecimal refundAmt = itemTotal.subtract(itemRefunded).max(BigDecimal.ZERO);
+                String refundNo = "ADMINRF" + System.currentTimeMillis() + Math.abs(RANDOM.nextInt(9000) + 1000);
+                jdbcTemplate.update("""
+                        INSERT INTO aftersale(after_sale_no, order_id, sub_order_id, shop_id, order_item_id, user_id,
+                                              type, quantity, refund_amount, reason, status, completed_at, platform_time,
+                                              platform_operator_id, platform_result, platform_remark)
+                        VALUES(?, ?, ?, ?, ?, ?, 'REFUND_ONLY', ?, ?, '管理员强制退款', 'REFUNDED', NOW(), NOW(), ?, 'APPROVE', ?)
+                        """, refundNo, orderId, subId, item.getShopId(), item.getId(), order.getUserId(),
+                        item.getQuantity(), refundAmt, adminId, r);
+                Long afterSaleId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+                jdbcTemplate.update("""
+                        INSERT INTO refund_record(refund_no, after_sale_id, order_id, sub_order_id, user_id, amount,
+                                                  type, channel, status, operator_type, operator_id, remark)
+                        VALUES(?, ?, ?, ?, ?, ?, 'PLATFORM', 'WALLET', 'SUCCESS', 'PLATFORM', ?, ?)
+                        """, "RF" + refundNo, afterSaleId, orderId, subId, order.getUserId(), refundAmt, adminId,
+                        "管理员强制退款：" + r);
+                financeService.onOrderItemRefunded(subId, item.getId(), "PLATFORM", adminId, afterSaleId, null);
+            }
+            financeService.onAfterSaleClosed(subId);
         }
         walletService.refundForOrder(orderId, order.getUserId(), remaining,
                 "ADMINREF-" + order.getOrderNo(), "管理员强制退款入账：" + order.getOrderNo() + "；" + r);
@@ -945,7 +996,7 @@ public class OrderService {
                 case "WALLET" -> "喵币支付";
                 case "WECHAT" -> "微信支付";
                 case "ALIPAY" -> "支付宝支付";
-                default -> "模拟支付";
+                default -> "喵币钱包";
             });
             pm.put("amount", p.getAmount());
             pm.put("status", p.getStatus());
@@ -1030,7 +1081,7 @@ public class OrderService {
                     case "WALLET" -> "喵币支付";
                     case "WECHAT" -> "微信支付";
                     case "ALIPAY" -> "支付宝支付";
-                    default -> "模拟支付";
+                    default -> "喵币钱包";
                 });
         m.put("buyerRemark", o.getBuyerRemark());
         m.put("payTimeoutAt", o.getPayTimeoutAt());

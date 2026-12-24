@@ -1,79 +1,120 @@
 package com.miaomiao.security;
 
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 管理后台独立登录令牌：与前台买家/商家使用的 HttpSession 隔离，
- * 同一浏览器同时登录管理员和买家/商家时不会互相覆盖。
- * 支持“保持登录 30 天”与“公共设备仅本次会话有效”。
+ * 前后台独立登录令牌。令牌落 Redis，服务重启/多实例不会掉线；
+ * 同时按用户维护索引，改密/重置密码时可一次撤销全部旧令牌。
  */
 @Component
+@RequiredArgsConstructor
 public class SessionTokenService {
 
     public static final String ADMIN_COOKIE = "MM_ADMIN_TOKEN";
     public static final String MALL_COOKIE = "MM_MALL_TOKEN";
     private static final Duration SHORT_TTL = Duration.ofHours(2);
+    private static final String ADMIN_KEY = "mm:token:admin:";
+    private static final String MALL_KEY = "mm:token:mall:";
+    private static final String USER_INDEX = "mm:token:user:";
 
-    private record TokenSession(Long userId, Instant expiresAt) {}
-
-    private final Map<String, TokenSession> adminTokens = new ConcurrentHashMap<>();
-    private final Map<String, TokenSession> mallTokens = new ConcurrentHashMap<>();
+    private final StringRedisTemplate redis;
 
     public String issueAdmin(Long userId, boolean remember) {
         return issueAdmin(userId, remember, 30);
     }
 
     public String issueAdmin(Long userId, boolean remember, int rememberDays) {
-        String token = UUID.randomUUID().toString().replace("-", "");
         int days = Math.max(1, Math.min(rememberDays <= 0 ? 30 : rememberDays, 365));
-        Duration ttl = remember ? Duration.ofDays(days) : SHORT_TTL;
-        adminTokens.put(token, new TokenSession(userId, Instant.now().plus(ttl)));
-        return token;
+        return issue("ADMIN", userId, remember ? Duration.ofDays(days) : SHORT_TTL);
     }
 
     public String issueMall(Long userId, int rememberDays) {
-        String token = UUID.randomUUID().toString().replace("-", "");
         int days = Math.max(1, Math.min(rememberDays <= 0 ? 30 : rememberDays, 365));
-        mallTokens.put(token, new TokenSession(userId, Instant.now().plus(Duration.ofDays(days))));
+        return issue("MALL", userId, Duration.ofDays(days));
+    }
+
+    private String issue(String type, Long userId, Duration ttl) {
+        String token = UUID.randomUUID().toString().replace("-", "");
+        String key = key(type, token);
+        redis.opsForValue().set(key, String.valueOf(userId), ttl);
+        String idx = USER_INDEX + userId;
+        redis.opsForSet().add(idx, type + ":" + hash(token));
+        redis.expire(idx, ttl.plusDays(1));
         return token;
     }
 
     public Long resolveAdmin(String token) {
-        return resolve(adminTokens, token);
+        return resolve("ADMIN", token);
     }
 
     public Long resolveMall(String token) {
-        return resolve(mallTokens, token);
+        return resolve("MALL", token);
     }
 
-    private Long resolve(Map<String, TokenSession> tokens, String token) {
-        if (token == null) return null;
-        TokenSession s = tokens.get(token);
-        if (s == null) return null;
-        if (s.expiresAt().isBefore(Instant.now())) {
-            tokens.remove(token);
+    private Long resolve(String type, String token) {
+        if (token == null || token.isBlank()) return null;
+        String v = redis.opsForValue().get(key(type, token));
+        if (v == null) return null;
+        try {
+            return Long.valueOf(v);
+        } catch (NumberFormatException e) {
             return null;
         }
-        return s.userId();
     }
 
     public void revokeAdmin(String token) {
-        if (token != null) adminTokens.remove(token);
+        revoke("ADMIN", token);
     }
 
     public void revokeMall(String token) {
-        if (token != null) mallTokens.remove(token);
+        revoke("MALL", token);
     }
 
+    private void revoke(String type, String token) {
+        if (token == null) return;
+        redis.delete(key(type, token));
+    }
+
+    /** 改密/重置/找回密码后撤销该用户全部旧令牌，旧设备必须重新登录 */
     public void revokeUserTokens(Long userId) {
         if (userId == null) return;
-        adminTokens.entrySet().removeIf(e -> userId.equals(e.getValue().userId()));
-        mallTokens.entrySet().removeIf(e -> userId.equals(e.getValue().userId()));
+        String idx = USER_INDEX + userId;
+        Set<String> members = redis.opsForSet().members(idx);
+        if (members != null) {
+            for (String m : members) {
+                int p = m.indexOf(':');
+                if (p > 0) {
+                    String type = m.substring(0, p);
+                    redis.delete(("ADMIN".equals(type) ? ADMIN_KEY : MALL_KEY) + m.substring(p + 1));
+                }
+            }
+        }
+        redis.delete(idx);
+    }
+
+    private String key(String type, String token) {
+        return ("ADMIN".equals(type) ? ADMIN_KEY : MALL_KEY) + hash(token);
+    }
+
+    /** 令牌只以 SHA-256 摘要落 Redis，数据库/设备列表都不出现可直接冒用的原始 token */
+    public static String hash(String token) {
+        if (token == null) return "";
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(token.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(d.length * 2);
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("token hash failed", e);
+        }
     }
 }

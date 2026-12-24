@@ -160,7 +160,8 @@ public class FinanceService {
             if (mapper.findCommissionByItem(item.getId()) != null) continue;
             Long categoryId = findCategoryId(item.getSpuId());
             CommissionRule rule = matchRule(item.getShopId(), categoryId);
-            BigDecimal rate = rule != null && rule.getRate() != null ? rule.getRate() : DEFAULT_RATE;
+            // 优先级：店铺规则 > 类目规则 > 全平台规则 > 类目 commission_rate > 系统配置 platform.commission_rate > 默认 5%
+            BigDecimal rate = rule != null && rule.getRate() != null ? rule.getRate() : fallbackRate(categoryId);
             BigDecimal base = nz(item.getTotalAmount());
             BigDecimal commission = base.multiply(rate).setScale(2, RoundingMode.HALF_UP);
 
@@ -191,6 +192,23 @@ public class FinanceService {
                 settleInternal(s.getId(), 0L, "虚拟商品自动交付，系统自动结算");
             }
         }
+    }
+
+    private BigDecimal fallbackRate(Long categoryId) {
+        try {
+            if (categoryId != null) {
+                BigDecimal categoryRate = jdbcTemplate.query(
+                        "SELECT commission_rate FROM product_category WHERE id = ?", rs -> rs.next() ? rs.getBigDecimal(1) : null, categoryId);
+                if (categoryRate != null && categoryRate.compareTo(BigDecimal.ZERO) > 0) return categoryRate;
+            }
+        } catch (Exception ignored) { }
+        try {
+            BigDecimal configured = jdbcTemplate.query(
+                    "SELECT config_value FROM system_config WHERE config_key = 'platform.commission_rate'",
+                    rs -> rs.next() ? new BigDecimal(rs.getString(1)) : null);
+            if (configured != null && configured.compareTo(BigDecimal.ZERO) > 0) return configured;
+        } catch (Exception ignored) { }
+        return DEFAULT_RATE;
     }
 
     private Long findCategoryId(Long spuId) {
@@ -249,9 +267,10 @@ public class FinanceService {
     public void onAfterSaleClosed(Long subId) {
         MerchantSettlement s = mapper.findSettlementBySub(subId);
         if (s == null) return;
-        if ("FROZEN".equals(s.getStatus()) && !hasOpenAftersale(subId)) {
-            MerchantSettlement refreshed = createOrRefreshSettlement(subId, "售后已关闭，结算解冻");
-            if (refreshed != null && subIsCompleted(subId) && "PENDING".equals(refreshed.getStatus())) {
+        // 退款落地后不能把已完成的子单永远卡在 PENDING/FROZEN：无开放售后即刷新金额并自动结算
+        if (!hasOpenAftersale(subId) && subIsCompleted(subId)) {
+            MerchantSettlement refreshed = createOrRefreshSettlement(subId, "售后已关闭，刷新结算金额");
+            if (refreshed != null && "PENDING".equals(refreshed.getStatus())) {
                 settleInternal(refreshed.getId(), 0L, "售后关闭后系统自动结算");
             }
         }
@@ -299,8 +318,7 @@ public class FinanceService {
         BigDecimal refunded = nz(toBigDecimal(sub.get("refundedAmount")));
         BigDecimal couponAmount = nz(toBigDecimal(sub.get("couponAmount")));
         BigDecimal commission = netCommissionBySub(subId);
-        BigDecimal settleAmount = goods.subtract(refunded).add(freight).subtract(couponAmount).subtract(commission)
-                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal settleAmount = calcSettleAmount(goods, refunded, freight, couponAmount, commission);
         if (existing == null) {
             MerchantSettlement s = new MerchantSettlement();
             s.setSettlementNo(generateNo("ST"));
@@ -327,6 +345,13 @@ public class FinanceService {
         return mapper.findSettlementBySub(subId);
     }
 
+    /** 结算金额唯一口径：商品金额 - 已退款 + 运费 - 店铺优惠券分摊 - 佣金净额，最低 0 */
+    private BigDecimal calcSettleAmount(BigDecimal goods, BigDecimal refunded, BigDecimal freight,
+                                        BigDecimal couponAmount, BigDecimal commissionNet) {
+        return nz(goods).subtract(nz(refunded)).add(nz(freight)).subtract(nz(couponAmount)).subtract(nz(commissionNet))
+                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+    }
+
     private BigDecimal netCommissionBySub(Long subId) {
         BigDecimal v = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(SUM(commission_amount - refunded_commission_amount), 0)
@@ -339,7 +364,10 @@ public class FinanceService {
     public Map<String, Object> settle(Long adminId, Long settlementId) {
         MerchantSettlement s = mapper.lockSettlement(settlementId);
         if (s == null) throw new BusinessException(404, "结算单不存在");
-        if (!"PENDING".equals(s.getStatus()) && !"FROZEN".equals(s.getStatus())) {
+        if (!"FROZEN".equals(s.getStatus())) {
+            if ("PENDING".equals(s.getStatus())) {
+                throw new BusinessException("普通待结算单由系统自动结算，人工仅处理 FROZEN 异常冻结单");
+            }
             throw new BusinessException("该结算单当前状态为「" + settlementStatusText(s.getStatus()) + "」，不可重复结算");
         }
         String subStatus = jdbcTemplate.queryForObject("SELECT status FROM order_sub WHERE id = ?", String.class, s.getSubOrderId());
@@ -423,7 +451,8 @@ public class FinanceService {
         if (settlement == null || "CANCELLED".equals(settlement.getStatus())) return;
         MerchantSettlement locked = mapper.lockSettlement(settlement.getId());
         List<Map<String, Object>> subs = jdbcTemplate.queryForList("""
-                SELECT status, goods_amount AS goodsAmount, freight_amount AS freightAmount, refunded_amount AS refundedAmount
+                SELECT status, goods_amount AS goodsAmount, freight_amount AS freightAmount,
+                       refunded_amount AS refundedAmount, coupon_amount AS couponAmount
                 FROM order_sub WHERE id = ?
                 """, subId);
         if (subs.isEmpty()) return;
@@ -432,10 +461,10 @@ public class FinanceService {
         BigDecimal goods = nz(toBigDecimal(sub.get("goodsAmount")));
         BigDecimal freight = nz(toBigDecimal(sub.get("freightAmount")));
         BigDecimal refunded = nz(toBigDecimal(sub.get("refundedAmount")));
+        BigDecimal couponAmount = nz(toBigDecimal(sub.get("couponAmount")));
         BigDecimal commissionNet = netCommissionBySub(subId);
         boolean cancel = "REFUNDED".equals(subStatus);
-        BigDecimal newSettle = cancel ? ZERO : goods.subtract(refunded).add(freight).subtract(commissionNet)
-                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal newSettle = cancel ? ZERO : calcSettleAmount(goods, refunded, freight, couponAmount, commissionNet);
         BigDecimal oldSettle = nz(locked.getSettleAmount());
 
         if ("PENDING".equals(locked.getStatus()) || "FROZEN".equals(locked.getStatus())) {
@@ -521,11 +550,7 @@ public class FinanceService {
         boolean autoApprove = sameAsDefault && oldShop && amount.compareTo(new BigDecimal("500")) <= 0;
         String riskReason = null;
         if (!hasDefault) {
-            // 首次提现先落默认收款账户，但首笔仍人工核对，防冒用
-            jdbcTemplate.update("""
-                    UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
-                    WHERE id = ?
-                    """, accountName, bankName, accountNo, account.getId());
+            // 首次提现不落默认账户，必须审核+打款完成后才生效，防冒用
             riskReason = "首次提现，需人工核对收款账户";
         } else if (!sameAsDefault) {
             riskReason = "收款账户与默认账户不一致，需人工复核";
@@ -603,9 +628,16 @@ public class FinanceService {
             if (accountNo.length() < 4 || accountNo.length() > 60) {
                 throw new BusinessException("请填写 4~60 个字符的收款账号");
             }
+            Map<String, Object> cur = jdbcTemplate.queryForMap(
+                    "SELECT payout_account_no AS payoutAccountNo FROM merchant_account WHERE shop_id = ?", shopId);
+            Object existingNo = cur.get("payoutAccountNo");
+            if (existingNo != null && !String.valueOf(existingNo).isBlank()
+                    && !accountNo.equals(String.valueOf(existingNo))) {
+                throw new BusinessException("默认收款账户已锁定，变更需联系平台人工核对，不能直接修改");
+            }
             jdbcTemplate.update("""
                     UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
-                    WHERE shop_id = ?
+                    WHERE shop_id = ? AND (payout_account_no IS NULL OR payout_account_no = '')
                     """, accountName, bankName, accountNo, shopId);
         }
         jdbcTemplate.update("""
@@ -615,33 +647,81 @@ public class FinanceService {
         return payoutSettings(userId, shopId);
     }
 
+    /** 第一步：审核提现申请，只标记为待打款，不动资金、不标记已打款 */
     @Transactional
     public Map<String, Object> approveWithdrawal(Long adminId, Long id) {
         WithdrawalRequest w = mapper.lockWithdrawal(id);
         if (w == null) throw new BusinessException(404, "提现申请不存在");
-        if (!"PENDING".equals(w.getStatus()) && !"PAYABLE".equals(w.getStatus())) {
-            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复打款");
+        if (!"PENDING".equals(w.getStatus())) {
+            if ("PAYABLE".equals(w.getStatus())) {
+                throw new BusinessException("该提现已通过审核，请直接执行打款");
+            }
+            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，不可重复审核");
         }
-        LocalDateTime now = LocalDateTime.now();
-        if (mapper.markWithdrawalPaid(id, adminId, now) != 1) {
+        if (mapper.markWithdrawalReviewed(id, adminId, LocalDateTime.now()) != 1) {
             throw new BusinessException(409, "提现申请状态已变更，请刷新重试");
+        }
+        logWithdrawalAudit(adminId, id, "WITHDRAWAL_APPROVE", "提现审核通过，进入打款队列");
+        return findWithdrawalView(id);
+    }
+
+    /** 第二步：确认打款，必须填写打款凭证号，并校验冻结余额足够 */
+    @Transactional
+    public Map<String, Object> payWithdrawal(Long adminId, Long id, String voucher) {
+        String v = voucher == null ? "" : voucher.trim();
+        if (v.length() < 4 || v.length() > 120) {
+            throw new BusinessException("请填写 4~120 个字符的打款凭证号/银行流水号");
+        }
+        WithdrawalRequest w = mapper.lockWithdrawal(id);
+        if (w == null) throw new BusinessException(404, "提现申请不存在");
+        if (!"PAYABLE".equals(w.getStatus())) {
+            throw new BusinessException("该提现申请当前状态为「" + withdrawalStatusText(w.getStatus()) + "」，请先审核通过再打款");
         }
         MerchantAccount account = mapper.lockAccount(w.getShopId());
         if (account == null) throw new BusinessException(409, "商家账户不存在，无法完成打款");
         BigDecimal amount = nz(w.getAmount());
+        BigDecimal frozen = nz(account.getFrozenBalance());
+        if (frozen.compareTo(amount) < 0) {
+            recordFinanceException("提现冻结余额不足", "提现单 " + w.getWithdrawalNo() + " 需打款 ¥"
+                    + amount + "，但商家冻结余额仅 ¥" + frozen + "，已阻止打款，请人工核对账目。", "WITHDRAWAL", id, w.getShopId());
+            throw new BusinessException(409, "冻结余额不足（冻结 ¥" + frozen + "，需打款 ¥" + amount + "），已挂异常待人工核对");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (mapper.markWithdrawalPaid(id, adminId, v, now) != 1) {
+            throw new BusinessException(409, "提现申请状态已变更，请刷新重试");
+        }
         BigDecimal available = nz(account.getAvailableBalance());
-        BigDecimal frozen = nz(account.getFrozenBalance()).subtract(amount).max(BigDecimal.ZERO);
+        BigDecimal newFrozen = frozen.subtract(amount);
         BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn()).add(amount);
-        mapper.updateAccount(account.getId(), available, frozen, nz(account.getTotalIncome()), totalWithdrawn);
-        // 人工核对通过后，把本次账户记为默认账户，后续同账户小额可自动进打款队列
+        mapper.updateAccount(account.getId(), available, newFrozen, nz(account.getTotalIncome()), totalWithdrawn);
+        // 打款完成后才把本次账户落为默认账户
         jdbcTemplate.update("""
                 UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
                 WHERE id = ?
                 """, w.getAccountName(), w.getBankName(), w.getAccountNo(), account.getId());
-        insertLedger(w.getShopId(), "WITHDRAW_PAID", amount, ZERO, amount.negate(), available, frozen,
+        insertLedger(w.getShopId(), "WITHDRAW_PAID", amount, ZERO, amount.negate(), available, newFrozen,
                 "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId,
-                "财务确认打款完成" + (Boolean.TRUE.equals(w.getAutoApproved()) ? "（系统已自动审核）" : ""));
+                "财务确认打款完成，凭证号：" + v);
+        logWithdrawalAudit(adminId, id, "WITHDRAWAL_PAY", "打款凭证：" + v);
         return findWithdrawalView(id);
+    }
+
+    private void logWithdrawalAudit(Long adminId, Long id, String action, String detail) {
+        try {
+            jdbcTemplate.update("""
+                    INSERT INTO audit_log(operator_id, action, target_type, target_id, detail)
+                    VALUES(?, ?, 'WITHDRAWAL', ?, ?)
+                    """, adminId, action, String.valueOf(id), detail);
+        } catch (Exception ignored) { }
+    }
+
+    private void recordFinanceException(String title, String detail, String targetType, Long targetId, Long shopId) {
+        try {
+            jdbcTemplate.update("""
+                    INSERT INTO risk_exception(type, level, title, detail, target_type, target_id, shop_id, status)
+                    VALUES('FINANCE', 'HIGH', ?, ?, ?, ?, ?, 'OPEN')
+                    """, title, detail, targetType, targetId, shopId);
+        } catch (Exception ignored) { }
     }
 
     @Transactional
@@ -660,8 +740,15 @@ public class FinanceService {
         MerchantAccount account = mapper.lockAccount(w.getShopId());
         if (account == null) throw new BusinessException(409, "商家账户不存在，无法退回冻结金额");
         BigDecimal amount = nz(w.getAmount());
+        BigDecimal frozenBefore = nz(account.getFrozenBalance());
+        if (frozenBefore.compareTo(amount) < 0) {
+            recordFinanceException("提现驳回冻结不足", "提现单 " + w.getWithdrawalNo() + " 驳回解冻 ¥"
+                    + amount + "，但冻结余额仅 ¥" + frozenBefore + "，已阻止操作，请人工核对账目。",
+                    "WITHDRAWAL", id, w.getShopId());
+            throw new BusinessException(409, "冻结余额不足，无法驳回解冻，已挂异常待人工核对");
+        }
         BigDecimal available = nz(account.getAvailableBalance()).add(amount);
-        BigDecimal frozen = nz(account.getFrozenBalance()).subtract(amount).max(BigDecimal.ZERO);
+        BigDecimal frozen = frozenBefore.subtract(amount);
         mapper.updateAccount(account.getId(), available, frozen, nz(account.getTotalIncome()), nz(account.getTotalWithdrawn()));
         insertLedger(w.getShopId(), "WITHDRAW_REJECT", amount, amount, amount.negate(), available, frozen,
                 "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId, "提现驳回并解冻：" + r);
@@ -675,6 +762,7 @@ public class FinanceService {
                        status, reject_reason AS rejectReason, applied_by AS appliedBy,
                        reviewed_by AS reviewedBy, reviewed_at AS reviewedAt, remark,
                        auto_approved AS autoApproved, risk_reason AS riskReason,
+                       paid_at AS paidAt, payout_voucher AS payoutVoucher,
                        created_at AS createdAt, updated_at AS updatedAt
                 FROM withdrawal_request WHERE id = ?
                 """, id);
@@ -709,9 +797,13 @@ public class FinanceService {
         BigDecimal totalBalance = nz(a == null ? ZERO : a.getAvailableBalance()).add(nz(a == null ? ZERO : a.getFrozenBalance()));
         m.put("totalBalance", totalBalance);
         BigDecimal pending = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(SUM(settle_amount), 0) FROM merchant_settlement WHERE shop_id = ? AND status = 'PENDING'",
+                "SELECT COALESCE(SUM(settle_amount), 0) FROM merchant_settlement WHERE shop_id = ? AND status IN ('PENDING','FROZEN')",
+                BigDecimal.class, shopId);
+        BigDecimal frozenSettlement = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(settle_amount), 0) FROM merchant_settlement WHERE shop_id = ? AND status = 'FROZEN'",
                 BigDecimal.class, shopId);
         m.put("pendingSettlementAmount", nz(pending));
+        m.put("frozenSettlementAmount", nz(frozenSettlement));
         return m;
     }
 
@@ -857,10 +949,22 @@ public class FinanceService {
     // 七、平台财务总览与对账
     // ==================================================================
 
+    private boolean gmvIncludeFreight() {
+        try {
+            String v = jdbcTemplate.query(
+                    "SELECT config_value FROM system_config WHERE config_key = 'finance.gmv_include_freight'",
+                    rs -> rs.next() ? rs.getString(1) : null);
+            return "true".equalsIgnoreCase(v) || "1".equals(v);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public Map<String, Object> overview() {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("pendingSettlementCount", queryLong("SELECT COUNT(*) FROM merchant_settlement WHERE status = 'PENDING'"));
-        m.put("pendingSettlementAmount", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'PENDING'"));
+        m.put("pendingSettlementCount", queryLong("SELECT COUNT(*) FROM merchant_settlement WHERE status IN ('PENDING','FROZEN')"));
+        m.put("pendingSettlementAmount", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status IN ('PENDING','FROZEN')"));
+        m.put("frozenSettlementAmount", queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'FROZEN'"));
         m.put("pendingWithdrawalCount", queryLong("SELECT COUNT(*) FROM withdrawal_request WHERE status IN ('PENDING','PAYABLE')"));
         m.put("pendingWithdrawalAmount", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status IN ('PENDING','PAYABLE')"));
         m.put("totalCommission", queryDecimal("SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission"));
@@ -868,10 +972,15 @@ public class FinanceService {
         m.put("totalWithdrawn", queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PAID'"));
         m.put("totalAvailableBalance", queryDecimal("SELECT COALESCE(SUM(available_balance),0) FROM merchant_account"));
         m.put("totalFrozenBalance", queryDecimal("SELECT COALESCE(SUM(frozen_balance),0) FROM merchant_account"));
-        // 统一口径：GMV=已支付订单实付总额；净GMV=实付-已退款；佣金=订单佣金净额（与佣金列表/对账同一公式）
-        m.put("totalGmv", queryDecimal("SELECT COALESCE(SUM(paid_amount),0) FROM order_main WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
-        m.put("netGmv", queryDecimal("SELECT COALESCE(SUM(paid_amount - refunded_amount),0) FROM order_main WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
-        m.put("todayGmv", queryDecimal("SELECT COALESCE(SUM(paid_amount),0) FROM order_main WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
+        // GMV 唯一口径：默认不含运费，可经 system_config.finance.gmv_include_freight 切为含运费；净GMV再扣已退款
+        boolean includeFreight = gmvIncludeFreight();
+        String goodsExpr = includeFreight ? "paid_amount" : "GREATEST(paid_amount - freight_amount, 0)";
+        String netExpr = includeFreight ? "GREATEST(paid_amount - refunded_amount, 0)"
+                : "GREATEST(paid_amount - refunded_amount - freight_amount, 0)";
+        m.put("gmvIncludeFreight", includeFreight);
+        m.put("totalGmv", queryDecimal("SELECT COALESCE(SUM(" + goodsExpr + "),0) FROM order_main WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
+        m.put("netGmv", queryDecimal("SELECT COALESCE(SUM(" + netExpr + "),0) FROM order_main WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
+        m.put("todayGmv", queryDecimal("SELECT COALESCE(SUM(" + goodsExpr + "),0) FROM order_main WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
         m.put("todayOrders", queryLong("SELECT COUNT(*) FROM order_main WHERE paid_at >= CURDATE() AND paid_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
         return m;
     }
@@ -894,7 +1003,7 @@ public class FinanceService {
         BigDecimal paid = queryDecimal("SELECT COALESCE(SUM(amount),0) FROM payment_record WHERE status = 'SUCCESS' AND paid_at >= ? AND paid_at < ?", from, toExclusive);
         BigDecimal refunded = queryDecimal("SELECT COALESCE(SUM(amount),0) FROM refund_record WHERE status = 'SUCCESS' AND created_at >= ? AND created_at < ?", from, toExclusive);
         BigDecimal settledInPeriod = queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'SETTLED' AND settled_at >= ? AND settled_at < ?", from, toExclusive);
-        BigDecimal pendingSettlement = queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status = 'PENDING' AND created_at < ?", toExclusive);
+        BigDecimal pendingSettlement = queryDecimal("SELECT COALESCE(SUM(settle_amount),0) FROM merchant_settlement WHERE status IN ('PENDING','FROZEN') AND created_at < ?", toExclusive);
         BigDecimal withdrawalAmount = queryDecimal("SELECT COALESCE(SUM(amount),0) FROM withdrawal_request WHERE status = 'PAID' AND reviewed_at >= ? AND reviewed_at < ?", from, toExclusive);
 
         List<Map<String, Object>> subs = jdbcTemplate.queryForList("""

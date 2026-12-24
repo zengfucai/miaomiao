@@ -5,17 +5,20 @@ import { ElMessage } from 'element-plus/es/components/message/index'
 import { shopFinanceApi } from '../../api'
 import { onDataChanged } from '../../utils/dataSync'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
+import { useUserStore } from '../../stores/user'
 
 const props = defineProps({ id: { type: String, required: true } })
 const router = useRouter()
+const userStore = useUserStore()
 const shopId = computed(() => Number(props.id))
+const canOperate = computed(() => userStore.hasPermission('shop:finance:operate'))
 
 const loading = ref(true)
 const ready = ref(false)
 const account = ref({})
 const activeTab = ref('settlements')
 
-const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
+const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, FROZEN: { label: '结算冻结', type: 'danger' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' } }
 const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAYABLE: { label: '待打款（自动通过）', type: 'success' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
 const commissionStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, WAIVED: { label: '已冲销', type: 'info' } }
 const ledgerTypes = {
@@ -183,7 +186,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="head-actions">
           <el-button @click="$router.push(`/merchant/shops/${shopId}`)">返回店铺</el-button>
-          <el-button type="primary" @click="openWithdraw">申请提现</el-button>
+          <el-button v-if="canOperate" type="primary" @click="openWithdraw">申请提现</el-button>
         </div>
       </div>
 
@@ -197,12 +200,12 @@ onBeforeUnmount(() => {
         <div class="stat-box">
           <div class="stat-label">冻结金额</div>
           <div class="stat-value">{{ money(account.frozenBalance) }}</div>
-          <div class="stat-sub">提现审核中</div>
+          <div class="stat-sub">提现审核中（提现冻结，区别于结算冻结）</div>
         </div>
         <div class="stat-box">
           <div class="stat-label">待结算金额</div>
           <div class="stat-value">{{ money(account.pendingSettlementAmount) }}</div>
-          <div class="stat-sub">等待平台结算</div>
+          <div class="stat-sub">含结算冻结 {{ money(account.frozenSettlementAmount) }}，等待平台结算</div>
         </div>
         <div class="stat-box">
           <div class="stat-label">累计收入</div>
@@ -241,7 +244,8 @@ onBeforeUnmount(() => {
           <el-input v-model="payout.payoutAccountNo" maxlength="60" placeholder="提现时自动带入" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :loading="savingPayout" @click="savePayout">保存设置</el-button>
+          <el-button v-if="canOperate" type="primary" :loading="savingPayout" @click="savePayout">保存设置</el-button>
+          <span v-else class="mm-muted">只读岗位：可查看财务数据，提现与设置需由有操作权限的账号完成</span>
         </el-form-item>
       </el-form>
     </div>

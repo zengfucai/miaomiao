@@ -20,6 +20,7 @@ public class OrderItem {
     private String imageUrl;
     private String productType;
     private String virtualDeliveryType;
+    private String virtualFileUrl;
     private BigDecimal unitPrice;
     private Integer quantity;
     private BigDecimal totalAmount;

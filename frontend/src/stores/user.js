@@ -31,7 +31,8 @@ export const useUserStore = defineStore('user', {
   }),
   getters: {
     isLogin: (state) => !!state.user,
-    isMerchant: (state) => state.roles.includes('MERCHANT'),
+    // 商家负责人或店铺员工都应有商家工作台入口（店员可能只有 SHOP 角色权限、没有 MERCHANT 角色）
+    isMerchant: (state) => state.roles.includes('MERCHANT') || state.permissions.some((p) => p.startsWith('shop:')),
     isPlatformUser: (state) => state.permissions.some((p) => p.startsWith('admin:'))
   },
   actions: {

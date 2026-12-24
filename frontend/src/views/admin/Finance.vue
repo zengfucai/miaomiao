@@ -12,7 +12,7 @@ const loading = ref(true)
 const exporting = ref('')
 
 const settlementStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, CANCELLED: { label: '已取消', type: 'info' }, FROZEN: { label: '冻结中', type: 'danger' } }
-const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAYABLE: { label: '待打款（自动通过）', type: 'success' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
+const withdrawalStatus = { PENDING: { label: '待审核', type: 'warning' }, PAYABLE: { label: '待打款', type: 'success' }, PAID: { label: '已打款', type: 'success' }, REJECTED: { label: '已驳回', type: 'danger' } }
 const commissionStatus = { PENDING: { label: '待结算', type: 'warning' }, SETTLED: { label: '已结算', type: 'success' }, WAIVED: { label: '已冲销', type: 'info' } }
 const ledgerTypes = {
   SETTLEMENT_INCOME: '结算入账',
@@ -80,14 +80,23 @@ async function loadWithdrawals () {
 }
 
 async function approveWithdrawal (row) {
-  await ElMessageBox.confirm(`确认已向「${row.accountName} / ${row.bankName}」打款 ${money(row.amount)}？确认后状态将变为已打款。`, '确认打款', { type: 'warning' })
+  await ElMessageBox.confirm(`确认审核通过提现单 ${row.withdrawalNo || row.id}，金额 ${money(row.amount)}？通过后进入「待打款」，还需线下打款并登记凭证。`, '审核通过', { type: 'warning' })
   const res = await adminFinanceApi.approveWithdrawal(row.id)
   if (res && typeof res === 'object') Object.assign(row, res)
-  row.status = 'PAID'
-  row.paidAt = new Date().toISOString()
-  withdrawals.list = [...withdrawals.list]
-  ElMessage.success('已标记打款，商家端状态与累计提现已同步')
+  ElMessage.success('已审核通过，进入待打款；请完成转账后登记打款凭证')
   notifyDataChanged('withdrawals', { withdrawalId: row.id })
+  await Promise.all([loadOverview(), loadWithdrawals()])
+}
+
+async function payWithdrawal (row) {
+  const { value } = await ElMessageBox.prompt(
+    `请填写已向「${row.accountName || '-'} / ${row.bankName || '-'}」转账 ${money(row.amount)} 的打款凭证号或流水号（4~120 字）。`,
+    '确认打款并登记凭证',
+    { inputPattern: /^\S[\s\S]{3,119}$/, inputErrorMessage: '请输入 4~120 个字符的打款凭证' }
+  )
+  await adminFinanceApi.payWithdrawal(row.id, value.trim())
+  ElMessage.success('已登记打款凭证，提现单完成，商家端余额与状态已同步')
+  notifyDataChanged('withdrawals', { withdrawalId: row.id, paid: true })
   await Promise.all([loadOverview(), loadWithdrawals()])
 }
 
@@ -273,7 +282,7 @@ onMounted(loadAll)
         <div class="stat-box primary">
           <div class="stat-label">待结算金额</div>
           <div class="stat-value">{{ money(overview.pendingSettlementAmount) }}</div>
-          <div class="stat-sub">{{ overview.pendingSettlementCount || 0 }} 笔结算单待处理</div>
+          <div class="stat-sub">{{ overview.pendingSettlementCount || 0 }} 笔待处理，含冻结 {{ money(overview.frozenSettlementAmount) }}</div>
         </div>
         <div class="stat-box warn">
           <div class="stat-label">待审核提现</div>
@@ -376,7 +385,7 @@ onMounted(loadAll)
           <div class="toolbar">
             <el-select v-model="withdrawals.status" clearable placeholder="全部状态" style="width: 140px" @change="withdrawals.page = 1; loadWithdrawals()">
               <el-option label="待审核" value="PENDING" />
-              <el-option label="待打款（自动通过）" value="PAYABLE" />
+              <el-option label="待打款" value="PAYABLE" />
               <el-option label="已打款" value="PAID" />
               <el-option label="已驳回" value="REJECTED" />
             </el-select>
@@ -405,7 +414,8 @@ onMounted(loadAll)
             <el-table-column label="操作" width="150">
               <template #default="{ row }">
                 <template v-if="row.status === 'PENDING' || row.status === 'PAYABLE'">
-                  <el-button link type="primary" @click="approveWithdrawal(row)">通过并打款</el-button>
+                  <el-button v-if="row.status === 'PENDING'" link type="primary" @click="approveWithdrawal(row)">审核通过</el-button>
+                  <el-button v-if="row.status === 'PENDING' || row.status === 'PAYABLE'" link type="success" @click="payWithdrawal(row)">确认打款</el-button>
                   <el-button link type="danger" @click="rejectWithdrawal(row)">驳回</el-button>
                 </template>
                 <span v-else class="mm-muted">{{ row.rejectReason || '-' }}</span>

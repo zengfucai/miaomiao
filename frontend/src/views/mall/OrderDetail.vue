@@ -426,6 +426,18 @@ function tick () {
   }
 }
 
+async function downloadDigitalFile (item) {
+  try {
+    const res = await orderApi.digitalFile(order.value.id, item.id)
+    const url = res?.downloadUrl
+    if (!url) throw new Error('未获取到下载地址')
+    window.open(url, '_blank')
+    ElMessage.success('下载链接已生成，5 分钟内有效且仅可使用一次')
+  } catch (e) {
+    ElMessage.error(e?.message || '下载链接生成失败，请稍后重试')
+  }
+}
+
 function copy (text, label = '内容') {
   if (!text) return
   const done = () => ElMessage.success(`${label}已复制`)
@@ -629,6 +641,22 @@ onBeforeUnmount(() => {
               {{ paying ? '支付中...' : '立即支付' }}
             </MmButton>
           </div>
+          <div class="pay-method disabled" aria-disabled="true">
+            <div class="pm-icon wx">微</div>
+            <div class="pm-info">
+              <div class="pm-name">微信支付 <span class="pm-badge muted-badge">暂未开放</span></div>
+              <div class="pm-desc">预留入口，接入后可直接跳转微信支付</div>
+            </div>
+            <MmButton round disabled>暂不可用</MmButton>
+          </div>
+          <div class="pay-method disabled" aria-disabled="true">
+            <div class="pm-icon ali">支</div>
+            <div class="pm-info">
+              <div class="pm-name">支付宝 <span class="pm-badge muted-badge">暂未开放</span></div>
+              <div class="pm-desc">预留入口，接入后可直接跳转支付宝</div>
+            </div>
+            <MmButton round disabled>暂不可用</MmButton>
+          </div>
         </div>
         <div class="pay-footer">
           <el-button text type="danger" :loading="cancelling" @click="cancelOrder">取消订单</el-button>
@@ -718,6 +746,9 @@ onBeforeUnmount(() => {
                 <div v-if="item.virtualDelivery && !(item.cards && item.cards.length)" class="virtual-box">
                   <div class="vb-label"> 虚拟商品已交付（{{ item.virtualDelivery.deliveredAt?.replace('T', ' ') }}）</div>
                   <div class="vb-content">{{ item.virtualDelivery.deliveryContent }}</div>
+                  <el-button v-if="item.virtualDeliveryType === 'DIGITAL_FILE'"
+                             type="primary" plain size="small" style="margin-top: 8px"
+                             @click="downloadDigitalFile(item)">下载数字文件</el-button>
                 </div>
                 <!-- 商品售后与操作 -->
                 <div v-if="(item.aftersales && item.aftersales.length) || item.canApplyAftersale || item.refundedQuantity" class="item-extra">
@@ -968,7 +999,7 @@ onBeforeUnmount(() => {
           预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asIncludesFreight">，未发货整单退款含实付运费 ¥{{ Number(asSub?.freightAmount || 0).toFixed(2) }}</span>）。<br />
           优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费，已发货退款仅退商品实付、运费按平台规则不退。<br />
           {{ asForm.type === 'RETURN_REFUND'
-            ? '提交后先由商家处理；商家同意后填写退货物流，签收后 48 小时未处理系统自动退款。'
+            ? '提交后先由商家处理；商家同意后填写退货物流，退货寄出后 48 小时商家未处理，系统自动退款。'
             : (asSub?.status === 'PAID'
                 ? '未发货仅退款提交后系统自动退款，无需商家同意。'
                 : '提交后按平台规则自动审核：小额仅退款自动到账；需商家处理的会在售后详情显示剩余时间。') }}
@@ -1825,4 +1856,7 @@ onBeforeUnmount(() => {
 .amount-line.discount {
   color: #d97706;
 }
+.pay-method.disabled { opacity: .55; cursor: not-allowed; filter: grayscale(.25); }
+.pay-method.disabled .pm-icon { background: #f2f3f5; color: #9aa0a6; }
+.muted-badge { background: #f2f3f5 !important; color: #8b9098 !important; }
 </style>

@@ -14,6 +14,7 @@ import com.miaomiao.wallet.entity.WalletRecord;
 import com.miaomiao.wallet.mapper.WalletMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +57,7 @@ public class WalletService {
     private final AuditService auditService;
     private final UserMapper userMapper;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbcTemplate;
 
     // ==================================================================
     // 用户端：钱包概览 / 流水 / 充值
@@ -258,6 +260,13 @@ public class WalletService {
         if (amt.compareTo(MAX_RECHARGE_AMOUNT) > 0) {
             throw new BusinessException("实际批准金额不能超过 ¥" + MAX_RECHARGE_AMOUNT.toPlainString());
         }
+        BigDecimal transferForLimit = order.getTransferAmount() == null ? BigDecimal.ZERO : order.getTransferAmount();
+        if (transferForLimit.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("该充值单未填写转账金额，无法审核");
+        }
+        if (amt.compareTo(transferForLimit) > 0) {
+            throw new BusinessException("批准金额不能超过用户实际转账金额 ¥" + fmt(transferForLimit));
+        }
         BigDecimal requested = order.getAmount() == null ? BigDecimal.ZERO : order.getAmount();
         BigDecimal transfer = order.getTransferAmount() == null ? BigDecimal.ZERO : order.getTransferAmount();
         boolean large = requested.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0
@@ -272,7 +281,7 @@ public class WalletService {
         LocalDateTime now = LocalDateTime.now();
         if (large && "WAITING_REVIEW".equals(order.getStatus())) {
             // 双人复核第一步：记录首审管理员（财务或超管均可），不立即入账
-            if (walletMapper.firstReview(rechargeId, adminId, now, remark) != 1) {
+            if (walletMapper.firstReview(rechargeId, adminId, now, amt, remark) != 1) {
                 throw new BusinessException(409, "该充值单已处理，请勿重复审核");
             }
             auditService.record("RECHARGE_FIRST_REVIEW", "RECHARGE", rechargeId,
@@ -284,6 +293,11 @@ public class WalletService {
         }
         boolean sameAdminConfirmed = false;
         if (large && "FIRST_APPROVED".equals(order.getStatus())) {
+            BigDecimal firstAmount = order.getFirstApprovedAmount();
+            if (firstAmount != null && amt.compareTo(firstAmount) != 0) {
+                throw new BusinessException("终审批准金额与首审不一致（首审 ¥" + fmt(firstAmount)
+                        + "，本次 ¥" + fmt(amt) + "），请驳回后重新提交首审");
+            }
             if (!superAdmin) {
                 throw new BusinessException(403, "大额充值终审必须由超级管理员完成");
             }
@@ -352,9 +366,20 @@ public class WalletService {
             try {
                 if (item == null || item.get("id") == null) throw new BusinessException("缺少充值单 ID");
                 id = Long.valueOf(item.get("id").toString());
+                RechargeOrder batchOrder = walletMapper.findRechargeById(id);
+                if (batchOrder != null) {
+                    BigDecimal req = batchOrder.getAmount() == null ? BigDecimal.ZERO : batchOrder.getAmount();
+                    BigDecimal tr = batchOrder.getTransferAmount() == null ? BigDecimal.ZERO : batchOrder.getTransferAmount();
+                    if (req.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0 || tr.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0) {
+                        throw new BusinessException("大额充值单需单独首审+终审，不能批量审核");
+                    }
+                }
                 BigDecimal amount = null;
                 if (item.get("approvedAmount") != null && !item.get("approvedAmount").toString().isBlank()) {
                     amount = new BigDecimal(item.get("approvedAmount").toString());
+                    if (amount.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0) {
+                        throw new BusinessException("批准金额达到大额线，需单独首审+终审，不能批量审核");
+                    }
                 }
                 approveInternal(adminId, id, amount, confirmLarge, reviewRemark, null);
                 success++;
@@ -394,6 +419,11 @@ public class WalletService {
         if (walletMapper.review(order.getId(), "REJECTED", adminId, now, reason, null, null) != 1) {
             throw new BusinessException(409, "该充值单已处理，请勿重复审核");
         }
+        // 释放转账流水号，允许用户用同一笔转账重新提交（历史驳回单保留可追溯后缀）
+        try {
+            jdbcTemplate.update("UPDATE recharge_order SET transfer_remark = CONCAT(transfer_remark, '#REJ', id) WHERE id = ?",
+                    order.getId());
+        } catch (Exception ignored) { }
         notify(order.getUserId(), "WALLET", "喵币充值被驳回",
                 "充值单 " + order.getRechargeNo() + " 未通过审核：" + reason, order.getId());
     }

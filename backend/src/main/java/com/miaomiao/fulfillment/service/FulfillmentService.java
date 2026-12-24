@@ -284,16 +284,31 @@ public class FulfillmentService {
         for (OrderItem it : items) {
             if (!"VIRTUAL".equals(it.getProductType())) continue;
             if (fulfillmentMapper.countVirtualByItem(it.getId()) > 0) continue;
-            String type = it.getVirtualDeliveryType() == null ? "CUSTOM" : it.getVirtualDeliveryType();
+            String type = it.getVirtualDeliveryType() == null ? "CARD_KEY" : it.getVirtualDeliveryType();
             String content;
             switch (type) {
                 case "CARD_KEY" -> content = "卡密已发放，请在订单详情查看并复制使用";
                 case "DIGITAL_FILE" -> {
-                    String url = fulfillmentMapper.findVirtualFileUrl(it.getSpuId());
-                    content = (url == null || url.isBlank()) ? "数字内容已发放，请前往店铺页面获取" : url;
+                    String key = it.getVirtualFileUrl() == null || it.getVirtualFileUrl().isBlank()
+                            ? fulfillmentMapper.findVirtualFileUrl(it.getSpuId()) : it.getVirtualFileUrl();
+                    if (key == null || key.isBlank()) {
+                        throw new BusinessException("数字文件商品缺少文件，已停止自动交付，请联系商家补传后再发货");
+                    }
+                    content = "数字文件已发放，请在订单详情点击「下载数字文件」获取（下载链接 5 分钟内有效）";
                 }
                 case "REDEEM_CODE" -> content = "兑换码已发放，请在订单详情复制使用";
-                case "MEMBERSHIP" -> content = "会员权益已自动开通并绑定至当前账号";
+                case "MEMBERSHIP" -> {
+                    Integer days = jdbcTemplate.query("SELECT membership_days FROM product_spu WHERE id = ?",
+                            rs -> rs.next() ? (Integer) rs.getObject(1) : null, it.getSpuId());
+                    int validDays = days == null ? 30 : Math.max(1, Math.min(days, 3650));
+                    LocalDateTime expiresAt = now.plusDays(validDays);
+                    jdbcTemplate.update("""
+                            INSERT IGNORE INTO membership_entitlement(user_id, shop_id, spu_id, order_id, order_item_id,
+                                                                      status, started_at, expires_at)
+                            VALUES(?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
+                            """, order.getUserId(), it.getShopId(), it.getSpuId(), order.getId(), it.getId(), now, expiresAt);
+                    content = "会员权益已开通，有效期至 " + expiresAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+                }
                 default -> content = "虚拟商品已自动交付，请按商品说明使用或联系店铺客服";
             }
             OrderVirtualDelivery vd = new OrderVirtualDelivery();
@@ -307,6 +322,61 @@ public class FulfillmentService {
             vd.setDeliveredAt(now);
             fulfillmentMapper.insertVirtualDelivery(vd);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 数字文件：仅买家本人可申请短时令牌，下载接口不再暴露原始存储标识
+    // ------------------------------------------------------------------
+
+    public Map<String, Object> createDigitalFileDownload(Long userId, Long orderId, Long itemId) {
+        Map<String, Object> order = jdbcTemplate.queryForMap(
+                "SELECT user_id AS userId, status FROM order_main WHERE id = ?", orderId);
+        if (!userId.equals(((Number) order.get("userId")).longValue())) {
+            throw new BusinessException(403, "只能下载自己订单中的数字文件");
+        }
+        List<Map<String, Object>> items = jdbcTemplate.queryForList("""
+                SELECT i.id, i.spu_id AS spuId, i.product_type AS productType,
+                       i.virtual_delivery_type AS deliveryType,
+                       COALESCE(NULLIF(i.virtual_file_url, ''), p.virtual_file_url) AS storageKey
+                FROM order_item i LEFT JOIN product_spu p ON p.id = i.spu_id
+                WHERE i.id = ? AND i.order_id = ?
+                """, itemId, orderId);
+        if (items.isEmpty()) throw new BusinessException(404, "订单商品不存在");
+        Map<String, Object> item = items.get(0);
+        if (!"VIRTUAL".equals(String.valueOf(item.get("productType")))
+                || !"DIGITAL_FILE".equals(String.valueOf(item.get("deliveryType")))) {
+            throw new BusinessException("该订单商品不是数字文件");
+        }
+        Integer delivered = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_virtual_delivery WHERE order_item_id = ? AND status = 'DELIVERED'",
+                Integer.class, itemId);
+        if (delivered == null || delivered == 0) {
+            throw new BusinessException(409, "数字文件尚未发放，请稍后再试");
+        }
+        String key = item.get("storageKey") == null ? "" : String.valueOf(item.get("storageKey")).trim();
+        if (key.isEmpty()) throw new BusinessException(409, "商家尚未上传数字文件，请联系商家");
+        String token = UUID.randomUUID().toString().replace("-", "");
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(5);
+        jdbcTemplate.update("""
+                INSERT INTO file_download_token(token, user_id, order_id, order_item_id, storage_key, expires_at)
+                VALUES(?, ?, ?, ?, ?, ?)
+                """, token, userId, orderId, itemId, key, expiresAt);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("downloadUrl", "/api/files/private/" + token);
+        out.put("expiresAt", expiresAt.toString());
+        out.put("expiresInSeconds", 300);
+        return out;
+    }
+
+    public Map<String, Object> resolveDigitalFileToken(String token) {
+        if (token == null || token.isBlank()) return null;
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT storage_key AS storageKey, expires_at AS expiresAt
+                FROM file_download_token WHERE token = ? AND expires_at > NOW()
+                """, token);
+        if (rows.isEmpty()) return null;
+        jdbcTemplate.update("DELETE FROM file_download_token WHERE token = ?", token);
+        return rows.get(0);
     }
 
     // ==================================================================

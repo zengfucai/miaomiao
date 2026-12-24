@@ -52,6 +52,16 @@ public interface ShopStaffMapper {
                             @Param("userId") Long userId,
                             @Param("permission") String permission);
 
+    /** 当前用户在各店铺的全部有效权限（含附加角色），用于工作台按权限集展示模块 */
+    @Select("""
+            SELECT DISTINCT ss.shop_id AS shopId, p.code AS code
+            FROM shop_staff ss
+            JOIN sys_role_permission rp ON (rp.role_id = ss.role_id OR FIND_IN_SET(rp.role_id, IFNULL(ss.extra_role_ids, '')))
+            JOIN sys_permission p ON p.id = rp.permission_id
+            WHERE ss.user_id = #{userId} AND ss.status = 'ACTIVE'
+            """)
+    java.util.List<java.util.Map<String, Object>> listPermissionCodesByUser(@Param("userId") Long userId);
+
     @Select("""
             SELECT ss.*, s.shop_name, u.username, u.nickname, r.code AS role_code, r.name AS role_name,
                    (SELECT GROUP_CONCAT(r2.name ORDER BY r2.id SEPARATOR '、') FROM sys_role r2

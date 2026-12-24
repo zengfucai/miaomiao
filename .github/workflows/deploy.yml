@@ -116,6 +116,8 @@ jobs:
           # 只匹配 java 进程，避免 pkill 误杀当前 SSH shell（其命令行或脚本文本中可能包含 jar 名）
           pkill -f '(^|/)java .*miaomiao-backend' || true
           sleep 2
+          export CORS_ALLOWED_ORIGIN_PATTERNS="https://miao.zengyu6239.cc.cd,https://*.zengyu6239.cc.cd"
+          export WS_ALLOWED_ORIGIN_PATTERNS="$CORS_ALLOWED_ORIGIN_PATTERNS"
           if [ -f "$START_SCRIPT" ]; then
             bash "$START_SCRIPT"
           else

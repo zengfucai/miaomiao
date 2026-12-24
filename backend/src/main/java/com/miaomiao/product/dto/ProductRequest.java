@@ -34,6 +34,8 @@ public class ProductRequest {
     private String virtualDeliveryType = "NONE";
     private Boolean autoDelivery = false;
     private String virtualFileUrl;
+    /** 会员权益有效天数（MEMBERSHIP 交付时使用） */
+    private Integer membershipDays;
 
     private Long freightTemplateId;
     private Integer weightGrams = 0;

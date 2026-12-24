@@ -103,11 +103,12 @@ public interface WalletMapper {
 
     @Update("""
             UPDATE recharge_order SET status = 'FIRST_APPROVED', first_reviewer = #{reviewer},
-                   first_reviewed_at = #{now}, review_remark = #{remark}
+                   first_reviewed_at = #{now}, first_approved_amount = #{approvedAmount}, review_remark = #{remark}
             WHERE id = #{id} AND status = 'WAITING_REVIEW'
             """)
     int firstReview(@Param("id") Long id, @Param("reviewer") Long reviewer,
-                    @Param("now") LocalDateTime now, @Param("remark") String remark);
+                    @Param("now") LocalDateTime now, @Param("approvedAmount") BigDecimal approvedAmount,
+                    @Param("remark") String remark);
 
     @Update("""
             UPDATE recharge_order SET status = 'APPROVED', reviewer = #{reviewer}, reviewed_at = #{reviewedAt},

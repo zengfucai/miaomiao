@@ -85,6 +85,13 @@ public class AdminFinanceController {
         return ApiResponse.ok(financeService.approveWithdrawal(AuthContext.currentUserId(), id));
     }
 
+    @PostMapping("/withdrawals/{id}/pay")
+    public ApiResponse<Map<String, Object>> payWithdrawal(@PathVariable Long id,
+                                                          @RequestBody(required = false) Map<String, Object> body) {
+        String voucher = body == null || body.get("voucher") == null ? null : body.get("voucher").toString();
+        return ApiResponse.ok(financeService.payWithdrawal(AuthContext.currentUserId(), id, voucher));
+    }
+
     @PostMapping("/withdrawals/{id}/reject")
     public ApiResponse<Map<String, Object>> rejectWithdrawal(@PathVariable Long id,
                                                              @RequestBody(required = false) Map<String, Object> body) {

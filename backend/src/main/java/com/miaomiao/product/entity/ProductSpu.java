@@ -24,6 +24,7 @@ public class ProductSpu {
     private String virtualDeliveryType;
     private Boolean autoDelivery;
     private String virtualFileUrl;
+    private Integer membershipDays;
     private Long freightTemplateId;
     private Integer weightGrams;
     private Integer lengthMm;

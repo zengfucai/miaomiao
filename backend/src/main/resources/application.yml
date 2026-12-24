@@ -25,7 +25,7 @@ spring:
     # 可整体通过 DB_URL 覆盖，也可分别通过 DB_HOST/DB_PORT/DB_NAME 组合
     url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:miaomiao}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       # 强制数据库会话时区为北京时间，保证 NOW()/CURRENT_TIMESTAMP 与 JVM 一致
@@ -37,7 +37,7 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:123456}
+      password: ${REDIS_PASSWORD:}
       timeout: 800ms
   servlet:
     multipart:
@@ -54,14 +54,14 @@ miaomiao:
     dir: ${MM_UPLOAD_DIR:/var/lib/miaomiao/uploads}
   cors:
     # 允许跨域的前端来源（支持通配符），多个用英文逗号分隔；同域反向代理部署可留空
-    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*,https://*.zengyu6239.cc.cd}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}
   ws:
     # WebSocket 允许的 Origin 模式（逗号分隔），支持环境变量 WS_ALLOWED_ORIGIN_PATTERNS 覆盖
-    allowed-origin-patterns: ${WS_ALLOWED_ORIGIN_PATTERNS:*}
+    allowed-origin-patterns: ${WS_ALLOWED_ORIGIN_PATTERNS:${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:*,http://127.0.0.1:*}}
   init:
     # 首次启动时若超级管理员不存在则创建；生产环境请通过环境变量覆盖
     admin-username: ${MM_ADMIN_USERNAME:admin}
-    admin-password: ${MM_ADMIN_PASSWORD:Admin@123456}
+    admin-password: ${MM_ADMIN_PASSWORD:}
 
 logging:
   level:

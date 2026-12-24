@@ -88,11 +88,8 @@ async function submit () {
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
     if (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) {
       router.push(redirect)
-    } else if (store.isPlatformUser) {
-      router.push('/admin')
-    } else if (store.isMerchant) {
-      router.push('/merchant/shops')
     } else {
+      // 前台登录默认回商城；平台人员需要进后台时从导航入口进入并走 elevate
       router.push('/')
     }
   } catch (e) {

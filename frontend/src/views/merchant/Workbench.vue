@@ -50,7 +50,7 @@ async function uploadLogo(options) {
 }
 
 const statusMap = {
-  PENDING: { label: '待审核', type: 'warning' },
+  PENDING: { label: '处理中', type: 'warning' },
   OPEN: { label: '营业中', type: 'success' },
   REJECTED: { label: '已驳回', type: 'danger' },
   SUSPENDED: { label: '已暂停', type: 'danger' },
@@ -73,16 +73,17 @@ const isShopStaffOnly = computed(() => !store.merchant && (store.shops || []).so
 const createBlockReason = computed(() => {
   const st = store.merchant?.status
   if (st === 'NORMAL') return ''
-  if (st === 'PENDING') return '入驻资料审核中，审核通过后才可创建店铺'
+  if (st === 'PENDING') return '入驻资料已提交，系统自动审核中，通过后可直接创建店铺'
   if (st === 'REJECTED') return '入驻申请已被驳回，请到「入驻资料」查看原因并重新提交'
   return '请先完成商家入驻并通过审核，才可创建店铺'
 })
 const shops = computed(() => workbench.value.shops || [])
 const totals = computed(() => workbench.value.totals || {})
 
-function canShopModule (shop, roles) {
+function canShopModule (shop, permissions) {
   if (shop.shopsPermissionAll) return true
-  return roles.includes(Number(shop.roleCode))
+  const owned = shop.permissions || []
+  return permissions.some((p) => owned.includes(p))
 }
 
 function money (v) {
@@ -111,7 +112,7 @@ async function createShop () {
     if (res?.reused) {
       ElMessage.info('已存在同名店铺，已为你打开原店铺申请，无需重复创建')
     } else {
-      ElMessage.success('店铺已提交审核') 
+      ElMessage.success('店铺已自动开通，可直接上架商品') 
     }
     dialogVisible.value = false
     await load()
@@ -199,10 +200,10 @@ onMounted(async () => {
         </div>
 
         <div class="shop-actions">
-          <button v-if="canShopModule(shop, [5])" @click="enterShop(shop, '/products')">商品</button>
-          <button v-if="canShopModule(shop, [6, 8])" @click="enterShop(shop, '/orders')">订单</button>
-          <button v-if="canShopModule(shop, [6, 8])" @click="enterShop(shop, '/aftersales')">售后</button>
-          <button v-if="canShopModule(shop, [7])" @click="enterShop(shop, '/finance')">财务</button>
+          <button v-if="canShopModule(shop, ['shop:product:manage'])" @click="enterShop(shop, '/products')">商品</button>
+          <button v-if="canShopModule(shop, ['shop:order:manage', 'shop:aftersale:manage'])" @click="enterShop(shop, '/orders')">订单</button>
+          <button v-if="canShopModule(shop, ['shop:order:manage', 'shop:aftersale:manage'])" @click="enterShop(shop, '/aftersales')">售后</button>
+          <button v-if="canShopModule(shop, ['shop:finance:view', 'shop:finance:operate'])" @click="enterShop(shop, '/finance')">财务</button>
         </div>
 
         <el-alert
@@ -271,7 +272,7 @@ onMounted(async () => {
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="createShop">提交审核</el-button>
+        <el-button type="primary" :loading="creating" @click="createShop">立即开店</el-button>
       </template>
     </el-dialog>
   </div>

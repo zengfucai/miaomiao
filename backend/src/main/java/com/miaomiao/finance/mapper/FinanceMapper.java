@@ -140,7 +140,7 @@ public interface FinanceMapper {
     @Update("""
             UPDATE merchant_settlement
             SET status = 'SETTLED', settled_at = #{now}, settled_by = #{settledBy}
-            WHERE id = #{id} AND status = 'PENDING'
+            WHERE id = #{id} AND status IN ('PENDING','FROZEN')
             """)
     int markSettlementSettled(@Param("id") Long id,
                               @Param("settledBy") Long settledBy,
@@ -164,10 +164,20 @@ public interface FinanceMapper {
 
     @Update("""
             UPDATE withdrawal_request
-            SET status = 'PAID', reviewed_by = #{reviewedBy}, reviewed_at = #{now}
-            WHERE id = #{id} AND status IN ('PENDING','PAYABLE')
+            SET status = 'PAYABLE', reviewed_by = #{reviewedBy}, reviewed_at = #{now}
+            WHERE id = #{id} AND status = 'PENDING'
             """)
-    int markWithdrawalPaid(@Param("id") Long id, @Param("reviewedBy") Long reviewedBy, @Param("now") LocalDateTime now);
+    int markWithdrawalReviewed(@Param("id") Long id, @Param("reviewedBy") Long reviewedBy,
+                               @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE withdrawal_request
+            SET status = 'PAID', reviewed_by = COALESCE(reviewed_by, #{reviewedBy}),
+                reviewed_at = COALESCE(reviewed_at, #{now}), paid_at = #{now}, payout_voucher = #{voucher}
+            WHERE id = #{id} AND status = 'PAYABLE'
+            """)
+    int markWithdrawalPaid(@Param("id") Long id, @Param("reviewedBy") Long reviewedBy,
+                           @Param("voucher") String voucher, @Param("now") LocalDateTime now);
 
     @Update("""
             UPDATE withdrawal_request

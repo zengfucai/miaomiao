@@ -31,11 +31,16 @@ public class SessionRegistryService {
     private static final Duration KICK_TTL = Duration.ofDays(31);
 
     private String sessionKey(Long userId, String sid) {
-        return "mm:device:" + userId + ":" + sid;
+        return "mm:device:" + userId + ":" + SessionTokenService.hash(sid);
     }
 
     private String kickedKey(Long userId, String sid) {
-        return "mm:kicked:" + userId + ":" + sid;
+        return "mm:kicked:" + userId + ":" + SessionTokenService.hash(sid);
+    }
+
+    private String tokenKey(String type, String sid) {
+        String prefix = "ADMIN".equals(type) ? "mm:token:admin:" : "mm:token:mall:";
+        return prefix + SessionTokenService.hash(sid);
     }
 
     public void register(Long userId, String sid, String type, boolean remember, String ip, String userAgent) {
@@ -46,7 +51,7 @@ public class SessionRegistryService {
                          String ip, String userAgent) {
         try {
             Map<String, Object> data = new LinkedHashMap<>();
-            data.put("sid", sid);
+            data.put("deviceId", SessionTokenService.hash(sid));
             data.put("type", type);
             data.put("remember", remember);
             data.put("rememberDays", remember ? rememberDays : 0);
@@ -83,8 +88,8 @@ public class SessionRegistryService {
                 if (val == null) continue;
                 @SuppressWarnings("unchecked")
                 Map<String, Object> m = objectMapper.readValue(val, Map.class);
-                String sid = String.valueOf(m.get("sid"));
-                m.put("current", sid.equals(currentSid));
+                String deviceId = String.valueOf(m.get("deviceId"));
+                m.put("current", deviceId.equals(SessionTokenService.hash(currentSid)));
                 m.put("device", deviceLabel(String.valueOf(m.getOrDefault("userAgent", ""))));
                 result.add(m);
             }
@@ -95,23 +100,56 @@ public class SessionRegistryService {
     }
 
     public void kick(Long userId, String sid) {
+        kickDevice(userId, SessionTokenService.hash(sid));
+    }
+
+    /** 按设备ID（不可逆哈希）踢下线，并真实删除对应端 token */
+    public void kickDevice(Long userId, String deviceId) {
         try {
-            redis.delete(sessionKey(userId, sid));
-            redis.opsForValue().set(kickedKey(userId, sid), "1", KICK_TTL);
+            String val = redis.opsForValue().get("mm:device:" + userId + ":" + deviceId);
+            String type = "MALL";
+            if (val != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> m = objectMapper.readValue(val, Map.class);
+                type = String.valueOf(m.getOrDefault("type", "MALL"));
+            }
+            redis.delete("mm:device:" + userId + ":" + deviceId);
+            redis.delete(tokenKey(type, deviceId));
+            // tokenKey 传哈希后会被二次 hash；同时删除以哈希值为原始 token 的两种可能键
+            redis.delete("mm:token:admin:" + deviceId);
+            redis.delete("mm:token:mall:" + deviceId);
+            redis.opsForValue().set("mm:kicked:" + userId + ":" + deviceId, "1", KICK_TTL);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** 只清理当前端（ADMIN/MALL）的其它设备，避免前台退出把后台也踢掉 */
+    public void kickAllExcept(Long userId, String keepSid, String keepType) {
+        try {
+            Set<String> keys = redis.keys("mm:device:" + userId + ":*");
+            if (keys == null) return;
+            String keepHash = SessionTokenService.hash(keepSid);
+            for (String key : keys) {
+                String deviceId = key.substring(key.lastIndexOf(':') + 1);
+                if (keepHash.equals(deviceId)) continue;
+                String val = redis.opsForValue().get(key);
+                if (val != null) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> m = objectMapper.readValue(val, Map.class);
+                    if (keepType != null && !keepType.equals(String.valueOf(m.get("type")))) continue;
+                }
+                kickDevice(userId, deviceId);
+            }
         } catch (Exception ignored) {
         }
     }
 
     public void kickAllExcept(Long userId, String keepSid) {
-        try {
-            Set<String> keys = redis.keys("mm:device:" + userId + ":*");
-            if (keys == null) return;
-            for (String key : keys) {
-                String sid = key.substring(key.lastIndexOf(':') + 1);
-                if (!sid.equals(keepSid)) kick(userId, sid);
-            }
-        } catch (Exception ignored) {
-        }
+        kickAllExcept(userId, keepSid, null);
+    }
+
+    public boolean isCurrentDevice(Long userId, String deviceId, String currentSid) {
+        return deviceId != null && deviceId.equals(SessionTokenService.hash(currentSid));
     }
 
     public boolean isKicked(Long userId, String sid) {

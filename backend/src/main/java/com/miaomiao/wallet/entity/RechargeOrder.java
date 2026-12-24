@@ -27,6 +27,8 @@ public class RechargeOrder {
     /** 大额充值首审管理员与首审时间（双人复核） */
     private Long firstReviewer;
     private LocalDateTime firstReviewedAt;
+    /** 大额首审批准金额，终审不得擅自变更 */
+    private BigDecimal firstApprovedAmount;
     /** 审核备注 */
     private String reviewRemark;
     /** 驳回原因（用户可见） */

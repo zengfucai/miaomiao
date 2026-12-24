@@ -9,7 +9,7 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 
 const store = useUserStore()
 const canManageStatus = computed(() => store.hasPermission('admin:order:manage'))
-const canForceRefund = computed(() => store.hasPermission('admin:order:refund') && store.roles.includes('SUPER_ADMIN'))
+const canForceRefund = computed(() => store.hasPermission('admin:order:refund'))
 
 const loading = ref(true)
 const rows = ref([])

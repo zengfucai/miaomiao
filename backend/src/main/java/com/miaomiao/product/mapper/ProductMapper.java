@@ -68,11 +68,11 @@ public interface ProductMapper {
     @Insert("""
             INSERT INTO product_spu(shop_id, merchant_id, category_id, brand_id, name, subtitle, main_image, images,
                                     description, product_type, spec_defs, virtual_delivery_type, auto_delivery,
-                                    virtual_file_url, freight_template_id, weight_grams, length_mm, width_mm, height_mm,
+                                    virtual_file_url, membership_days, freight_template_id, weight_grams, length_mm, width_mm, height_mm,
                                     ship_address, status, approved, created_by)
             VALUES(#{shopId}, #{merchantId}, #{categoryId}, #{brandId}, #{name}, #{subtitle}, #{mainImage}, #{images},
                    #{description}, #{productType}, #{specDefs}, #{virtualDeliveryType}, #{autoDelivery},
-                   #{virtualFileUrl}, #{freightTemplateId}, #{weightGrams}, #{lengthMm}, #{widthMm}, #{heightMm},
+                   #{virtualFileUrl}, #{membershipDays}, #{freightTemplateId}, #{weightGrams}, #{lengthMm}, #{widthMm}, #{heightMm},
                    #{shipAddress}, #{status}, #{approved}, #{createdBy})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
@@ -84,7 +84,7 @@ public interface ProductMapper {
                 main_image = #{mainImage}, images = #{images}, description = #{description},
                 product_type = #{productType}, spec_defs = #{specDefs},
                 virtual_delivery_type = #{virtualDeliveryType}, auto_delivery = #{autoDelivery},
-                virtual_file_url = #{virtualFileUrl}, freight_template_id = #{freightTemplateId},
+                virtual_file_url = #{virtualFileUrl}, membership_days = #{membershipDays}, freight_template_id = #{freightTemplateId},
                 weight_grams = #{weightGrams}, length_mm = #{lengthMm}, width_mm = #{widthMm}, height_mm = #{heightMm},
                 ship_address = #{shipAddress}, status = #{status}, approved = #{approved},
                 reject_reason = #{rejectReason}

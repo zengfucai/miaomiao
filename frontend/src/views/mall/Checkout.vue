@@ -506,8 +506,6 @@ onMounted(() => {
             <div class="dc-label">配送方式</div>
             <el-radio-group v-model="deliveryMethod">
               <el-radio value="EXPRESS">普通快递（按运费模板）</el-radio>
-              <el-radio value="EXPRESS_FAST">加急快递（优先发货）</el-radio>
-              <el-radio value="PICKUP">上门自提（免运费，提交后联系商家）</el-radio>
             </el-radio-group>
           </div>
 

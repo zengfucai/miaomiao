@@ -58,8 +58,15 @@ public interface AftersaleMapper {
     @Update("UPDATE aftersale SET status = 'RETURNED', return_carrier = #{carrier}, return_tracking_no = #{trackingNo}, return_shipped_at = #{now} WHERE id = #{id} AND status = 'WAIT_RETURN'")
     int markReturnShipped(@Param("id") Long id, @Param("carrier") String carrier, @Param("trackingNo") String trackingNo, @Param("now") LocalDateTime now);
 
-    @Update("UPDATE aftersale SET status = 'PLATFORM', platform_remark = #{remark} WHERE id = #{id} AND status = 'REJECTED' AND user_id = #{userId}")
+    @Update("UPDATE aftersale SET status = 'PLATFORM', platform_remark = #{remark}, platform_time = NOW() WHERE id = #{id} AND status = 'REJECTED' AND user_id = #{userId}")
     int applyPlatform(@Param("id") Long id, @Param("userId") Long userId, @Param("remark") String remark);
+
+    @Update("""
+            UPDATE aftersale SET status = 'CANCELLED', completed_at = NOW(), merchant_remark = #{remark}
+            WHERE id = #{id} AND status = #{from} AND updated_at < #{deadline}
+            """)
+    int closeByTimeout(@Param("id") Long id, @Param("from") String from,
+                       @Param("deadline") LocalDateTime deadline, @Param("remark") String remark);
 
     @Update("""
             UPDATE aftersale SET status = 'PLATFORM', platform_result = 'TIMEOUT', platform_remark = #{remark},

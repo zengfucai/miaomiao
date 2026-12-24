@@ -30,12 +30,14 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         addColumnIfMissing("recharge_order", "transfer_account", "VARCHAR(120) NULL COMMENT '付款账户/尾号'");
         addColumnIfMissing("recharge_order", "first_reviewer", "BIGINT NULL COMMENT '大额充值首审管理员'");
         addColumnIfMissing("recharge_order", "first_reviewed_at", "DATETIME NULL COMMENT '大额充值首审时间'");
+        addColumnIfMissing("recharge_order", "first_approved_amount", "DECIMAL(14,2) NULL COMMENT '大额充值首审批准金额'");
         addColumnIfMissing("order_main", "delivery_method", "VARCHAR(30) NULL DEFAULT 'EXPRESS' COMMENT '配送方式'");
         addIndexIfMissing("recharge_order", "uk_recharge_transfer_remark",
                 "CREATE UNIQUE INDEX uk_recharge_transfer_remark ON recharge_order(transfer_remark)");
 
         addColumnIfMissing("shop_staff", "extra_role_ids", "VARCHAR(255) NULL COMMENT '附加店铺角色ID，逗号分隔，支持一人多角色'");
         addColumnIfMissing("order_main", "invoice_title", "VARCHAR(150) NULL COMMENT '发票抬头'");
+        addColumnIfMissing("order_item", "virtual_file_url", "VARCHAR(500) NULL COMMENT '下单时数字文件存储标识快照'");
         addColumnIfMissing("order_main", "invoice_tax_no", "VARCHAR(50) NULL COMMENT '税号'");
         addColumnIfMissing("order_main", "invoice_email", "VARCHAR(120) NULL COMMENT '发票接收邮箱'");
         addColumnIfMissing("order_main", "invoice_applied_at", "DATETIME NULL COMMENT '申请开票时间'");
@@ -48,11 +50,56 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         addColumnIfMissing("shop", "listing_limit", "INT NULL COMMENT '违规限制的在售商品上限，NULL 为不限'");
         addColumnIfMissing("shop", "violation_count", "INT NOT NULL DEFAULT 0 COMMENT '累计违规次数'");
         addColumnIfMissing("shop", "qualification_expire_at", "DATETIME NULL COMMENT '资质到期时间'");
+        // 建店改为自动开店：存量待审核店铺一次性转为 OPEN；已在营业/暂停/关闭的店铺不动
+        int autoOpened = jdbc.update("""
+                UPDATE shop SET status = 'OPEN', auto_review_enabled = 0,
+                       observation_started_at = COALESCE(observation_started_at, NOW())
+                WHERE status = 'PENDING'
+                """);
+        if (autoOpened > 0) {
+            log.info("建店自动审核升级：已将 {} 家存量待审核店铺直接转为 OPEN", autoOpened);
+        }
         addColumnIfMissing("product_spu", "stock_auto_off", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '因库存为0自动下架'");
         addColumnIfMissing("product_spu", "status_before_freeze", "VARCHAR(20) NULL COMMENT '冻结前状态，用于解冻恢复'");
         addColumnIfMissing("merchant_account", "payout_account_name", "VARCHAR(80) NULL COMMENT '默认收款户名'");
         addColumnIfMissing("merchant_account", "payout_bank_name", "VARCHAR(120) NULL COMMENT '默认收款开户行'");
         addColumnIfMissing("merchant_account", "payout_account_no", "VARCHAR(80) NULL COMMENT '默认收款账号'");
+        addColumnIfMissing("withdrawal_request", "paid_at", "DATETIME NULL COMMENT '实际打款时间'");
+        addColumnIfMissing("withdrawal_request", "payout_voucher", "VARCHAR(120) NULL COMMENT '打款凭证号/流水号'");
+        addColumnIfMissing("product_spu", "membership_days", "INT NULL DEFAULT 30 COMMENT '会员权益有效天数'");
+
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS membership_entitlement (
+                  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  shop_id BIGINT NOT NULL,
+                  spu_id BIGINT NOT NULL,
+                  order_id BIGINT NOT NULL,
+                  order_item_id BIGINT NOT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  started_at DATETIME NOT NULL,
+                  expires_at DATETIME NOT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE KEY uk_member_item (order_item_id),
+                  KEY idx_member_user (user_id, status, expires_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会员权益开通与到期记录'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS file_download_token (
+                  token VARCHAR(64) NOT NULL PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  order_id BIGINT NOT NULL,
+                  order_item_id BIGINT NOT NULL,
+                  storage_key VARCHAR(500) NOT NULL,
+                  expires_at DATETIME NOT NULL,
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  KEY idx_download_order (order_id, order_item_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数字文件临时下载令牌'
+                """);
+        jdbc.execute("""
+                INSERT IGNORE INTO system_config(config_key, config_value, description)
+                VALUES('finance.gmv_include_freight', 'false', 'GMV 是否含运费：false=货款口径，true=含运费')
+                """);
         addColumnIfMissing("merchant_account", "auto_withdraw_enabled", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '余额满额自动提现开关'");
         addColumnIfMissing("merchant_account", "auto_withdraw_threshold", "DECIMAL(14,2) NULL COMMENT '自动提现触发余额'");
         addColumnIfMissing("withdrawal_request", "auto_approved", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '系统自动通过'");
@@ -224,6 +271,11 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         }) {
             jdbc.update("INSERT IGNORE INTO sensitive_word(word, category) VALUES(?, ?)", w[0], w[1]);
         }
+        // 原商品机审写死的高风险经营词并入唯一词库，管理员可在后台停用/删除
+        for (String w : new String[]{"药品", "处方", "医疗器械", "烟", "电子烟", "酒", "壮阳", "减肥药",
+                "刀具", "高仿", "a货", "仿牌", "活体", "野生动物", "代币", "金融理财"}) {
+            jdbc.update("INSERT IGNORE INTO sensitive_word(word, category) VALUES(?, 'PROHIBITED')", w);
+        }
 
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS user_notification_setting (
@@ -259,10 +311,14 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         grantPermission("SUPER_ADMIN", "admin:order:manage");
         grantPermission("SUPER_ADMIN", "admin:order:refund");
         grantPermission("PLATFORM_OPERATOR", "admin:order:manage");
+        grantPermission("PLATFORM_FINANCE", "admin:order:manage");
 
         // 权限矩阵：运营负责内容/营销/经营统计，不碰财务对账、系统运维；财务可做退款/结算/充值审核但不调钱包
         ensurePermission("admin:operation:manage", "运营中心管理", "admin");
+        ensurePermission("admin:sensitive-word:manage", "敏感词管理", "admin");
         ensurePermission("admin:exception:manage", "异常清单与监管处置", "admin");
+        grantPermission("SUPER_ADMIN", "admin:sensitive-word:manage");
+        grantPermission("PLATFORM_OPERATOR", "admin:sensitive-word:manage");
         grantPermission("SUPER_ADMIN", "admin:exception:manage");
         for (String role : new String[]{"ADMIN", "PLATFORM_OPERATOR", "PLATFORM_FINANCE"}) {
             grantPermission(role, "admin:exception:manage");
