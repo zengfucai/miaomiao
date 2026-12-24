@@ -16,6 +16,7 @@ public class AfterSale {
     private String type;
     private Integer quantity;
     private BigDecimal refundAmount;
+    private BigDecimal freightRefundAmount;
     private String reason;
     private String description;
     private String evidence;

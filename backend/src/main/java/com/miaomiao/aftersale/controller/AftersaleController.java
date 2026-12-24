@@ -24,6 +24,11 @@ public class AftersaleController {
         return ApiResponse.ok(aftersaleService.listMy(AuthContext.currentUserId(), status, page, size));
     }
 
+    @PostMapping("/preview")
+    public ApiResponse<Map<String, Object>> preview(@RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(aftersaleService.previewRefund(AuthContext.currentUserId(), body));
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable Long id) {
         return ApiResponse.ok(aftersaleService.getMy(AuthContext.currentUserId(), id));

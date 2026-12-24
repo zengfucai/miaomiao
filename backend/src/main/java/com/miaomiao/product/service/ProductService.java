@@ -205,8 +205,9 @@ public class ProductService {
                         "PRODUCT", spuId, shopId);
                 riskService.notifyShop(shopId, "商品改版未通过", "「" + oldName + "」改版原因：" + block + "，旧版仍正常销售。", "PRODUCT", spuId);
             } else if (autoEligible(shop) && !sensitiveCategory(req.getCategoryId())
-                    && requestManualReason(req, shop) == null) {
-                applyRevision(spuId, req);
+                    && requestManualReason(req, shop) == null
+                    && virtualCardStockAvailable(req, spuId)) {
+                applyFullRevision(spuId, req);
                 jdbcTemplate.update("""
                         UPDATE product_revision SET status = 'APPROVED', reason = '系统自动通过改版，旧版无缝切换', reviewed_at = NOW()
                         WHERE id = ?
@@ -408,8 +409,7 @@ public class ProductService {
         if (spu == null) {
             throw new BusinessException("商品不存在");
         }
-        if ("FROZEN".equals(spu.getStatus()) || "DRAFT".equals(spu.getStatus())
-                || "PENDING_REVIEW".equals(spu.getStatus())) {
+        if ("FROZEN".equals(spu.getStatus()) || "DRAFT".equals(spu.getStatus())) {
             throw new BusinessException("当前状态不能冻结");
         }
         riskService.freezeProduct(spuId, reason.trim());
@@ -429,13 +429,18 @@ public class ProductService {
         if (!"FROZEN".equals(spu.getStatus())) {
             throw new BusinessException("商品未处于冻结状态");
         }
-        // 解冻恢复冻结前状态（原在售则直接恢复在售），同步解除前台不可见
+        // 解冻严格恢复冻结前状态：待复核回队列，在售才回在售
         riskService.restoreProduct(spuId);
+        ProductSpu restored = productMapper.findSpuByIdFresh(spuId);
         productMapper.insertReview(reviewRecord(spuId, "UNFREEZE", reason));
-        riskService.notifyShop(spu.getShopId(), "商品已解冻",
-                "「" + spu.getName() + "」已恢复，原在售商品继续正常销售。", "PRODUCT", spuId);
+        String message = restored != null && "PENDING_REVIEW".equals(restored.getStatus())
+                ? "「" + spu.getName() + "」已回到待审核队列，复核通过前不可购买。"
+                : restored != null && "ON_SALE".equals(restored.getStatus())
+                    ? "「" + spu.getName() + "」已恢复到冻结前状态，当前正常销售。"
+                    : "「" + spu.getName() + "」已恢复到冻结前状态。";
+        riskService.notifyShop(spu.getShopId(), "商品已解冻", message, "PRODUCT", spuId);
         auditService.record("PRODUCT_UNFREEZE", "PRODUCT", spuId, "reason=" + reason, WebUtils.currentIp());
-        return productMapper.findSpuById(spuId);
+        return restored;
     }
 
     // ==================================================================
@@ -528,7 +533,6 @@ public class ProductService {
         }
         detail.put("skus", skuViews);
         detail.put("cardKey", cardKey);
-        detail.put("autoDelivery", Boolean.TRUE.equals(spu.getAutoDelivery()));
         detail.put("images", parseImages(spu.getImages()));
         detail.put("specDefs", parseJsonList(spu.getSpecDefs()));
 
@@ -880,6 +884,11 @@ public class ProductService {
                 && (spu.getMembershipDays() == null || spu.getMembershipDays() <= 0)) {
             return "会员权益商品未填写有效天数";
         }
+        if ("VIRTUAL".equals(spu.getProductType())
+                && ("CARD_KEY".equals(spu.getVirtualDeliveryType()) || "REDEEM_CODE".equals(spu.getVirtualDeliveryType()))
+                && !hasAvailableCardStock(spu.getId())) {
+            return "卡密/兑换码商品未导入可用库存";
+        }
         List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId()).stream()
                 .filter(s -> "ACTIVE".equals(s.getStatus())).toList();
         if (skus.isEmpty()) return "至少需要一个启用中的 SKU";
@@ -961,14 +970,59 @@ public class ProductService {
     private boolean importantChanged(ProductSpu spu, ProductRequest req) {
         if (!Objects.equals(spu.getName(), req.getName() == null ? null : req.getName().trim())) return true;
         if (!Objects.equals(nullToEmpty(spu.getSubtitle()), nullToEmpty(req.getSubtitle()))) return true;
+        if (!Objects.equals(nullToEmpty(spu.getDescription()), nullToEmpty(req.getDescription()))) return true;
         if (!Objects.equals(nullToEmpty(spu.getMainImage()), nullToEmpty(req.getMainImage()))) return true;
         if (!Objects.equals(spu.getCategoryId(), req.getCategoryId())) return true;
         if (!Objects.equals(spu.getBrandId(), req.getBrandId())) return true;
+        if (!Objects.equals(nullToEmpty(spu.getProductType()), nullToEmpty(req.getProductType()))) return true;
+        if (!Objects.equals(normalizeDelivery(spu.getVirtualDeliveryType()), normalizeDelivery(req.getVirtualDeliveryType()))) return true;
+        if (!Objects.equals(spu.getMembershipDays(), req.getMembershipDays())) return true;
+        if (!Objects.equals(nullToEmpty(spu.getVirtualFileUrl()), nullToEmpty(req.getVirtualFileUrl()))) return true;
+        if (!Objects.equals(spu.getFreightTemplateId(), req.getFreightTemplateId())) return true;
         List<String> oldImages = parseImages(spu.getImages());
         List<String> newImages = req.getImages() == null ? List.of() : req.getImages();
-        return !Objects.equals(oldImages, newImages);
+        if (!Objects.equals(oldImages, newImages)) return true;
+        return skuMaterialChanged(spu.getId(), req.getSkus());
     }
 
+    private boolean skuMaterialChanged(Long spuId, List<ProductRequest.SkuItem> requested) {
+        List<ProductSku> existing = productMapper.listSkusBySpu(spuId).stream()
+                .filter(s -> !"DELETED".equals(s.getStatus())).toList();
+        if (requested == null || requested.isEmpty()) return !existing.isEmpty();
+        Map<Long, ProductSku> oldById = new LinkedHashMap<>();
+        for (ProductSku sku : existing) oldById.put(sku.getId(), sku);
+        for (ProductRequest.SkuItem req : requested) {
+            if (req.getId() == null) return true;
+            ProductSku old = oldById.remove(req.getId());
+            if (old == null) return true;
+            if (!sameAmount(old.getPrice(), req.getPrice())) return true;
+            if (!sameAmount(old.getOriginalPrice(), req.getOriginalPrice())) return true;
+            if (!Objects.equals(nullToEmpty(old.getImageUrl()), nullToEmpty(req.getImageUrl()))) return true;
+            if (!Objects.equals(nullToEmpty(old.getSkuCode()), nullToEmpty(req.getSkuCode()))) return true;
+            if (!Objects.equals(normalizeSpec(old.getSpecJson()), normalizeSpec(req.getSpec()))) return true;
+        }
+        return !oldById.isEmpty();
+    }
+
+    private boolean sameAmount(BigDecimal a, BigDecimal b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        return a.compareTo(b) == 0;
+    }
+
+    private String normalizeSpec(Object spec) {
+        if (spec == null) return "{}";
+        try {
+            return spec instanceof String ? objectMapper.readTree(String.valueOf(spec)).toString()
+                    : objectMapper.writeValueAsString(spec);
+        } catch (Exception e) {
+            return String.valueOf(spec);
+        }
+    }
+
+    private String normalizeDelivery(String type) {
+        return type == null || type.isBlank() || "NONE".equalsIgnoreCase(type) ? "NONE" : type.trim().toUpperCase();
+    }
     private String revisionBlockReason(ProductRequest req) {
         if (req.getName() == null || req.getName().trim().length() < 2) return "商品名称过短";
         String mainImage = req.getMainImage() == null || req.getMainImage().isBlank()
@@ -982,13 +1036,17 @@ public class ProductService {
 
     private Long insertRevision(Long spuId, Long shopId, Long userId, ProductRequest req) {
         List<String> images = req.getImages() == null ? List.of() : req.getImages();
+        ProductSpu old = productMapper.findSpuById(spuId);
+        String oldSnapshot = toJson(revisionOldSnapshot(old));
+        String newPayload = toJson(req);
         jdbcTemplate.update("""
                 INSERT INTO product_revision(spu_id, shop_id, new_name, new_subtitle, new_main_image,
-                                             new_images, new_category_id, new_brand_id, status, submitted_by)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                                             new_images, new_category_id, new_brand_id, status, submitted_by,
+                                             old_snapshot, new_payload)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
                 """, spuId, shopId, req.getName().trim(), blankToNull(req.getSubtitle()),
                 effectiveMainImage(req.getMainImage(), images), toJson(images),
-                req.getCategoryId(), req.getBrandId(), userId);
+                req.getCategoryId(), req.getBrandId(), userId, oldSnapshot, newPayload);
         Long id = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         // 同一商品只保留最新一条待审改版，旧待审自动作废
         jdbcTemplate.update("""
@@ -998,16 +1056,35 @@ public class ProductService {
         return id;
     }
 
-    private void applyRevision(Long spuId, ProductRequest req) {
-        List<String> images = req.getImages() == null ? List.of() : req.getImages();
-        jdbcTemplate.update("""
-                UPDATE product_spu SET name = ?, subtitle = ?, main_image = ?, images = ?,
-                       category_id = ?, brand_id = ?, updated_at = NOW()
-                WHERE id = ?
-                """, req.getName().trim(), blankToNull(req.getSubtitle()), effectiveMainImage(req.getMainImage(), images),
-                toJson(images), req.getCategoryId(), req.getBrandId(), spuId);
+    private Map<String, Object> revisionOldSnapshot(ProductSpu spu) {
+        Map<String, Object> old = new LinkedHashMap<>();
+        old.put("name", spu.getName());
+        old.put("subtitle", spu.getSubtitle());
+        old.put("mainImage", spu.getMainImage());
+        old.put("images", parseImages(spu.getImages()));
+        old.put("description", spu.getDescription());
+        old.put("productType", spu.getProductType());
+        old.put("virtualDeliveryType", normalizeDelivery(spu.getVirtualDeliveryType()));
+        old.put("membershipDays", spu.getMembershipDays());
+        old.put("virtualFileUrl", spu.getVirtualFileUrl());
+        old.put("categoryId", spu.getCategoryId());
+        old.put("brandId", spu.getBrandId());
+        old.put("freightTemplateId", spu.getFreightTemplateId());
+        List<Map<String, Object>> skus = new ArrayList<>();
+        for (ProductSku sku : productMapper.listSkusBySpu(spu.getId())) {
+            if ("DELETED".equals(sku.getStatus())) continue;
+            Map<String, Object> s = new LinkedHashMap<>();
+            s.put("id", sku.getId());
+            s.put("skuCode", sku.getSkuCode());
+            s.put("spec", parseSpec(sku.getSpecJson()));
+            s.put("price", sku.getPrice());
+            s.put("originalPrice", sku.getOriginalPrice());
+            s.put("imageUrl", sku.getImageUrl());
+            skus.add(s);
+        }
+        old.put("skus", skus);
+        return old;
     }
-
     /** 改版主图为空时统一回退图集第一张，避免上架后无主图 */
     private String effectiveMainImage(String mainImage, List<String> images) {
         if (mainImage != null && !mainImage.isBlank() && !mainImage.contains("[object")) return mainImage;
@@ -1023,10 +1100,76 @@ public class ProductService {
         List<Map<String, Object>> list = jdbcTemplate.queryForList("""
                 SELECT id, new_name AS newName, new_subtitle AS newSubtitle, new_main_image AS newMainImage,
                        new_images AS newImages, new_category_id AS newCategoryId, new_brand_id AS newBrandId,
-                       status, reason, created_at AS createdAt
+                       status, reason, created_at AS createdAt, old_snapshot, new_payload
                 FROM product_revision WHERE spu_id = ? ORDER BY id DESC LIMIT 1
                 """, spuId);
-        return list.isEmpty() ? null : list.get(0);
+        if (list.isEmpty()) return null;
+        Map<String, Object> rev = new LinkedHashMap<>(list.get(0));
+        ProductSpu spu = productMapper.findSpuById(spuId);
+        Map<String, Object> old = parseJsonMap(rev.get("old_snapshot"));
+        if (old.isEmpty()) old = revisionOldSnapshot(spu);
+        Map<String, Object> neu = parseJsonMap(rev.get("new_payload"));
+        if (neu.isEmpty()) {
+            neu = new LinkedHashMap<>();
+            neu.put("name", rev.get("newName"));
+            neu.put("subtitle", rev.get("newSubtitle"));
+            neu.put("mainImage", rev.get("newMainImage"));
+            neu.put("images", parseImages(rev.get("newImages") == null ? null : String.valueOf(rev.get("newImages"))));
+            neu.put("categoryId", rev.get("newCategoryId"));
+            neu.put("brandId", rev.get("newBrandId"));
+            neu.put("productType", spu == null ? null : spu.getProductType());
+            neu.put("virtualDeliveryType", spu == null ? null : spu.getVirtualDeliveryType());
+            neu.put("description", spu == null ? null : spu.getDescription());
+            neu.put("skus", old.get("skus"));
+        }
+        rev.put("old", old);
+        rev.put("new", neu);
+        rev.put("oldPriceText", priceText(old.get("skus")));
+        rev.put("newPriceText", priceText(neu.get("skus")));
+        rev.put("changes", revisionChanges(old, neu));
+        rev.put("name", rev.get("newName"));
+        rev.put("subtitle", rev.get("newSubtitle"));
+        rev.put("mainImage", rev.get("newMainImage"));
+        rev.put("categoryId", rev.get("newCategoryId"));
+        rev.put("brandId", rev.get("newBrandId"));
+        rev.remove("old_snapshot");
+        rev.remove("new_payload");
+        return rev;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseJsonMap(Object raw) {
+        if (raw == null || String.valueOf(raw).isBlank()) return new LinkedHashMap<>();
+        try {
+            return objectMapper.readValue(String.valueOf(raw), new TypeReference<LinkedHashMap<String, Object>>() {});
+        } catch (Exception e) {
+            return new LinkedHashMap<>();
+        }
+    }
+
+    private String priceText(Object skusObj) {
+        if (!(skusObj instanceof List<?> skus) || skus.isEmpty()) return "-";
+        BigDecimal min = null, max = null;
+        for (Object obj : skus) {
+            if (!(obj instanceof Map<?, ?> sku) || sku.get("price") == null) continue;
+            BigDecimal price = new BigDecimal(String.valueOf(sku.get("price")));
+            min = min == null || price.compareTo(min) < 0 ? price : min;
+            max = max == null || price.compareTo(max) > 0 ? price : max;
+        }
+        if (min == null) return "-";
+        return min.compareTo(max) == 0 ? "¥" + min.toPlainString() : "¥" + min.toPlainString() + " ~ ¥" + max.toPlainString();
+    }
+
+    private List<String> revisionChanges(Map<String, Object> old, Map<String, Object> neu) {
+        List<String> changed = new ArrayList<>();
+        String[] keys = {"name", "subtitle", "description", "mainImage", "productType",
+                "virtualDeliveryType", "membershipDays", "categoryId", "brandId", "freightTemplateId"};
+        for (String key : keys) {
+            if (!Objects.equals(String.valueOf(old.get(key)), String.valueOf(neu.get(key)))) changed.add(key);
+        }
+        if (!Objects.equals(String.valueOf(old.get("images")), String.valueOf(neu.get("images")))) changed.add("images");
+        if (!Objects.equals(String.valueOf(old.get("skus")), String.valueOf(neu.get("skus")))) changed.add("skus");
+        return changed;
     }
 
     @Transactional
@@ -1037,22 +1180,41 @@ public class ProductService {
         Map<String, Object> r = rows.get(0);
         Long revId = ((Number) r.get("id")).longValue();
         if (approve) {
-            String newImages = r.get("new_images") == null ? null : String.valueOf(r.get("new_images"));
-            String newMain = effectiveMainImage(r.get("new_main_image") == null ? null : String.valueOf(r.get("new_main_image")),
-                    parseImages(newImages));
-            jdbcTemplate.update("""
-                    UPDATE product_spu SET name = ?, subtitle = ?, main_image = ?, images = ?,
-                           category_id = ?, brand_id = ?, updated_at = NOW()
-                    WHERE id = ?
-                    """, r.get("new_name"), r.get("new_subtitle"), newMain,
-                    newImages, r.get("new_category_id"), r.get("new_brand_id"), spuId);
+            ProductSpu spu = productMapper.findSpuById(spuId);
+            if (spu == null) throw new BusinessException("商品不存在");
+            String payload = r.get("new_payload") == null ? null : String.valueOf(r.get("new_payload"));
+            if (payload != null && !payload.isBlank()) {
+                ProductRequest req;
+                try {
+                    req = objectMapper.readValue(payload, ProductRequest.class);
+                } catch (Exception e) {
+                    throw new BusinessException("改版内容解析失败，请驳回后让商家重新提交");
+                }
+                if (!virtualCardStockAvailable(req, spuId)) {
+                    throw new BusinessException("卡密/兑换码库存为空，不能通过改版审核；请先让商家导入可用库存");
+                }
+                applyRequest(spu, req);
+                validateSkus(req, new HashSet<>());
+                productMapper.updateSpu(spu);
+                syncSkus(spuId, req);
+                productMapper.updateSpuStatus(spuId, "ON_SALE", true, null);
+            } else {
+                String newImages = r.get("new_images") == null ? null : String.valueOf(r.get("new_images"));
+                String newMain = effectiveMainImage(r.get("new_main_image") == null ? null : String.valueOf(r.get("new_main_image")),
+                        parseImages(newImages));
+                jdbcTemplate.update("""
+                        UPDATE product_spu SET name = ?, subtitle = ?, main_image = ?, images = ?,
+                               category_id = ?, brand_id = ?, updated_at = NOW()
+                        WHERE id = ?
+                        """, r.get("new_name"), r.get("new_subtitle"), newMain,
+                        newImages, r.get("new_category_id"), r.get("new_brand_id"), spuId);
+            }
             jdbcTemplate.update("""
                     UPDATE product_revision SET status = 'APPROVED', reason = ?, reviewed_by = ?, reviewed_at = NOW()
                     WHERE id = ?
                     """, reason, adminId, revId);
             productMapper.insertReview(reviewRecord(spuId, "REVISION_APPROVE", reason));
-            Long shopId = jdbcTemplate.queryForObject("SELECT shop_id FROM product_spu WHERE id = ?", Long.class, spuId);
-            riskService.notifyShop(shopId, "商品改版已通过", "新版标题/主图已上线，商品全程未下架。", "PRODUCT", spuId);
+            riskService.notifyShop(spu.getShopId(), "商品改版已通过", "新版已切换生效，前台、商家列表和后台已同步，商品全程未下架。", "PRODUCT", spuId);
         } else {
             if (reason == null || reason.isBlank()) throw new BusinessException("驳回改版必须填写原因");
             jdbcTemplate.update("""
@@ -1062,6 +1224,30 @@ public class ProductService {
             Long shopId = jdbcTemplate.queryForObject("SELECT shop_id FROM product_spu WHERE id = ?", Long.class, spuId);
             riskService.notifyShop(shopId, "商品改版未通过", "改版原因：" + reason + "，旧版继续销售。", "PRODUCT", spuId);
         }
+    }
+
+    private boolean virtualCardStockAvailable(ProductRequest req, Long spuId) {
+        String type = req.getProductType() == null ? "PHYSICAL" : req.getProductType().trim().toUpperCase();
+        String delivery = normalizeDelivery(req.getVirtualDeliveryType());
+        if (!"VIRTUAL".equals(type) || (!"CARD_KEY".equals(delivery) && !"REDEEM_CODE".equals(delivery))) {
+            return true;
+        }
+        if (req.getSkus() == null || req.getSkus().isEmpty()) return false;
+        for (ProductRequest.SkuItem sku : req.getSkus()) {
+            if (sku.getId() != null && cardKeyMapper.countBySkuAndStatus(sku.getId(), "AVAILABLE") > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+    private void applyFullRevision(Long spuId, ProductRequest req) {
+        ProductSpu spu = productMapper.findSpuById(spuId);
+        if (spu == null) throw new BusinessException("商品不存在");
+        applyRequest(spu, req);
+        validateSkus(req, new HashSet<>());
+        productMapper.updateSpu(spu);
+        syncSkus(spuId, req);
+        productMapper.updateSpuStatus(spuId, "ON_SALE", true, null);
     }
 
     private void syncSkus(Long spuId, ProductRequest req) {
@@ -1120,6 +1306,15 @@ public class ProductService {
         if (activeCount == 0) throw new BusinessException("至少需要保留一个启用中的 SKU");
     }
 
+    private boolean hasAvailableCardStock(Long spuId) {
+        for (ProductSku sku : productMapper.listSkusBySpu(spuId)) {
+            if ("ACTIVE".equals(sku.getStatus())
+                    && cardKeyMapper.countBySkuAndStatus(sku.getId(), "AVAILABLE") > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
     private void checkPublishable(ProductSpu spu) {
         if ("PHYSICAL".equals(spu.getProductType())) {
             if (spu.getFreightTemplateId() == null) {

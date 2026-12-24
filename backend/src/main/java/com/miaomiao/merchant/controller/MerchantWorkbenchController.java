@@ -62,7 +62,7 @@ public class MerchantWorkbenchController {
 
             Map<Long, Integer> pendingAfter = countMap("""
                     SELECT shop_id AS shopId, COUNT(*) AS cnt FROM aftersale
-                    WHERE shop_id IN (%s) AND status IN ('PENDING','WAIT_RETURN','WAIT_RECEIVE','PLATFORM','RETURN_SHIPPED')
+                    WHERE shop_id IN (%s) AND status = 'PENDING'
                     GROUP BY shop_id
                     """.formatted(in), shopIds);
 

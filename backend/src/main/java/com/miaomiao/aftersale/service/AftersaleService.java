@@ -25,6 +25,7 @@ import com.miaomiao.order.mapper.OrderSubMapper;
 import com.miaomiao.operation.service.OperationService;
 import com.miaomiao.order.service.OrderService;
 import com.miaomiao.shop.service.ShopAccessService;
+import com.miaomiao.shipping.service.FreightService;
 import com.miaomiao.wallet.service.WalletService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,6 +71,7 @@ public class AftersaleService {
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbcTemplate;
     private final PlatformConfigService platformConfigService;
+    private final FreightService freightService;
 
     // ==================================================================
     // 买家端
@@ -128,36 +130,9 @@ public class AftersaleService {
         if (evidence != null && evidence.length() > 500) {
             throw new BusinessException("凭证说明不能超过 500 个字符");
         }
-        BigDecimal refundAmount;
-        if ("EXCHANGE".equals(type)) {
-            refundAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        } else {
-            // 按优惠券分摊后的商品实付金额计算退款：部分退款按剩余数量比例，退完最后一件时结清剩余实付
-            BigDecimal paidCap = nzDec(item.getTotalAmount()).subtract(resolveItemCoupon(item, sub))
-                    .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal refundedGoods = nzDec(item.getRefundedAmount()).min(paidCap);
-            BigDecimal remainingPaid = paidCap.subtract(refundedGoods).max(BigDecimal.ZERO);
-            int remainingQty = item.getQuantity() - refundedQty;
-            if (remainingQty <= 0) remainingQty = quantity;
-            if (quantity >= remainingQty) {
-                refundAmount = remainingPaid.setScale(2, RoundingMode.HALF_UP);
-            } else {
-                refundAmount = remainingPaid.multiply(BigDecimal.valueOf(quantity))
-                        .divide(BigDecimal.valueOf(remainingQty), 2, RoundingMode.HALF_UP)
-                        .min(remainingPaid).setScale(2, RoundingMode.HALF_UP);
-            }
-            // 未发货仅退款：整单未发货且本次退完最后一件商品时，运费一并全额退还
-            boolean allOtherItemsRefunded = orderItemMapper.listBySubOrderId(sub.getId()).stream()
-                    .allMatch(other -> other.getId().equals(item.getId())
-                            || nz(other.getRefundedQuantity()) >= other.getQuantity());
-            boolean notShipped = nz(item.getShippedQuantity()) == 0 && "PAID".equals(sub.getStatus());
-            if ("REFUND_ONLY".equals(type) && notShipped && quantity >= remainingQty && allOtherItemsRefunded
-                    && sub.getFreightAmount() != null && sub.getFreightAmount().compareTo(BigDecimal.ZERO) > 0
-                    && nzDec(sub.getRefundedAmount()).compareTo(sub.getFreightAmount()) < 0) {
-                refundAmount = refundAmount.add(sub.getFreightAmount()).setScale(2, RoundingMode.HALF_UP);
-            }
-        }
-
+        RefundQuote quote = calculateRefundQuote(sub, item, type, quantity, activeQty, refundedQty);
+        BigDecimal refundAmount = quote.total();
+        BigDecimal freightRefund = quote.freightRefund();
         AfterSale a = new AfterSale();
         a.setAfterSaleNo(generateNo("AS"));
         a.setOrderId(orderId);
@@ -168,6 +143,7 @@ public class AftersaleService {
         a.setType(type);
         a.setQuantity(quantity);
         a.setRefundAmount(refundAmount);
+        a.setFreightRefundAmount(freightRefund);
         a.setReason(reason);
         a.setDescription(description);
         a.setEvidence(evidence);
@@ -488,6 +464,11 @@ public class AftersaleService {
                     || fulfillmentMapper.addMainRefundedAmount(a.getOrderId(), amount) != 1) {
                 throw new BusinessException(409, "订单可退款金额不足，请刷新后重试");
             }
+            BigDecimal freightRefund = nzDec(a.getFreightRefundAmount());
+            if (freightRefund.compareTo(BigDecimal.ZERO) > 0
+                    && fulfillmentMapper.addSubRefundedFreight(a.getSubOrderId(), freightRefund) != 1) {
+                throw new BusinessException(409, "订单可退运费不足，请刷新后重试");
+            }
             // 喵币支付的订单：退款原路退回喵币钱包并记退款流水
             walletService.refundForOrder(a.getOrderId(), a.getUserId(), amount, rr.getRefundNo(),
                     "售后退款入账：" + typeText(a.getType()));
@@ -529,6 +510,153 @@ public class AftersaleService {
         }
     }
 
+    /** 售后金额统一试算：商品实付分摊 + 按剩余件数重算的运费退款。 */
+    public Map<String, Object> previewRefund(Long userId, Map<String, Object> body) {
+        Long orderId = parseLong(body == null ? null : body.get("orderId"), "缺少订单");
+        Long itemId = parseLong(body == null ? null : body.get("orderItemId"), "请选择要申请售后的商品");
+        OrderMain order = orderMainMapper.findById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BusinessException(404, "订单不存在");
+        }
+        if (!Set.of("PAID", "SHIPPED", "COMPLETED").contains(order.getStatus())) {
+            throw new BusinessException("订单当前状态暂不支持申请售后");
+        }
+        OrderItem item = orderItemMapper.findById(itemId);
+        if (item == null || !item.getOrderId().equals(orderId)) {
+            throw new BusinessException(404, "订单商品不存在");
+        }
+        OrderSub sub = fulfillmentMapper.findSub(item.getSubOrderId());
+        if (sub == null || !ELIGIBLE_SUB_STATUS.contains(sub.getStatus())) {
+            throw new BusinessException("该商品所在子订单当前状态不支持申请售后");
+        }
+        String type = normalizeType(body == null ? null : body.get("type"));
+        if ("VIRTUAL".equals(item.getProductType())) {
+            if ("CARD_KEY".equals(item.getVirtualDeliveryType())) {
+                throw new BusinessException("虚拟卡密商品一经发放不支持退换货");
+            }
+            if (!"REFUND_ONLY".equals(type)) {
+                throw new BusinessException("虚拟商品仅支持申请仅退款");
+            }
+        }
+        int refundedQty = nz(item.getRefundedQuantity());
+        int activeQty = mapper.sumActiveQuantity(itemId);
+        int remaining = item.getQuantity() - refundedQty - activeQty;
+        if (remaining <= 0) throw new BusinessException("该商品已有进行中的售后申请或已全部申请售后");
+        int quantity = body != null && body.get("quantity") != null
+                ? parseInt(body.get("quantity"), "售后数量格式错误") : remaining;
+        if (quantity <= 0 || quantity > remaining) {
+            throw new BusinessException("售后数量必须在 1~" + remaining + " 之间");
+        }
+        RefundQuote quote = calculateRefundQuote(sub, item, type, quantity, activeQty, refundedQty);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("quantity", quantity);
+        result.put("goodsRefund", quote.goodsRefund());
+        result.put("freightRefund", quote.freightRefund());
+        result.put("refundAmount", quote.total());
+        return result;
+    }
+
+    private RefundQuote calculateRefundQuote(OrderSub sub, OrderItem item, String type, int quantity,
+                                             int activeQty, int refundedQty) {
+        if ("EXCHANGE".equals(type)) {
+            return new RefundQuote(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        }
+        // 按优惠券分摊后的商品实付金额计算退款：部分退款按剩余数量比例，退完最后一件时结清剩余实付
+        BigDecimal paidCap = nzDec(item.getTotalAmount()).subtract(resolveItemCoupon(item, sub))
+                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal refundedGoods = nzDec(item.getRefundedAmount()).min(paidCap);
+        BigDecimal remainingPaid = paidCap.subtract(refundedGoods).max(BigDecimal.ZERO);
+        int remainingQty = item.getQuantity() - refundedQty;
+        if (remainingQty <= 0) remainingQty = quantity;
+        BigDecimal goodsRefund;
+        if (quantity >= remainingQty) {
+            goodsRefund = remainingPaid.setScale(2, RoundingMode.HALF_UP);
+        } else {
+            goodsRefund = remainingPaid.multiply(BigDecimal.valueOf(quantity))
+                    .divide(BigDecimal.valueOf(remainingQty), 2, RoundingMode.HALF_UP)
+                    .min(remainingPaid).setScale(2, RoundingMode.HALF_UP);
+        }
+        BigDecimal freightRefund = calculateFreightRefund(sub, item, quantity, activeQty);
+        return new RefundQuote(goodsRefund, freightRefund);
+    }
+
+    /**
+     * 运费按剩余件数重算：应退运费 = 已付运费 - 剩余商品应收运费 - 已退运费。
+     * 这样 2 件首件 5 续件 2 退 1 件时，剩余 1 件应收 5，退 2。
+     */
+    private BigDecimal calculateFreightRefund(OrderSub sub, OrderItem target, int quantity, int activeQty) {
+        BigDecimal paid = nzDec(sub.getFreightAmount());
+        if (paid.compareTo(BigDecimal.ZERO) <= 0) return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        List<OrderItem> items = orderItemMapper.listBySubOrderId(sub.getId());
+        Map<Long, Integer> remainingByItem = new LinkedHashMap<>();
+        for (OrderItem it : items) {
+            int rem = it.getId().equals(target.getId())
+                    ? Math.max(0, it.getQuantity() - nz(it.getRefundedQuantity()) - activeQty - quantity)
+                    : Math.max(0, it.getQuantity() - nz(it.getRefundedQuantity()) - activeQtyFor(it.getId()));
+            remainingByItem.put(it.getId(), rem);
+        }
+        BigDecimal remainingFreight = estimateRemainingFreight(sub, items, remainingByItem);
+        BigDecimal already = nzDec(sub.getRefundedFreightAmount());
+        BigDecimal refund = paid.subtract(remainingFreight).subtract(already)
+                .max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        return refund.min(paid.subtract(already).max(BigDecimal.ZERO)).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private int activeQtyFor(Long itemId) {
+        return mapper.sumActiveQuantity(itemId);
+    }
+
+    private BigDecimal estimateRemainingFreight(OrderSub sub, List<OrderItem> items,
+                                                Map<Long, Integer> remainingByItem) {
+        Map<Long, long[]> pieces = new LinkedHashMap<>();
+        Map<Long, long[]> weights = new LinkedHashMap<>();
+        Map<Long, BigDecimal> amounts = new LinkedHashMap<>();
+        long totalPhysical = 0;
+        long remainingPhysical = 0;
+        for (OrderItem it : items) {
+            if (!"PHYSICAL".equals(it.getProductType())) continue;
+            totalPhysical += Math.max(0, it.getQuantity());
+            int rem = remainingByItem.getOrDefault(it.getId(), 0);
+            remainingPhysical += Math.max(0, rem);
+            if (rem <= 0) continue;
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT freight_template_id AS tpl, weight_grams AS weight FROM product_spu WHERE id = ?",
+                    it.getSpuId());
+            if (rows.isEmpty()) return proportionalFreight(sub, remainingPhysical, totalPhysical);
+            Object tplObj = rows.get(0).get("tpl");
+            if (tplObj == null) return proportionalFreight(sub, remainingPhysical, totalPhysical);
+            Long tplId = ((Number) tplObj).longValue();
+            long weight = rows.get(0).get("weight") == null ? 0 : ((Number) rows.get(0).get("weight")).longValue();
+            pieces.computeIfAbsent(tplId, k -> new long[1])[0] += rem;
+            weights.computeIfAbsent(tplId, k -> new long[1])[0] += rem * weight;
+            amounts.merge(tplId, nzDec(it.getUnitPrice()).multiply(BigDecimal.valueOf(rem)), BigDecimal::add);
+        }
+        if (remainingPhysical <= 0) return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal total = BigDecimal.ZERO;
+        try {
+            for (Long tplId : amounts.keySet()) {
+                total = total.add(freightService.calculate(tplId, sub.getReceiverRegion(),
+                        (int) pieces.get(tplId)[0], (int) weights.get(tplId)[0], amounts.get(tplId)));
+            }
+        } catch (RuntimeException e) {
+            return proportionalFreight(sub, remainingPhysical, totalPhysical);
+        }
+        return total.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal proportionalFreight(OrderSub sub, long remainingPhysical, long totalPhysical) {
+        if (totalPhysical <= 0 || remainingPhysical <= 0) return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        return nzDec(sub.getFreightAmount()).multiply(BigDecimal.valueOf(remainingPhysical))
+                .divide(BigDecimal.valueOf(totalPhysical), 2, RoundingMode.HALF_UP);
+    }
+
+    private record RefundQuote(BigDecimal goodsRefund, BigDecimal freightRefund) {
+        BigDecimal total() {
+            return goodsRefund.add(freightRefund).setScale(2, RoundingMode.HALF_UP);
+        }
+    }
+
     // ==================================================================
     // 内部：视图 / 工具
     // ==================================================================
@@ -562,6 +690,7 @@ public class AftersaleService {
         m.put("typeText", typeText(a.getType()));
         m.put("quantity", a.getQuantity());
         m.put("refundAmount", a.getRefundAmount());
+        m.put("freightRefundAmount", a.getFreightRefundAmount());
         m.put("reason", a.getReason());
         m.put("description", a.getDescription());
         m.put("evidence", a.getEvidence());

@@ -17,9 +17,9 @@ public interface AftersaleMapper {
 
     @Insert("""
             INSERT INTO aftersale(after_sale_no, order_id, sub_order_id, shop_id, order_item_id, user_id, type,
-                                  quantity, refund_amount, reason, description, evidence, status)
+                                  quantity, refund_amount, freight_refund_amount, reason, description, evidence, status)
             VALUES(#{afterSaleNo}, #{orderId}, #{subOrderId}, #{shopId}, #{orderItemId}, #{userId}, #{type},
-                   #{quantity}, #{refundAmount}, #{reason}, #{description}, #{evidence}, #{status})
+                   #{quantity}, #{refundAmount}, #{freightRefundAmount}, #{reason}, #{description}, #{evidence}, #{status})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(AfterSale a);

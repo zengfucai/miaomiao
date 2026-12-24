@@ -106,7 +106,7 @@ const approveSameAdmin = computed(() => approveIsFinalReview.value
 
 function openApprove (row) {
   approveRow.value = row
-  approveForm.approvedAmount = String(row.transferAmount ?? row.amount ?? '')
+  approveForm.approvedAmount = String(row.status === 'FIRST_APPROVED' ? (row.firstApprovedAmount ?? row.transferAmount ?? row.amount ?? '') : (row.transferAmount ?? row.amount ?? ''))
   approveForm.remark = ''
   approveForm.adminPassword = ''
   approveDialog.value = true
@@ -420,7 +420,7 @@ onMounted(load)
       </div>
       <el-form label-position="top">
         <el-form-item label="实际批准到账金额（元）" required>
-          <el-input v-model="approveForm.approvedAmount" inputmode="decimal" placeholder="按真实到账记录填写，可与申请金额不同">
+          <el-input v-model="approveForm.approvedAmount" inputmode="decimal" :disabled="approveIsFinalReview" placeholder="按真实到账记录填写，可与申请金额不同">
             <template #prefix>¥</template>
           </el-input>
           <div class="hint">例：用户申请 100，实际到账 1，则填 1 并按 1 入账；剩余不补。</div>

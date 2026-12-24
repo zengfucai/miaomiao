@@ -113,6 +113,12 @@ public interface FulfillmentMapper {
     int addSubRefundedAmount(@Param("subOrderId") Long subOrderId, @Param("amount") java.math.BigDecimal amount);
 
     @Update("""
+            UPDATE order_sub SET refunded_freight_amount = refunded_freight_amount + #{amount}
+            WHERE id = #{subOrderId} AND refunded_freight_amount + #{amount} <= freight_amount
+            """)
+    int addSubRefundedFreight(@Param("subOrderId") Long subOrderId, @Param("amount") java.math.BigDecimal amount);
+
+    @Update("""
             UPDATE order_main SET refunded_amount = refunded_amount + #{amount}
             WHERE id = #{orderId} AND refunded_amount + #{amount} <= paid_amount
             """)

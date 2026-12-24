@@ -127,7 +127,6 @@ const form = reactive({
   weightGrams: 0,
   shipAddress: '',
   virtualDeliveryType: 'CARD_KEY',
-  autoDelivery: true,
   virtualFileUrl: '',
   membershipDays: 30,
   specDefs: [],
@@ -219,8 +218,7 @@ function openCreate () {
     weightGrams: 500,
     shipAddress: '',
     virtualDeliveryType: 'CARD_KEY',
-    autoDelivery: true,
-    virtualFileUrl: '',
+      virtualFileUrl: '',
     membershipDays: 30,
     specDefs: [],
     skus: [{ ...newSku(), skuCode: 'DEFAULT', price: 9.9, initialStock: 10 }]
@@ -231,21 +229,21 @@ function openCreate () {
 async function copyProduct (row) {
   const detail = await sellerProductApi.detail(shopId.value, row.id)
   const spu = detail.spu
+  const copyImages = [...new Set([spu.mainImage, ...(Array.isArray(spu.images) ? spu.images : [])].filter(Boolean))]
   editingId.value = null
   Object.assign(form, {
     categoryId: spu.categoryId,
     brandId: spu.brandId,
     name: `${spu.name}（复制）`,
     subtitle: spu.subtitle || '',
-    mainImage: spu.mainImage || '',
-    images: Array.isArray(spu.images) ? [...spu.images] : [],
+    mainImage: copyImages[0] || '',
+    images: copyImages,
     description: spu.description || '',
     productType: spu.productType,
     freightTemplateId: spu.freightTemplateId,
     weightGrams: spu.weightGrams || 500,
     shipAddress: spu.shipAddress || '',
     virtualDeliveryType: spu.virtualDeliveryType || 'CARD_KEY',
-    autoDelivery: spu.autoDelivery !== false,
     virtualFileUrl: spu.virtualFileUrl || '',
     membershipDays: spu.membershipDays || 30,
     specDefs: [],
@@ -293,7 +291,6 @@ async function openEdit (row) {
     weightGrams: spu.weightGrams || 0,
     shipAddress: spu.shipAddress || '',
     virtualDeliveryType: spu.virtualDeliveryType && spu.virtualDeliveryType !== 'NONE' ? spu.virtualDeliveryType : 'CARD_KEY',
-    autoDelivery: !!spu.autoDelivery,
     virtualFileUrl: spu.virtualFileUrl || '',
     membershipDays: spu.membershipDays || 30,
     specDefs: JSON.parse(spu.specDefs || '[]').map((d) => ({ name: d.name, _values: (d.values || []).join(',') })),
@@ -481,7 +478,6 @@ async function saveProduct () {
       }))
       .filter((d) => d.name),
     virtualDeliveryType: form.productType === 'VIRTUAL' ? form.virtualDeliveryType : 'NONE',
-    autoDelivery: form.autoDelivery,
     virtualFileUrl: form.virtualFileUrl,
     membershipDays: form.membershipDays,
     freightTemplateId: form.productType === 'PHYSICAL' ? form.freightTemplateId : null,

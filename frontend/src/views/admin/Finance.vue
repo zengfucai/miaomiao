@@ -77,6 +77,27 @@ async function settleRow (row) {
   await Promise.all([loadOverview(), loadSettlements()])
 }
 
+async function freezeSettlement (row) {
+  const { value } = await ElMessageBox.prompt(
+    `冻结后该笔 ${money(row.settleAmount)} 不会入账，商家不可提现该笔，直到解冻。请填写冻结原因：`,
+    `冻结结算 ${row.settlementNo}`,
+    { type: 'warning', inputValidator: (v) => (v && v.trim().length >= 2) || '至少填写 2 个字' }
+  )
+  await adminFinanceApi.freezeSettlement(row.id, value.trim())
+  ElMessage.success('已冻结该笔结算')
+  await Promise.all([loadOverview(), loadSettlements()])
+}
+
+async function unfreezeSettlement (row) {
+  const { value } = await ElMessageBox.prompt(
+    `解冻后无进行中售后时将按原结算规则继续结算。请填写解冻原因：`,
+    `解冻结算 ${row.settlementNo}`,
+    { type: 'warning', inputValidator: (v) => (v && v.trim().length >= 2) || '至少填写 2 个字' }
+  )
+  const res = await adminFinanceApi.unfreezeSettlement(row.id, value.trim())
+  ElMessage.success(res?.status === 'SETTLED' ? '已解冻并完成结算' : '已解冻，结算将继续走完')
+  await Promise.all([loadOverview(), loadSettlements()])
+}
 async function loadWithdrawals () {
   const res = await adminFinanceApi.withdrawals({ status: withdrawals.status || undefined, page: withdrawals.page, size: withdrawals.size })
   withdrawals.list = res.list || []
@@ -354,6 +375,7 @@ onMounted(loadAll)
               <el-option label="待结算" value="PENDING" />
               <el-option label="已结算" value="SETTLED" />
               <el-option label="已取消" value="CANCELLED" />
+              <el-option label="冻结中" value="FROZEN" />
             </el-select>
             <el-input v-model="settlements.keyword" clearable placeholder="订单号 / 子订单号 / 店铺名" style="width: 240px" @keyup.enter="settlements.page = 1; loadSettlements()" @clear="settlements.page = 1; loadSettlements()" />
             <el-button type="primary" @click="settlements.page = 1; loadSettlements()">查询</el-button>
@@ -387,7 +409,8 @@ onMounted(loadAll)
             </el-table-column>
             <el-table-column label="操作" width="86">
               <template #default="{ row }">
-                <el-button v-if="row.status === 'FROZEN'" link type="primary" @click="settleRow(row)">解冻结算</el-button>
+                <el-button v-if="row.status === 'PENDING'" link type="warning" @click="freezeSettlement(row)">冻结</el-button>
+                <el-button v-else-if="row.status === 'FROZEN'" link type="primary" @click="unfreezeSettlement(row)">解冻</el-button>
                 <span v-else class="mm-muted">-</span>
               </template>
             </el-table-column>
@@ -409,7 +432,10 @@ onMounted(loadAll)
                 <div><span>佣金</span><b>{{ money(row.commissionAmount) }}</b></div>
                 <div><span>应结</span><b class="settle-amount">{{ money(row.settleAmount) }}</b></div>
               </div>
-              <el-button v-if="row.status === 'FROZEN'" link type="primary" @click="settleRow(row)">异常解冻结算</el-button>
+              <div class="settle-actions">
+                <el-button v-if="row.status === 'PENDING'" link type="warning" @click="freezeSettlement(row)">冻结结算</el-button>
+                <el-button v-else-if="row.status === 'FROZEN'" link type="primary" @click="unfreezeSettlement(row)">解冻结算</el-button>
+              </div>
             </div>
           </div>
           <el-pagination v-model:current-page="settlements.page" :page-size="settlements.size" :total="settlements.total" layout="total, prev, pager, next" class="pager" @current-change="loadSettlements" />

@@ -72,6 +72,20 @@ public class AdminFinanceController {
         return ApiResponse.ok(financeService.settle(AuthContext.currentUserId(), id));
     }
 
+    @PostMapping("/settlements/{id}/freeze")
+    public ApiResponse<Map<String, Object>> freezeSettlement(@PathVariable Long id,
+                                                             @RequestBody Map<String, Object> body) {
+        String reason = body == null || body.get("reason") == null ? null : body.get("reason").toString();
+        return ApiResponse.ok(financeService.freezeSettlement(AuthContext.currentUserId(), id, reason));
+    }
+
+    @PostMapping("/settlements/{id}/unfreeze")
+    public ApiResponse<Map<String, Object>> unfreezeSettlement(@PathVariable Long id,
+                                                               @RequestBody Map<String, Object> body) {
+        String reason = body == null || body.get("reason") == null ? null : body.get("reason").toString();
+        return ApiResponse.ok(financeService.unfreezeSettlement(AuthContext.currentUserId(), id, reason));
+    }
+
     @GetMapping("/withdrawals")
     public ApiResponse<PageResult<Map<String, Object>>> withdrawals(@RequestParam(required = false) String status,
                                                                     @RequestParam(required = false) Long shopId,

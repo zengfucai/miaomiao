@@ -267,6 +267,18 @@ public class WalletService {
         if (amt.compareTo(transferForLimit) > 0) {
             throw new BusinessException("批准金额不能超过用户实际转账金额 ¥" + fmt(transferForLimit));
         }
+        if ("FIRST_APPROVED".equals(order.getStatus())) {
+            BigDecimal locked = order.getFirstApprovedAmount();
+            if (locked == null || locked.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessException(409, "首审批准金额缺失，请驳回后重新提交首审");
+            }
+            if (approvedAmount == null) {
+                amt = locked;
+            } else if (amt.compareTo(locked) != 0) {
+                throw new BusinessException("终审批准金额已按首审锁定为 ¥" + fmt(locked) + "，不能修改；如需改金额请驳回后重新提交首审");
+            }
+        }
+
         BigDecimal requested = order.getAmount() == null ? BigDecimal.ZERO : order.getAmount();
         BigDecimal transfer = order.getTransferAmount() == null ? BigDecimal.ZERO : order.getTransferAmount();
         boolean large = requested.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0

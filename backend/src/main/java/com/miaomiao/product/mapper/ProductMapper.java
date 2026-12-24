@@ -17,6 +17,11 @@ public interface ProductMapper {
     @Select("SELECT * FROM product_spu WHERE id = #{id}")
     ProductSpu findSpuById(Long id);
 
+    /** 状态由 JdbcTemplate 更新后使用，绕过 MyBatis 会话缓存，避免读到冻结前状态 */
+    @Select("SELECT * FROM product_spu WHERE id = #{id}")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    ProductSpu findSpuByIdFresh(Long id);
+
     @Select("SELECT name FROM product_category WHERE id = #{id}")
     String findCategoryName(Long id);
 

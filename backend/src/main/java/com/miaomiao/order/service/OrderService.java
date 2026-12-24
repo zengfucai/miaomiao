@@ -1127,7 +1127,8 @@ public class OrderService {
     }
 
     private boolean isCardKey(CartItem c) {
-        return "VIRTUAL".equals(c.getProductType()) && "CARD_KEY".equals(c.getVirtualDeliveryType());
+        return "VIRTUAL".equals(c.getProductType())
+                && ("CARD_KEY".equals(c.getVirtualDeliveryType()) || "REDEEM_CODE".equals(c.getVirtualDeliveryType()));
     }
 
 private String withRegion(String region, String address) {

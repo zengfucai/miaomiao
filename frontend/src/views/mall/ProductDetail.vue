@@ -95,8 +95,7 @@ const virtualDeliveryText = computed(() => {
   if (type === 'REDEEM_CODE') return '兑换码发货'
   if (type === 'MEMBERSHIP') return '会员自动开通'
   if (type === 'DIGITAL_FILE') return '数字文件自动发货'
-  if (type === 'CUSTOM') return '按商家说明交付'
-  return spu.value.autoDelivery ? '自动发货' : '商家发货'
+  return '自动发货'
 })
 
 const coupons = ref([])
@@ -791,7 +790,7 @@ onMounted(load)
               <span class="freight-title">虚拟商品说明</span>
             </div>
             <div class="virtual-desc">
-              无需物流发货，{{ virtualDeliveryText }}，{{ spu.autoDelivery ? '支付成功后自动完成' : '支付后由商家手动交付' }}，请确保下单信息准确。
+              无需物流发货，{{ virtualDeliveryText }}，支付成功后自动完成，请确保下单信息准确。
             </div>
           </div>
         </div>

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { adminProductApi } from '../../api'
@@ -16,6 +16,9 @@ const reviewActionMap = {
   FREEZE: '冻结',
   UNFREEZE: '解冻'
 }
+
+const typeLabel = (v) => v === 'VIRTUAL' ? '虚拟商品' : '实体商品'
+const deliveryLabel = (v) => ({ CARD_KEY: '卡密', REDEEM_CODE: '兑换码', DIGITAL_FILE: '数字文件', MEMBERSHIP: '会员权益', NONE: '无' }[v] || v || '-')
 
 const statusMap = {
   PENDING_REVIEW: { label: '待审核', type: 'warning' },
@@ -36,6 +39,25 @@ const revisionSpuId = ref(null)
 const total = ref(0)
 const query = reactive({ status: 'PENDING_REVIEW', keyword: '', page: 1, size: 10 })
 
+const revisionRows = computed(() => {
+  const data = revisionData.value || {}
+  const old = data.old || {}
+  const now = data.new || {}
+  const oldPrice = data.oldPriceText ?? old.priceText ?? old.price ?? '-'
+  const newPrice = data.newPriceText ?? now.priceText ?? now.price ?? '-'
+  const skuChanged = Array.isArray(data.changes) && data.changes.includes('skus')
+  const oldDelivery = old.virtualDeliveryType ?? old.deliveryType
+  const newDelivery = now.virtualDeliveryType ?? now.deliveryType
+  const same = (a, b) => String(a ?? '') === String(b ?? '')
+  return [
+    { field: '标题', old: old.name || '-', new: now.name || '-', changed: !same(old.name, now.name) },
+    { field: '价格', old: oldPrice, new: newPrice, changed: skuChanged },
+    { field: '商品类型', old: typeLabel(old.productType), new: typeLabel(now.productType), changed: !same(old.productType, now.productType) },
+    { field: '交付方式', old: deliveryLabel(oldDelivery), new: deliveryLabel(newDelivery), changed: !same(oldDelivery, newDelivery) },
+    { field: '描述', old: old.description || '-', new: now.description || '-', changed: !same(old.description, now.description) },
+    { field: '主图', old: resolveFileUrl(old.mainImage), new: resolveFileUrl(now.mainImage), changed: !same(old.mainImage, now.mainImage) }
+  ]
+})
 const detailVisible = ref(false)
 const detail = ref(null)
 
@@ -91,7 +113,7 @@ async function freeze (row) {
 }
 
 async function unfreeze (row) {
-  await ElMessageBox.confirm('解冻后商品回到「已下架且未通过审核」，需商家重新提交审核，确定吗？', '解冻', { type: 'warning' })
+  await ElMessageBox.confirm('解冻后严格恢复到冻结前状态：冻结前待复核的回待复核队列，冻结前在售的才恢复销售，确定吗？', '解冻', { type: 'warning' })
   await adminProductApi.unfreeze(row.id)
   ElMessage.success('已解冻')
   await load()
@@ -259,15 +281,39 @@ onMounted(load)
   </div>
     <el-dialog v-model="revisionVisible" title="商品改版审核（旧版仍在销售）" width="620px" append-to-body>
       <template v-if="revisionData">
-        <el-alert title="审核期间旧版继续正常销售，通过后自动切换新版，不会下架。" type="info" :closable="false" show-icon style="margin-bottom:12px" />
-        <el-descriptions :column="1" border size="small">
-          <el-descriptions-item label="新标题">{{ revisionData.name }}</el-descriptions-item>
-          <el-descriptions-item label="新主图">
-            <el-image v-if="revisionData.mainImage" :src="resolveFileUrl(revisionData.mainImage)" fit="cover" style="width:100px;height:100px" :preview-src-list="[resolveFileUrl(revisionData.mainImage)]" />
-            <span v-else>-</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="新分类">{{ revisionData.categoryId || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="提交时间">{{ revisionData.createdAt }}</el-descriptions-item>
+        <el-alert
+          v-if="revisionData"
+          type="info"
+          :closable="false"
+          show-icon
+          title="旧版在新版审核通过前继续销售；通过后按下方新版完整生效"
+          style="margin-bottom: 12px"
+        />
+        <el-table :data="revisionRows" border size="small" class="revision-diff">
+          <el-table-column prop="field" label="字段" width="100" />
+          <el-table-column label="旧版（当前生效）" min-width="220">
+            <template #default="{ row }">
+              <div :class="{ 'diff-old': row.changed }">
+                <el-image v-if="row.field === '主图'" :src="row.old" fit="cover" style="width: 72px; height: 72px" />
+                <span v-else>{{ row.old }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="新版（待审核）" min-width="220">
+            <template #default="{ row }">
+              <div :class="{ 'diff-new': row.changed }">
+                <el-image v-if="row.field === '主图'" :src="row.new" fit="cover" style="width: 72px; height: 72px" />
+                <span v-else>{{ row.new }}</span>
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-descriptions v-if="!revisionData" :column="1" border size="small">
+          <el-descriptions-item label="商品名称">{{ detail.name || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="商家">{{ detail.shopName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="分类">{{ detail.categoryName || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="价格">{{ detail.priceText || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="提交时间">{{ detail.createdAt || '-' }}</el-descriptions-item>
         </el-descriptions>
       </template>
       <template #footer>
@@ -314,5 +360,20 @@ onMounted(load)
 .sub {
   margin: 18px 0 8px;
   font-size: 14px;
+}
+</style>
+<style scoped>
+.revision-diff .diff-old {
+  color: #c45656;
+  background: #fef0f0;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.revision-diff .diff-new {
+  color: #2f8f4e;
+  background: #f0f9eb;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
 }
 </style>

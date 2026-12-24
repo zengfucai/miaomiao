@@ -67,6 +67,8 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         addColumnIfMissing("withdrawal_request", "paid_at", "DATETIME NULL COMMENT '实际打款时间'");
         addColumnIfMissing("withdrawal_request", "payout_voucher", "VARCHAR(120) NULL COMMENT '打款凭证号/流水号'");
         addColumnIfMissing("product_spu", "membership_days", "INT NULL DEFAULT 30 COMMENT '会员权益有效天数'");
+        addColumnIfMissing("order_sub", "refunded_freight_amount", "DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '已退运费金额'");
+        addColumnIfMissing("aftersale", "freight_refund_amount", "DECIMAL(12,2) NOT NULL DEFAULT 0.00 COMMENT '本次退款中的运费金额'");
 
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS membership_entitlement (
@@ -413,6 +415,8 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         } catch (Exception e) {
             log.warn("Backfill product sales count skipped: {}", e.getMessage());
         }
+        addColumnIfMissing("product_revision", "old_snapshot", "LONGTEXT NULL COMMENT '提交改版时的旧版快照'");
+        addColumnIfMissing("product_revision", "new_payload", "LONGTEXT NULL COMMENT '待生效的新版完整请求快照'");
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

@@ -1,7 +1,7 @@
 <script setup>
 import { resolveFileUrl } from '../../config'
 import { uploadImageFile } from '../../utils/upload'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
@@ -234,6 +234,38 @@ const asRefundPreview = computed(() => {
   }
   return Math.round(refundable * 100) / 100
 })
+
+const asPreview = ref(null)
+const asPreviewError = ref('')
+let asPreviewSeq = 0
+const asPreviewAmount = computed(() => Number(asPreview.value?.refundAmount ?? asRefundPreview.value))
+const asPreviewFreight = computed(() => Number(asPreview.value?.freightRefund ?? 0))
+async function refreshRefundPreview () {
+  if (!asItem.value || !order.value || asForm.type === 'EXCHANGE') {
+    asPreview.value = null
+    asPreviewError.value = ''
+    return
+  }
+  const seq = ++asPreviewSeq
+  try {
+    const res = await orderApi.previewAftersale({
+      orderId: order.value.id,
+      orderItemId: asItem.value.id,
+      type: asForm.type,
+      quantity: asForm.quantity
+    })
+    if (seq === asPreviewSeq) {
+      asPreview.value = res
+      asPreviewError.value = ''
+    }
+  } catch (e) {
+    if (seq === asPreviewSeq) {
+      asPreview.value = null
+      asPreviewError.value = e?.message || '退款金额试算失败，请刷新后重试'
+    }
+  }
+}
+watch(() => [asForm.type, asForm.quantity, asItem.value?.id], refreshRefundPreview)
 
 const asIncludesFreight = computed(() => {
   if (asForm.type !== 'REFUND_ONLY' || !asSub.value || !asItem.value) return false
@@ -525,7 +557,10 @@ function openAftersale (item, sub) {
   asForm.reason = ''
   asForm.description = ''
   asForm.evidenceUrls = []
+  asPreview.value = null
+  asPreviewError.value = ''
   asDialog.value = true
+  refreshRefundPreview()
 }
 
 async function submitAftersale () {
@@ -535,6 +570,10 @@ async function submitAftersale () {
   }
   if (asForm.quantity < 1 || asForm.quantity > asMaxQty.value) {
     ElMessage.warning(`申请数量需在 1 ~ ${asMaxQty.value} 之间`)
+    return
+  }
+  if (asForm.type !== 'EXCHANGE' && !asPreview.value) {
+    ElMessage.warning(asPreviewError.value || '退款金额尚未试算完成，请稍后重试')
     return
   }
   asSubmitting.value = true
@@ -999,8 +1038,9 @@ onBeforeUnmount(() => {
           换货：商家同意后买家寄回商品，商家确认收货并重新寄出换货商品，不产生退款。
         </template>
         <template v-else>
-          预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asIncludesFreight">，未发货整单退款含实付运费 ¥{{ Number(asSub?.freightAmount || 0).toFixed(2) }}</span>）。<br />
-          优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费，已发货退款仅退商品实付、运费按平台规则不退。<br />
+          <span v-if="asPreviewError" class="as-preview-error">{{ asPreviewError }}，暂不能提交，请刷新页面后重试。</span>
+          预计退款 <b>¥{{ asPreviewAmount.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asPreviewFreight > 0">，含按剩余件数重算后退回的运费 ¥{{ asPreviewFreight.toFixed(2) }}</span>）。<br />
+          优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费；部分退款按剩余件数重算，退回已付运费与剩余件数应收运费的差额。<br />
           {{ asForm.type === 'RETURN_REFUND'
             ? `提交后先由商家处理；商家同意后填写退货物流，退货寄出后 ${returnTimeoutHours()} 小时商家未处理，系统自动退款。`
             : (asSub?.status === 'PAID'
@@ -1010,7 +1050,7 @@ onBeforeUnmount(() => {
       </div>
       <template #footer>
         <el-button @click="asDialog = false">取消</el-button>
-        <el-button type="primary" :loading="asSubmitting" @click="submitAftersale">提交申请</el-button>
+        <el-button type="primary" :loading="asSubmitting" :disabled="asForm.type !== 'EXCHANGE' && !asPreview" @click="submitAftersale">提交申请</el-button>
       </template>
     </el-dialog>
 
@@ -1298,6 +1338,7 @@ onBeforeUnmount(() => {
   position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: none; border-radius: 50%;
   background: rgba(0, 0, 0, 0.6); color: #fff; line-height: 16px; font-size: 14px; cursor: pointer; padding: 0;
 }
+.as-preview-error { display: block; color: #d4380d; font-weight: 600; margin-bottom: 6px; }
 .as-refund-tip b {
   color: var(--mm-color-error);
   font-size: 16px;

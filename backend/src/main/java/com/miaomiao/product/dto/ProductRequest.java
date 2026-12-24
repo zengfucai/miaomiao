@@ -30,9 +30,8 @@ public class ProductRequest {
     /** [{"name":"颜色","values":["红","蓝"]}] */
     private List<SpecDef> specDefs = new ArrayList<>();
 
-    /** CARD_KEY / REDEEM_CODE / DIGITAL_FILE / MEMBERSHIP / CUSTOM / NONE */
+    /** CARD_KEY / REDEEM_CODE / DIGITAL_FILE / MEMBERSHIP / NONE；虚拟商品统一自动交付 */
     private String virtualDeliveryType = "NONE";
-    private Boolean autoDelivery = false;
     private String virtualFileUrl;
     /** 会员权益有效天数（MEMBERSHIP 交付时使用） */
     private Integer membershipDays;

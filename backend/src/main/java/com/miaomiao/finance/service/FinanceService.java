@@ -3,6 +3,8 @@ package com.miaomiao.finance.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.common.WebUtils;
+import com.miaomiao.audit.service.AuditService;
 import com.miaomiao.config.PlatformConfigService;
 import com.miaomiao.finance.entity.*;
 import com.miaomiao.finance.mapper.FinanceMapper;
@@ -42,6 +44,7 @@ public class FinanceService {
     private final ShopMapper shopMapper;
     private final ShopAccessService shopAccess;
     private final ObjectMapper objectMapper;
+    private final AuditService auditService;
 
     // ==================================================================
     // 一、佣金规则
@@ -386,6 +389,59 @@ public class FinanceService {
         return findSettlementView(settlementId);
     }
 
+    /** 财务手动冻结待结算单；冻结后不自动入账，商家不可提现该笔。 */
+    @Transactional
+    public Map<String, Object> freezeSettlement(Long adminId, Long settlementId, String reason) {
+        String why = trim(reason);
+        if (why == null || why.length() < 2 || why.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的冻结原因");
+        }
+        MerchantSettlement s = mapper.lockSettlement(settlementId);
+        if (s == null) throw new BusinessException(404, "结算单不存在");
+        if (!"PENDING".equals(s.getStatus())) {
+            throw new BusinessException("仅待结算单可冻结，当前状态为「" + settlementStatusText(s.getStatus()) + "」");
+        }
+        int changed = jdbcTemplate.update("""
+                UPDATE merchant_settlement SET status = 'FROZEN', remark = ?, updated_at = NOW()
+                WHERE id = ? AND status = 'PENDING'
+                """, "冻结原因：" + why, settlementId);
+        if (changed != 1) throw new BusinessException(409, "结算单状态已变更，请刷新后重试");
+        auditService.record("SETTLEMENT_FREEZE", "SETTLEMENT", settlementId,
+                "settlementNo=" + s.getSettlementNo() + ", reason=" + why, WebUtils.currentIp());
+        return findSettlementView(settlementId);
+    }
+
+    /** 解冻后无开放售后且订单已完成/虚拟已交付时立即继续结算，否则回到待结算等待后续完成。 */
+    @Transactional
+    public Map<String, Object> unfreezeSettlement(Long adminId, Long settlementId, String reason) {
+        String why = trim(reason);
+        if (why == null || why.length() < 2 || why.length() > 200) {
+            throw new BusinessException("请填写 2~200 个字符的解冻原因");
+        }
+        MerchantSettlement s = mapper.lockSettlement(settlementId);
+        if (s == null) throw new BusinessException(404, "结算单不存在");
+        if (!"FROZEN".equals(s.getStatus())) {
+            throw new BusinessException("仅冻结中的结算单可解冻，当前状态为「" + settlementStatusText(s.getStatus()) + "」");
+        }
+        if (hasOpenAftersale(s.getSubOrderId())) {
+            throw new BusinessException("该结算单仍有进行中的售后纠纷，不能解冻");
+        }
+        int changed = jdbcTemplate.update("""
+                UPDATE merchant_settlement SET status = 'PENDING', remark = ?, updated_at = NOW()
+                WHERE id = ? AND status = 'FROZEN'
+                """, "解冻原因：" + why, settlementId);
+        if (changed != 1) throw new BusinessException(409, "结算单状态已变更，请刷新后重试");
+        auditService.record("SETTLEMENT_UNFREEZE", "SETTLEMENT", settlementId,
+                "settlementNo=" + s.getSettlementNo() + ", reason=" + why, WebUtils.currentIp());
+        String subStatus = jdbcTemplate.queryForObject("SELECT status FROM order_sub WHERE id = ?", String.class, s.getSubOrderId());
+        boolean virtual = allVirtual(s.getSubOrderId());
+        boolean canSettle = "COMPLETED".equals(subStatus)
+                || (virtual && Set.of("PAID", "SHIPPED", "COMPLETED").contains(subStatus));
+        if (canSettle) {
+            settleInternal(settlementId, adminId, "管理员解冻后继续结算");
+        }
+        return findSettlementView(settlementId);
+    }
     private void settleInternal(Long settlementId, Long operatorId, String settleRemark) {
         MerchantSettlement s = mapper.lockSettlement(settlementId);
         if (s == null) throw new BusinessException(404, "结算单不存在");

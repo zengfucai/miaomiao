@@ -376,10 +376,13 @@ public class RiskService {
         }
         if ("SHOP".equals(targetType) && shopId != null && "RESTORE".equals(act)) {
             Shop shop = shopAccess.requireShop(shopId);
-            if (!"SUSPENDED".equals(shop.getStatus()) && !"CLOSED".equals(shop.getStatus())) {
-                throw new BusinessException("店铺当前状态为「" + shop.getStatus() + "」，无需恢复");
+            if ("CLOSED".equals(shop.getStatus())) {
+                throw new BusinessException("店铺已关闭，需在店铺管理恢复；异常清单不能将已关闭店铺直接恢复营业");
             }
-            jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status IN ('SUSPENDED','CLOSED')", shopId);
+            if (!"SUSPENDED".equals(shop.getStatus())) {
+                throw new BusinessException("店铺当前状态为「" + shop.getStatus() + "」，异常清单仅能恢复因异常被暂停的店铺");
+            }
+            jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status = 'SUSPENDED'", shopId);
             logShopStatus(shopId, shop.getStatus(), "OPEN", "异常核查通过恢复营业：" + safeRemark(remark), adminId);
             notifyShop(shopId, "店铺已恢复营业", "平台已完成核查，你的店铺恢复正常营业。", "SHOP", shopId);
         }
@@ -472,10 +475,10 @@ public class RiskService {
                 UPDATE product_spu
                 SET status_before_freeze = status,
                     status = 'FROZEN', approved = 0, reject_reason = ?
-                WHERE id = ? AND status IN ('ON_SALE','OFF_SALE','APPROVED')
+                WHERE id = ? AND status IN ('ON_SALE','OFF_SALE','APPROVED','PENDING_REVIEW')
                 """, reason, spuId);
         if (changed == 0) {
-            throw new BusinessException("商品当前状态不能冻结（草稿/待审/已冻结均不可重复冻结）");
+            throw new BusinessException("商品当前状态不能冻结（草稿/已冻结不可重复冻结）");
         }
         insertReview(spuId, "FREEZE", reason);
         Long shopId = jdbc.query("SELECT shop_id FROM product_spu WHERE id = ?",
@@ -487,10 +490,9 @@ public class RiskService {
     public boolean restoreProduct(Long spuId) {
         int changed = jdbc.update("""
                 UPDATE product_spu
-                SET status = CASE WHEN status_before_freeze = 'ON_SALE' THEN 'ON_SALE'
-                                  WHEN status_before_freeze = 'OFF_SALE' THEN 'OFF_SALE'
-                                  ELSE 'OFF_SALE' END,
-                    approved = CASE WHEN status_before_freeze IN ('ON_SALE','OFF_SALE') THEN 1 ELSE 0 END,
+                SET status = CASE WHEN status_before_freeze IN ('ON_SALE','OFF_SALE','APPROVED','PENDING_REVIEW','REJECTED','DRAFT')
+                                  THEN status_before_freeze ELSE 'OFF_SALE' END,
+                    approved = CASE WHEN status_before_freeze IN ('ON_SALE','OFF_SALE','APPROVED') THEN 1 ELSE 0 END,
                     stock_auto_off = 0, reject_reason = NULL
                 WHERE id = ? AND status = 'FROZEN'
                 """, spuId);
@@ -669,7 +671,7 @@ public class RiskService {
             if ("SHOP".equals(targetType) && shopId != null) {
                 Shop shop = shopAccess.requireShop(shopId);
                 if ("SUSPENDED".equals(shop.getStatus()) || "CLOSED".equals(shop.getStatus())) {
-                    jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status IN ('SUSPENDED','CLOSED')", shopId);
+                    jdbc.update("UPDATE shop SET status = 'OPEN' WHERE id = ? AND status = 'SUSPENDED'", shopId);
                     logShopStatus(shopId, shop.getStatus(), "OPEN", "申诉通过恢复营业：" + remark, adminId);
                 }
             }

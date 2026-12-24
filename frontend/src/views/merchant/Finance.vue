@@ -103,6 +103,7 @@ async function loadWithdrawals () {
 
 async function loadAll () {
   loading.value = true
+  ready.value = false
   try {
     await Promise.all([loadAccount(), loadPayout(), loadSettlements(), loadCommissions(), loadLedger(), loadWithdrawals()])
   } finally {

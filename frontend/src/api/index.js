@@ -535,6 +535,9 @@ export const orderApi = {
   applyAftersale (id, data) {
     return http.post(`/orders/${id}/aftersales`, data)
   },
+  previewAftersale (data) {
+    return http.post('/aftersales/preview', data)
+  },
   applyInvoice (id, data) {
     return http.post(`/orders/${id}/invoice`, data)
   }
@@ -701,6 +704,12 @@ export const adminFinanceApi = {
   },
   settle (id) {
     return http.post(`/admin/finance/settlements/${id}/settle`)
+  },
+  freezeSettlement (id, reason) {
+    return http.post(`/admin/finance/settlements/${id}/freeze`, { reason })
+  },
+  unfreezeSettlement (id, reason) {
+    return http.post(`/admin/finance/settlements/${id}/unfreeze`, { reason })
   },
   withdrawals (params) {
     return http.get('/admin/finance/withdrawals', { params })
