@@ -276,8 +276,13 @@ onMounted(load)
 
 .viewed-at {
   position: absolute;
-  left: 8px;
-  bottom: 76px;
+  right: 8px;
+  top: 8px;
+  bottom: auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .55);
+  color: #fff;
   z-index: 2;
   padding: 2px 8px;
   border-radius: var(--mm-radius-pill);
@@ -300,7 +305,7 @@ onMounted(load)
   .tab-btn { min-height: var(--mm-control-h); font-size: var(--mm-font-sm); }
   .fav-grid { gap: var(--mm-space-2); }
   .remove-btn { width: 32px; height: 32px; top: 6px; right: 6px; }
-  .viewed-at { bottom: 82px; }
+  .viewed-at { top: 6px; right: 6px; }
   .pager { margin-top: var(--mm-space-4); }
 }
 </style>

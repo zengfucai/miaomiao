@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { Search } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { orderApi } from '../../api'
+import { chatApi, orderApi } from '../../api'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 import MmPrice from '../../components/ui/MmPrice.vue'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -14,6 +14,23 @@ import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
 
 const router = useRouter()
+
+async function contactService (order) {
+  const shop = (order.shops || []).find((x) => x.shopId)
+  if (!shop) {
+    ElMessage.warning('该订单暂无可咨询的店铺客服')
+    return
+  }
+  try {
+    const c = await chatApi.shopContact(shop.shopId)
+    router.push({
+      path: '/chat',
+      query: { shopId: shop.shopId, peerId: c.userId, name: c.nickname, orderId: order.id }
+    })
+  } catch (e) {
+    ElMessage.error(e.message || '暂时无法联系客服')
+  }
+}
 const { isMobile } = useBreakpoint()
 const loading = ref(true)
 const error = ref(false)
@@ -210,6 +227,7 @@ onMounted(load)
               <MmButton v-if="o.status === 'PENDING_PAYMENT'" @click="cancelOrder(o)">取消订单</MmButton>
               <MmButton v-if="o.status === 'PENDING_PAYMENT'" type="primary" @click="router.push(`/orders/${o.id}`)">去支付</MmButton>
               <MmButton v-else @click="router.push(`/orders/${o.id}`)">查看详情</MmButton>
+              <MmButton v-if="(o.shops || []).length" @click="contactService(o)">联系客服</MmButton>
             </div>
           </div>
         </div>

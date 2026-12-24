@@ -125,7 +125,8 @@ function changeQuantity (item, val) {
     try {
       return await cartApi.update(item.id, { quantity: qty })
     } catch (e) {
-      // 数量不合法（如超出库存），回滚显示
+      // 数量不合法（如超出库存），回滚显示并明确提示原因
+      ElMessage.warning(e?.message || `该商品最多可购买 ${item.available || 0} 件，数量已按库存调整`)
       await loadCart()
       return null
     }
@@ -879,4 +880,12 @@ onMounted(() => { loadCart(); loadRecommend() })
 .cart-recommend .section-head h2 { margin: 0; font-size: 18px; }
 .cart-recommend .more-link { font-size: 13px; color: var(--mm-text-3); }
 
+</style>
+
+<style scoped>
+:deep(.el-input-number__decrease:not(.is-disabled)),
+:deep(.el-input-number__increase:not(.is-disabled)) {
+  color: var(--mm-text-1);
+  background: var(--mm-bg-subtle);
+}
 </style>

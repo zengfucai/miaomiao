@@ -25,7 +25,7 @@ const currentStep = computed(() => {
   if (form.licenseNo && form.licenseImage) return 1
   return 0
 })
-const steps = ['填资料', '传资质', '自动开店']
+const steps = ['填资料', '传资质', '资质核验 / 异常复核']
 
 const form = reactive({
   merchantName: '',
@@ -51,7 +51,10 @@ const rules = {
     { required: true, message: '请输入联系电话', trigger: 'blur' },
     { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确', trigger: 'blur' }
   ],
-  licenseNo: [{ required: true, message: '请填写营业执照号或身份证号', trigger: 'blur' }],
+  licenseNo: [
+    { required: true, message: '请填写统一社会信用代码或身份证号', trigger: 'blur' },
+    { pattern: /^[0-9A-Za-z]{18}$/, message: '证件号应为 18 位数字/字母', trigger: 'blur' }
+  ],
   licenseImage: [{ required: true, message: '请上传营业执照或身份证照片', trigger: 'change' }]
 }
 
@@ -141,7 +144,7 @@ onMounted(load)
         <h1>开店好生意<br>从喵喵购物开始</h1>
         <p>免费入驻，触达全平台买家，实体商品与虚拟商品都能卖。</p>
         <ul>
-          <li>0 元开店 · 平台审核</li>
+          <li>0 元开店 · 资质自动核验</li>
           <li>多店铺统一工作台</li>
           <li>订单、售后、财务一站式管理</li>
         </ul>
@@ -155,7 +158,7 @@ onMounted(load)
           <span v-if="idx < steps.length - 1" class="sep"></span>
         </template>
       </div>
-      <div class="review-sla">提交后系统自动校验资质并立即开店，无需等待人工审核；平台会事后抽查资质照片。</div>
+      <div class="review-sla">提交后系统按证件类型校验号码与资质照片：核验通过自动开店；证件存疑或资料不一致会转人工复核并说明原因。</div>
       <MmSkeleton v-if="!loaded" type="list" :count="4" />
 
       <el-result
@@ -207,8 +210,13 @@ onMounted(load)
           <el-form-item label="联系电话" prop="contactPhone">
             <el-input v-model="form.contactPhone" maxlength="11" placeholder="11位手机号" />
           </el-form-item>
-          <el-form-item label="证件号" prop="licenseNo">
-            <el-input v-model="form.licenseNo" placeholder="营业执照号 / 身份证号（必填）" maxlength="64" />
+          <el-form-item :label="form.merchantType === 'ENTERPRISE' ? '信用代码' : '身份证号'" prop="licenseNo">
+            <el-input
+              v-model="form.licenseNo"
+              :placeholder="form.merchantType === 'ENTERPRISE' ? '18 位统一社会信用代码（与营业执照一致）' : '本人 18 位有效身份证号'"
+              maxlength="18"
+            />
+            <div class="upload-tip">系统会校验号码格式与校验位；伪造、借用证件将被拒绝入驻并记录风险。</div>
           </el-form-item>
           <el-form-item label="资质上传" prop="licenseImage">
             <div class="license-upload">
@@ -223,7 +231,7 @@ onMounted(load)
             <el-input v-model="form.description" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="简单介绍经营范围" />
           </el-form-item>
           <el-form-item>
-            <el-checkbox v-model="agreed" class="agree-check">我已阅读并同意《商家入驻协议》与平台经营规范</el-checkbox>
+            <el-checkbox v-model="agreed" class="agree-check">我已阅读并同意<router-link to="/merchant-agreement" target="_blank" class="agree-link">《商家入驻协议》</router-link>与平台经营规范</el-checkbox>
           </el-form-item>
           <el-form-item>
             <el-button type="primary" :loading="submitting" :disabled="!agreed" @click="submit">提交入驻申请</el-button>
@@ -289,5 +297,6 @@ onMounted(load)
 .license-preview { width: 72px; height: 72px; object-fit: cover; border-radius: var(--mm-radius-sm); border: 1px solid var(--mm-border); }
 .upload-tip { font-size: 12px; color: var(--mm-text-3); }
 .agree-check { white-space: normal; height: auto; line-height: 1.5; }
+.agree-link { color: var(--mm-color-primary); text-decoration: none; }
 
 </style>

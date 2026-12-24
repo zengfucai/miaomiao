@@ -520,6 +520,9 @@ export const orderApi = {
   cancel (id, reason) {
     return http.post(`/orders/${id}/cancel`, { reason })
   },
+  updateAddress (id, data) {
+    return http.post(`/orders/${id}/address`, data)
+  },
   
   /** 统一支付：method = WALLET / WECHAT / ALIPAY */
   pay (id, method) {
@@ -759,6 +762,9 @@ export const operationApi = {
   myReviews (params) {
     return http.get('/reviews/mine', { params })
   },
+  appendReview (reviewId, content, images = []) {
+    return http.post(`/reviews/${reviewId}/append`, { content, images })
+  },
   notifications (params) {
     return http.get('/notifications', { params })
   },
@@ -914,8 +920,11 @@ export const chatApi = {
   sendMessage (data) {
     return http.post('/chat/messages', data)
   },
-  markRead (peerId) {
-    return http.post('/chat/read', { peerId })
+  ensureContext (data) {
+    return http.post('/chat/context', data)
+  },
+  markRead (payload) {
+    return http.post('/chat/read', typeof payload === 'object' ? payload : { peerId: payload })
   },
   unreadCount () {
     return http.get('/chat/unread-count')
@@ -925,5 +934,8 @@ export const chatApi = {
   },
   shopContact (shopId) {
     return http.get('/chat/shop-contact', { params: { shopId } })
+  },
+  platformContact () {
+    return http.get('/chat/platform-contact')
   }
 }

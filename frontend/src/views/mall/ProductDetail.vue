@@ -2,7 +2,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop, ZoomIn } from '@element-plus/icons-vue'
+import { ElMessageBox } from 'element-plus/es/components/message-box/index'
+import { ArrowLeft, ShoppingCart, Van, Service, CircleCheck, Shop, ZoomIn, Share } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
 import { mallApi, freightApi, cartApi, chatApi, personalApi, operationApi, reportApi, qaApi } from '../../api'
 import { useUserStore } from '../../stores/user'
@@ -29,7 +30,7 @@ async function contactShop () {
   if (!shop.value?.id) return
   try {
     const c = await chatApi.shopContact(shop.value.id)
-    router.push({ path: '/chat', query: { peerId: c.userId, name: c.nickname, shopId: shop.value.id } })
+    router.push({ path: '/chat', query: { peerId: c.userId, name: c.nickname, shopId: shop.value.id, productId: product.value?.id || route.params.id } })
   } catch (e) { ElMessage.error(e.message || '暂时无法联系客服') }
 }
 
@@ -148,6 +149,7 @@ const reviewTabs = [
   { label: '有图', value: 'images' }
 ]
 const qaList = ref([])
+const goodRate = computed(() => reviewTotal.value && reviewAvg.value ? Math.round((reviewAvg.value / 5) * 100) : 0)
 const qaTotal = ref(0)
 const qaPage = ref(1)
 const qaLoading = ref(false)
@@ -182,6 +184,7 @@ function optionDisabled (def, value) {
 function chooseSpec (def, value) {
   selected[def.name] = value
   quantity.value = 1
+  if (matchedSku.value?.imageUrl) activeImage.value = matchedSku.value.imageUrl
   // 若当前选择没有对应 SKU 或库存为 0，尝试自动补齐其他规格
   if (!matchedSku.value) {
     const candidate = skus.value.find((sku) =>
@@ -229,6 +232,21 @@ function initSelection () {
   }
   quantity.value = 1
   activeImage.value = images.value[0] || ''
+}
+
+async function shareProduct () {
+  const url = window.location.href
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: spu.value.name || '喵喵购物商品', url })
+      return
+    }
+    await navigator.clipboard.writeText(url)
+    ElMessage.success('商品链接已复制，可发给好友')
+  } catch (e) {
+    if (e?.name === 'AbortError') return
+    ElMessage.warning('分享失败，请复制浏览器地址分享')
+  }
 }
 
 async function loadFreight () {
@@ -345,6 +363,23 @@ async function submitQa () {
     ElMessage.error(e.message || '提问失败，请稍后再试')
   } finally {
     qaSubmitting.value = false
+  }
+}
+
+async function appendReview (r) {
+  try {
+    const { value } = await ElMessageBox.prompt('补充使用后的真实感受，追评发布后不可修改（最多 500 字）', '追加评价', {
+      inputType: 'textarea',
+      inputPlaceholder: '例如：用了一周，质量比预期好，物流也快。',
+      inputValidator: (v) => (v && v.trim() ? true : '请填写追评内容'),
+      confirmButtonText: '发布追评',
+      cancelButtonText: '取消'
+    })
+    await operationApi.appendReview(r.id, value.trim())
+    ElMessage.success('追评已发布')
+    await loadReviews(true)
+  } catch (e) {
+    if (e !== 'cancel' && e?.message) ElMessage.error(e.message)
   }
 }
 
@@ -609,7 +644,12 @@ onMounted(load)
 
         <!-- 信息区 -->
         <div class="info">
-          <h1 class="p-name">{{ spu.name }}</h1>
+          <div class="p-title-row">
+            <h1 class="p-name">{{ spu.name }}</h1>
+            <button type="button" class="share-btn" @click="shareProduct">
+              <el-icon><Share /></el-icon> 分享
+            </button>
+          </div>
           <div class="p-sub" v-if="spu.subtitle">{{ spu.subtitle }}</div>
 
           <div class="price-panel">
@@ -827,7 +867,7 @@ onMounted(load)
           <div class="block-title review-title">买家评价</div>
           <div class="review-summary">
             <span class="review-score">{{ reviewAvg ? reviewAvg.toFixed(1) : '暂无评价' }}</span>
-            <span class="review-total">共 {{ reviewTotal }} 条评价</span>
+            <span class="review-total">共 {{ reviewTotal }} 条评价<template v-if="goodRate"> · 好评率 {{ goodRate }}%</template></span>
           </div>
           <div class="review-tabs">
             <button
@@ -858,6 +898,15 @@ onMounted(load)
                   preview-teleported
                   hide-on-click-modal
                 />
+              </div>
+              <div v-if="r.appendContent" class="review-append">
+                <span class="append-tag">追评</span>
+                <span>{{ r.appendContent }}</span>
+                <span class="append-time">{{ String(r.appendedAt || '').replace('T', ' ').slice(0, 16) }}</span>
+              </div>
+              <div v-if="r.isMine && !r.appendContent" class="review-append-action">
+                <el-button link type="primary" @click="appendReview(r)">追加评价</el-button>
+                <span class="mm-muted">分享一下使用后的真实感受</span>
               </div>
               <div v-if="r.reply" class="review-reply">商家回复：{{ r.reply }}</div>
             </div>
@@ -1799,4 +1848,18 @@ onMounted(load)
 .qa-wait { margin-top: 5px; font-size: 12px; color: var(--mm-text-3); }
 .qa-meta { margin-top: 6px; font-size: 11px; color: var(--mm-text-3); }
 
+</style>
+
+<style scoped>
+.p-title-row { display: flex; align-items: flex-start; gap: 12px; }
+.p-title-row .p-name { flex: 1; min-width: 0; }
+.share-btn { flex: none; display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--mm-border); background: var(--mm-bg-card); color: var(--mm-text-2); border-radius: 14px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.share-btn:hover { color: var(--mm-color-primary); border-color: var(--mm-color-primary); }
+</style>
+
+<style scoped>
+.review-append { margin-top: 8px; padding: 8px 10px; background: var(--mm-color-primary-softer); border-radius: var(--mm-radius-sm); font-size: 13px; color: var(--mm-text-2); line-height: 1.6; }
+.append-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--mm-color-primary); color: #fff; font-size: 11px; }
+.append-time { display: block; margin-top: 3px; font-size: 11px; color: var(--mm-text-3); }
+.review-append-action { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 </style>

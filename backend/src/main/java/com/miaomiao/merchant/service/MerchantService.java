@@ -59,10 +59,28 @@ public class MerchantService {
         String shopLogo = blankToNull(req.getShopLogo());
         if (merchantName.length() < 2) { throw new BusinessException("请填写至少 2 个字的商家名称"); }
         if (licenseNo == null) { throw new BusinessException("请填写营业执照/证件编号"); }
-        if (!licenseNo.matches("^[0-9A-Za-z\\-]{6,64}$")) {
-            throw new BusinessException("证件编号格式不正确，应为 6~64 位数字、字母或短横线");
+        String merchantType = req.getMerchantType() == null ? "INDIVIDUAL" : req.getMerchantType().trim().toUpperCase();
+        if ("ENTERPRISE".equals(merchantType)) {
+            if (!isValidUnifiedSocialCredit(licenseNo)) {
+                throw new BusinessException("营业执照统一社会信用代码校验失败，请核对 18 位代码（需与营业执照一致）");
+            }
+        } else {
+            if (!isValidIdCard(licenseNo)) {
+                throw new BusinessException("身份证号校验失败，请填写本人 18 位有效身份证号；伪造或借用证件将无法入驻");
+            }
         }
         if (licenseImage == null) { throw new BusinessException("请上传营业执照/证件照片"); }
+        if (shopLogo != null && licenseImage.equals(shopLogo)) {
+            throw new BusinessException("资质照片不能与店铺 Logo 使用同一张图片，请上传清晰的证件原件照片");
+        }
+        // 明显拿站内商品图/店铺图冒充资质：直接拒绝，避免“随便一张图”自动开店
+        Integer reused = jdbcTemplate.queryForObject("""
+                SELECT (SELECT COUNT(*) FROM product_spu WHERE main_image = ?)
+                     + (SELECT COUNT(*) FROM product_sku WHERE image_url = ?)
+                """, Integer.class, licenseImage, licenseImage);
+        if (reused != null && reused > 0) {
+            throw new BusinessException("资质照片疑似站内商品图片，不能作为证件原件；请上传与证件类型对应的清晰照片，否则将转人工复核");
+        }
         if (shopName.length() < 2 || shopName.length() > 60) {
             throw new BusinessException("请填写 2~60 个字符的店铺名称");
         }
@@ -90,7 +108,7 @@ public class MerchantService {
         MerchantApplication app = new MerchantApplication();
         app.setUserId(userId);
         app.setMerchantName(merchantName);
-        app.setMerchantType(req.getMerchantType() == null ? "INDIVIDUAL" : req.getMerchantType());
+        app.setMerchantType(merchantType);
         app.setContactName(req.getContactName().trim());
         app.setContactPhone(req.getContactPhone().trim());
         app.setLicenseNo(licenseNo);
@@ -341,5 +359,45 @@ public class MerchantService {
 
     private String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** 18 位统一社会信用代码校验（GB 32100-2015） */
+    private boolean isValidUnifiedSocialCredit(String code) {
+        if (code == null) return false;
+        String v = code.trim().toUpperCase();
+        if (!v.matches("^[0-9A-HJ-NPQRTUWXY]{18}$")) return false;
+        if (v.chars().distinct().count() <= 2) return false;
+        String charset = "0123456789ABCDEFGHJKLMNPQRTUWXY";
+        int[] weights = {1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28};
+        int sum = 0;
+        for (int i = 0; i < 17; i++) {
+            int idx = charset.indexOf(v.charAt(i));
+            if (idx < 0) return false;
+            sum += idx * weights[i];
+        }
+        int mod = sum % 31;
+        int check = mod == 0 ? 0 : 31 - mod;
+        return charset.charAt(check) == v.charAt(17);
+    }
+
+    /** 18 位居民身份证校验：地址码、出生日期、校验位三重校验 */
+    private boolean isValidIdCard(String code) {
+        if (code == null) return false;
+        String v = code.trim().toUpperCase();
+        if (!v.matches("^[1-9]\\d{5}(18|19|20)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])\\d{3}[0-9X]$")) return false;
+        int region = Integer.parseInt(v.substring(0, 2));
+        if (region < 11 || region > 82) return false;
+        try {
+            java.time.LocalDate birth = java.time.LocalDate.parse(v.substring(6, 14),
+                    java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            if (birth.isAfter(java.time.LocalDate.now().minusYears(16))) return false;
+        } catch (Exception e) {
+            return false;
+        }
+        int[] weights = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
+        char[] check = {'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'};
+        int sum = 0;
+        for (int i = 0; i < 17; i++) sum += (v.charAt(i) - '0') * weights[i];
+        return check[sum % 11] == v.charAt(17);
     }
 }

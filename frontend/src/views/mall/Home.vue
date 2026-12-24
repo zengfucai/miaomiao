@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Grid, Goods, PriceTag, ArrowRight, Shop } from '@element-plus/icons-vue'
 import { resolveFileUrl } from '../../config'
-import { mallApi, personalApi } from '../../api'
+import { ElMessage } from 'element-plus/es/components/message/index'
+import { mallApi, personalApi, operationApi } from '../../api'
 import ProductCard from '../../components/ProductCard.vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
@@ -13,6 +14,39 @@ import { useUserStore } from '../../stores/user'
 import { useBreakpoint } from '../../composables/useBreakpoint'
 
 const router = useRouter()
+
+function activityTypeText (type) {
+  return ({ COUPON: '领券活动', DISCOUNT: '限时折扣', FULL_REDUCTION: '满减活动', NEW_USER: '新人专享' })[type] || '平台活动'
+}
+async function openBanner (b) {
+  if (!b?.link) return
+  if (b.link.startsWith('/coupons')) {
+    try {
+      const coupons = await operationApi.availableCoupons()
+      if (!Array.isArray(coupons) || !coupons.length) {
+        ElMessage.info('当前暂无可领取优惠券，补券后会在这里开放')
+        return
+      }
+    } catch (e) { /* 查询失败时按正常入口进入 */ }
+  }
+  router.push(b.link)
+}
+
+async function openActivity (act) {
+  if (act.type === 'COUPON' || act.type === 'NEW_USER') {
+    try {
+      const coupons = await operationApi.availableCoupons()
+      if (!Array.isArray(coupons) || !coupons.length) {
+        ElMessage.info('当前暂无可领取优惠券，活动补券后会在这里开放')
+        return
+      }
+    } catch (e) { /* 查询失败时仍允许进入领券中心 */ }
+    router.push('/coupons')
+    return
+  }
+  if (act.shopId) router.push(`/shops/${act.shopId}`)
+  else router.push({ path: '/products', query: { sort: 'sales' } })
+}
 const store = useUserStore()
 const { isMobile } = useBreakpoint()
 
@@ -95,11 +129,22 @@ onMounted(() => {
               :key="i"
               :to="b.link"
               class="hero-card"
+              @click.prevent="openBanner(b)"
               :style="{ borderColor: b.color || '#ff7a45' }"
             >
               <b>{{ b.title }}</b>
               <span v-if="b.subtitle">{{ b.subtitle }}</span>
             </router-link>
+          </div>
+          <div class="hot-words" v-if="(home?.hotKeywords || []).length">
+            <span class="hw-label">热门搜索：</span>
+            <button
+              v-for="kw in home.hotKeywords"
+              :key="kw"
+              type="button"
+              class="sh-chip"
+              @click="search(kw)"
+            >{{ kw }}</button>
           </div>
           <div class="search-history" v-if="searchHistory.length">
             <span class="hw-label">最近搜索：</span>
@@ -214,6 +259,28 @@ onMounted(() => {
           </div>
         </section>
 
+        <!-- 平台活动：后台配了什么，首页就展示什么；无进行中活动时整块不渲染 -->
+        <section class="section" v-if="(home?.activities || []).length">
+          <div class="section-head">
+            <h2>平台活动</h2>
+            <span class="mm-muted">进行中 {{ home.activities.length }} 个</span>
+          </div>
+          <div class="activity-grid">
+            <button
+              v-for="act in home.activities"
+              :key="act.id"
+              type="button"
+              class="activity-card"
+              @click="openActivity(act)"
+            >
+              <span class="activity-type">{{ activityTypeText(act.type) }}</span>
+              <span class="activity-title">{{ act.title }}</span>
+              <span class="activity-time">{{ String(act.endAt || '').replace('T', ' ').slice(5, 16) }} 结束</span>
+              <span class="activity-arrow">去看看 →</span>
+            </button>
+          </div>
+        </section>
+
         <!-- 精选店铺 -->
         <section class="section">
           <div class="section-head">
@@ -248,6 +315,17 @@ onMounted(() => {
           </MmEmpty>
         </section>
       </template>
+
+      <footer class="home-footer">
+        <div class="footer-links">
+          <router-link to="/agreement">用户协议</router-link>
+          <router-link to="/privacy">隐私政策</router-link>
+          <router-link to="/help">帮助中心</router-link>
+          <router-link to="/about">关于喵喵</router-link>
+          <router-link to="/chat?platform=1">平台客服</router-link>
+        </div>
+        <div class="footer-copy">© 2026 喵喵购物 · 平台自营与第三方商家统一售后保障</div>
+      </footer>
     </div>
   </div>
 </template>
@@ -943,4 +1021,17 @@ onMounted(() => {
 
 .shop-logo-fallback :deep(.el-icon) { font-size: 28px; color: var(--mm-color-primary); }
 
+
+.activity-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.activity-card { position: relative; text-align: left; border: 1px solid var(--mm-border); background: linear-gradient(135deg, #fff7f0, #fff); border-radius: var(--mm-radius-lg); padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; transition: transform .15s, box-shadow .15s; }
+.activity-card:hover { transform: translateY(-2px); box-shadow: var(--mm-shadow-2); }
+.activity-type { align-self: flex-start; font-size: 11px; color: #b43d00; background: #ffe8d8; padding: 2px 8px; border-radius: 999px; }
+.activity-title { font-size: 15px; font-weight: 700; color: var(--mm-text-1); }
+.activity-time { font-size: 12px; color: var(--mm-text-3); }
+.activity-arrow { font-size: 12px; color: var(--mm-primary); margin-top: 4px; }
+.home-footer { margin-top: 36px; padding: 20px 0 8px; border-top: 1px solid var(--mm-border); text-align: center; }
+.footer-links { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: 13px; }
+.footer-links a { color: var(--mm-text-2); text-decoration: none; }
+.footer-links a:hover { color: var(--mm-primary); }
+.footer-copy { margin-top: 10px; font-size: 12px; color: var(--mm-text-3); }
 </style>

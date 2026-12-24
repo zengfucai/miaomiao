@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
@@ -371,8 +371,8 @@ function skuPayload (s) {
     id: s.id || undefined,
     skuCode: s.skuCode.trim(),
     spec: s._specText ? textToSpec(s._specText) : (s.spec || {}),
-    price: s.price,
-    originalPrice: s.originalPrice,
+    price: Number(Number(s.price).toFixed(2)),
+    originalPrice: s.originalPrice == null || s.originalPrice === '' ? null : Number(Number(s.originalPrice).toFixed(2)),
     imageUrl: s.imageUrl,
     initialStock: s.id ? undefined : (s.initialStock || 0)
   }
@@ -774,7 +774,7 @@ onUnmounted(() => {
           @keyup.enter="() => { query.page = 1; load() }"
         />
         <el-button @click="() => { query.page = 1; load() }">搜索</el-button>
-        <el-button type="success" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchPublish">批量上架（历史待上架）</el-button>
+        <el-button type="success" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchPublish">批量上架（已审核通过）</el-button>
         <el-button type="warning" plain :loading="batchLoading" :disabled="!selectedRows.length" @click="batchOffSale">批量下架</el-button>
       </div>
 

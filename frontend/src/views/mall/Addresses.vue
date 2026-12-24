@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
@@ -119,7 +119,7 @@ onMounted(load)
           <span>{{ a.province }} {{ a.city }} {{ a.district }} {{ a.detail }}</span>
         </div>
         <div class="card-foot">
-          <span class="region">运费地区：{{ a.provinceCode }}</span>
+          <span class="region">运费地区：{{ a.province || '全国默认' }}</span>
           <MmButton
             v-if="!a.isDefault"
             type="text"

@@ -338,13 +338,70 @@ public class OrderService {
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BusinessException(404, "订单不存在");
         }
-        if (!"PENDING_PAYMENT".equals(order.getStatus())) {
+        if ("PENDING_PAYMENT".equals(order.getStatus())) {
+            // 待支付订单直接取消
+        } else if ("PAID".equals(order.getStatus())) {
+            // 已支付但尚未发货：允许取消并原路退回喵币；已交付的虚拟商品不允许取消
+            Long virtualCount = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM order_item WHERE order_id = ? AND product_type = 'VIRTUAL'
+                    """, Long.class, orderId);
+            Long shippedCount = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM order_sub WHERE order_id = ? AND status <> 'PAID'
+                    """, Long.class, orderId);
+            if (virtualCount != null && virtualCount > 0) {
+                throw new BusinessException("订单含已交付的虚拟商品，不能直接取消；请申请售后处理");
+            }
+            if (shippedCount != null && shippedCount > 0) {
+                throw new BusinessException("订单已发货，不能取消；请在收到商品后申请退货退款");
+            }
+        } else {
             throw new BusinessException("当前订单状态不可取消");
         }
         String r = reason == null || reason.isBlank() ? "买家取消订单" : reason.trim();
         if (r.length() > 200) r = r.substring(0, 200);
         doCancel(order, "BUYER", userId, r);
         return detailById(orderId);
+    }
+
+    /** 发货前修改收货地址：仅待发货订单可改，已发货/含虚拟商品不可改 */
+    @Transactional
+    public Map<String, Object> updateReceiverAddress(Long userId, Long orderId, Map<String, Object> body) {
+        OrderMain order = orderMainMapper.findByIdForUpdate(orderId);
+        if (order == null || !order.getUserId().equals(userId)) throw new BusinessException(404, "订单不存在");
+        if (!"PAID".equals(order.getStatus())) throw new BusinessException("只有待发货订单可以修改地址");
+        Long shipped = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_sub WHERE order_id = ? AND status <> 'PAID'", Long.class, orderId);
+        if (shipped != null && shipped > 0) throw new BusinessException("订单已发货，不能再修改地址");
+        Long virtualCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_item WHERE order_id = ? AND product_type = 'VIRTUAL'", Long.class, orderId);
+        if (virtualCount != null && virtualCount > 0) throw new BusinessException("虚拟商品订单无需收货地址");
+        String name = str(body, "receiverName");
+        String phone = str(body, "receiverPhone");
+        String provinceCode = str(body, "provinceCode");
+        String region = str(body, "region");
+        String address = str(body, "address");
+        if (name == null || name.length() < 2 || name.length() > 40) throw new BusinessException("请填写 2~40 个字符的收货人姓名");
+        if (phone == null || !phone.matches("^1[3-9]\\d{9}$")) throw new BusinessException("请填写正确的 11 位手机号");
+        if (region == null || region.isBlank()) throw new BusinessException("请选择收货地区");
+        if (address == null || address.trim().length() < 5) throw new BusinessException("请填写详细收货地址");
+        jdbcTemplate.update("""
+                UPDATE order_main SET receiver_name = ?, receiver_phone = ?, receiver_province_code = ?,
+                       receiver_region = ?, receiver_address = ?, updated_at = NOW()
+                WHERE id = ? AND status = 'PAID'
+                """, name.trim(), phone.trim(), provinceCode == null ? "" : provinceCode.trim(),
+                region.trim(), address.trim(), orderId);
+        auditService.record("ORDER_ADDRESS_UPDATE", "ORDER", orderId,
+                "orderNo=" + order.getOrderNo() + ", newAddress=" + region + " " + address,
+                com.miaomiao.common.WebUtils.currentIp());
+        operationService.notify(userId, "ORDER", "收货地址已修改",
+                "订单 " + order.getOrderNo() + " 的收货地址已更新，商家将按新地址发货。", "ORDER", orderId);
+        return detailById(orderId);
+    }
+
+    private String str(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) return null;
+        String v = String.valueOf(body.get(key)).trim();
+        return v.isEmpty() ? null : v;
     }
 
     /** 买家催发货：只对待发货子订单生效，同一子订单 10 分钟内只允许催一次 */

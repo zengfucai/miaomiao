@@ -50,6 +50,7 @@ async function loadWallet () {
 const quickLinks = computed(() => [
   { label: '我的钱包', desc: '喵币余额、充值与流水', icon: Wallet, to: '/wallet' },
   { label: '我的订单', desc: '查看订单与售后', icon: List, to: '/orders' },
+  { label: '平台客服', desc: '账号、订单、退款问题咨询', icon: ChatDotRound, to: '/chat?platform=1' },
   { label: '消息通知', desc: '交易与系统提醒', icon: Bell, to: '/notifications' },
   { label: '收藏与足迹', desc: '收藏夹与最近浏览', icon: Star, to: '/favorites' },
   { label: '在线聊天', desc: '联系商家沟通', icon: ChatDotRound, to: '/chat' },
@@ -79,11 +80,16 @@ const pwdRules = {
 function goAdminPortal () { window.location.assign('/admin') }
 
 async function saveProfile () {
+  const nick = String(profile.nickname || '').trim()
+  if (!nick) { ElMessage.warning('请填写昵称'); return }
+  if (nick.length > 20) { ElMessage.warning('昵称不能超过 20 个字'); return }
+  profile.nickname = nick
   savingProfile.value = true
   try {
     await userApi.updateProfile(profile)
     ElMessage.success('资料已更新')
     await store.fetchMe(true)
+    window.dispatchEvent(new Event('mm:profile-updated'))
   } catch (e) {
     ElMessage.error(e?.message || '保存失败，请稍后再试')
   } finally {

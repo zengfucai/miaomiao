@@ -21,7 +21,7 @@ public class AdminOperationController {
     // ---- 平台优惠券 ----
     @GetMapping("/coupons")
     public ApiResponse<List<Map<String, Object>>> coupons() {
-        return ApiResponse.ok(operationService.listCouponTemplates(null));
+        return ApiResponse.ok(operationService.listPlatformCouponTemplates());
     }
 
     @PostMapping("/coupons")

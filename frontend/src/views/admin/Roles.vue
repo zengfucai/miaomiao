@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { adminApi } from '../../api'
@@ -63,6 +63,7 @@ onMounted(load)
   <div class="role-layout" v-loading="loading">
     <div class="mm-card role-list">
       <h2 class="mm-title">角色列表</h2>
+      <el-alert type="info" :closable="false" class="mb16" title="系统预置角色，不支持新建或删除；可在右侧调整已有角色的权限，新增角色需扩展权限树后开放。" />
       <div
         v-for="r in roles"
         :key="r.id"

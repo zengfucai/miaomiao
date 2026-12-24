@@ -185,7 +185,10 @@ public class PaymentService {
             fulfillmentService.recomputeMainStatus(order.getId(), "SYSTEM", null, "虚拟商品支付成功，已自动交付并完成订单");
         }
         financeService.onOrderPaid(order, items);
-        invoiceService.generateForPaidOrder(order);
+        // 实物发票在发货后按子订单开具；纯虚拟订单支付即完成交付，可当场开票。
+        if (allVirtualOrder) {
+            for (Long subId : bySub.keySet()) invoiceService.generateForSubOrder(subId);
+        }
         operationService.notify(order.getUserId(), "PAYMENT", "订单支付成功",
                 allVirtualOrder
                         ? "订单 " + order.getOrderNo() + " 已支付 ¥" + order.getPayableAmount() + "，" + virtualDeliveryNotice(items)

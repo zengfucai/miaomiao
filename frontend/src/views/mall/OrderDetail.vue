@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
-import { mallApi, operationApi, orderApi, walletApi } from '../../api'
+import { chatApi, mallApi, operationApi, orderApi, walletApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -16,6 +16,23 @@ import { formatTime } from '../../utils/format'
 const route = useRoute()
 const store = useUserStore()
 const router = useRouter()
+
+async function contactService () {
+  const sub = order.value?.subOrders?.[0]
+  if (!sub?.shopId) {
+    ElMessage.warning('该订单暂无可咨询的店铺客服')
+    return
+  }
+  try {
+    const c = await chatApi.shopContact(sub.shopId)
+    router.push({
+      path: '/chat',
+      query: { shopId: sub.shopId, peerId: c.userId, name: c.nickname, orderId: order.value.id }
+    })
+  } catch (e) {
+    ElMessage.error(e.message || '暂时无法联系客服')
+  }
+}
 
 const loading = ref(true)
 const error = ref(false)
@@ -502,8 +519,42 @@ function fallbackCopy (text, done) {
 
 
 
+const addressVisible = ref(false)
+const addressSaving = ref(false)
+const addressForm = reactive({ receiverName: '', receiverPhone: '', provinceCode: '', region: '', address: '' })
+
+function openAddressDialog () {
+  const r = order.value?.receiver || {}
+  addressForm.receiverName = r.name || ''
+  addressForm.receiverPhone = r.phone || ''
+  addressForm.provinceCode = r.provinceCode || ''
+  addressForm.region = r.region || ''
+  addressForm.address = r.address || ''
+  addressVisible.value = true
+}
+
+async function saveAddress () {
+  if (addressSaving.value) return
+  if (!addressForm.receiverName.trim() || !/^1[3-9]\d{9}$/.test(addressForm.receiverPhone.trim())
+    || !addressForm.region.trim() || addressForm.address.trim().length < 5) {
+    ElMessage.warning('请填写收货人、11 位手机号、地区和详细地址')
+    return
+  }
+  addressSaving.value = true
+  try {
+    const data = await orderApi.updateAddress(order.value.id, { ...addressForm })
+    applyOrder(data)
+    addressVisible.value = false
+    ElMessage.success('收货地址已更新，商家将按新地址发货')
+  } catch (e) {
+    ElMessage.error(e.message || '修改地址失败')
+  } finally {
+    addressSaving.value = false
+  }
+}
+
 async function cancelOrder () {
-  await ElMessageBox.confirm('确定取消该订单吗？取消后占用的库存会立即释放。', '取消订单', {
+  await ElMessageBox.confirm('确定取消该订单吗？取消后占用的库存会立即释放，已支付的喵币原路退回。', '取消订单', {
     type: 'warning',
     confirmButtonText: '确定取消',
     cancelButtonText: '再想想'
@@ -616,6 +667,7 @@ onBeforeUnmount(() => {
     <div class="detail-top">
       <el-button text :icon="ArrowLeft" @click="router.push('/orders')">返回我的订单</el-button>
       <el-button text type="primary" @click="router.push('/aftersales')"> 退款/售后记录</el-button>
+      <el-button text type="primary" @click="contactService">联系客服</el-button>
     </div>
 
     <div v-if="loading && !order" class="mm-card state-card">
@@ -723,6 +775,10 @@ onBeforeUnmount(() => {
                 <span>{{ order.receiver.fullAddress }}</span>
               </div>
               <div v-if="order.buyerRemark" class="buyer-remark">买家留言：{{ order.buyerRemark }}</div>
+              <div v-if="order.status === 'PAID'" class="receiver-actions">
+                <el-button text type="primary" @click="openAddressDialog">修改地址</el-button>
+                <el-button text type="danger" :loading="cancelling" @click="cancelOrder">取消订单（未发货）</el-button>
+              </div>
             </div>
           </div>
 
@@ -887,9 +943,9 @@ onBeforeUnmount(() => {
             <h2 class="section-title"> 金额明细</h2>
             <div class="amount-line"><span>商品总额</span><span>¥{{ Number(order.goodsAmount).toFixed(2) }}</span></div>
             <div class="amount-line" v-if="!virtualOnly"><span>运费总额</span><span>{{ Number(order.freightAmount) === 0 ? '¥0.00（包邮）' : '¥' + Number(order.freightAmount).toFixed(2) }}</span></div>
-            <div v-if="Number(order.coupon?.discountAmount || 0) > 0" class="amount-line discount">
+            <div v-if="Number(order.coupon?.discountAmount ?? order.couponAmount ?? 0) > 0" class="amount-line discount">
               <span>优惠券{{ order.coupon?.couponName ? '·' + order.coupon.couponName : '' }}</span>
-              <span>- ¥{{ Number(order.coupon.discountAmount).toFixed(2) }}</span>
+              <span>- ¥{{ Number(order.coupon?.discountAmount ?? order.couponAmount ?? 0).toFixed(2) }}</span>
             </div>
             <div class="amount-line total"><span>应付总额</span><span class="big">¥{{ Number(order.payableAmount).toFixed(2) }}</span></div>
             <div v-if="order.paidAt" class="amount-line paid"><span>实付金额</span><span>¥{{ Number(order.paidAmount).toFixed(2) }}</span></div>
@@ -917,7 +973,7 @@ onBeforeUnmount(() => {
                   <el-button size="small" plain :loading="invoiceFileLoading === inv.id" @click="openInvoiceFile(inv, 0)">查看发票</el-button>
                   <el-button size="small" type="primary" plain :loading="invoiceFileLoading === inv.id" @click="openInvoiceFile(inv, 1)">下载发票</el-button>
                 </div>
-                <div v-else class="mm-muted inv-pending">电子发票支付成功后由系统自动开具，通常即时完成；开具后可在此查看和下载，无需重复申请。</div>
+                <div v-else class="mm-muted inv-pending">电子发票在订单发货后由系统自动开具；开具后可在此查看和下载，无需重复申请。</div>
               </div>
             </div>
             <div v-else-if="order.invoice && order.invoice.title" class="invoice-box">
@@ -928,9 +984,10 @@ onBeforeUnmount(() => {
                 <div><span>接收邮箱</span><span>{{ order.invoice.email }}</span></div>
                 <div><span>提交时间</span><span>{{ formatTime(order.invoice.appliedAt) }}</span></div>
               </div>
-              <div class="mm-muted inv-pending">发票信息已随订单提交，支付成功后系统自动开具电子发票，无需再次申请。</div>
+              <div class="mm-muted inv-pending">发票信息已随订单提交，发货后系统自动开具电子发票；跨店订单按店铺分别开具。</div>
             </div>
-            <el-button v-else-if="['PAID','SHIPPED','COMPLETED'].includes(order.status)" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
+            <el-button v-else-if="['SHIPPED','COMPLETED'].includes(order.status)" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
+            <div v-else-if="order.status === 'PAID'" class="mm-muted inv-pending" style="margin-top: 12px">订单发货后可申请开具电子发票；跨店订单按店铺分别开票。</div>
           </div>
 
           <div class="mm-card" v-if="order.payments && order.payments.length">
@@ -980,7 +1037,7 @@ onBeforeUnmount(() => {
           <el-input v-model="invoiceForm.email" maxlength="100" placeholder="电子发票将发送至该邮箱" />
         </el-form-item>
       </el-form>
-      <div class="mm-muted">电子发票在订单支付成功后由系统自动开具，提交后可在订单详情查看发票号并下载。</div>
+      <div class="mm-muted">发票将在订单发货后按店铺分别开具，金额为该店铺子订单实付；提交后可在订单详情查看下载。</div>
       <template #footer>
         <el-button @click="invoiceVisible = false">取消</el-button>
         <el-button type="primary" :loading="invoiceSubmitting" @click="submitInvoice">提交申请</el-button>
@@ -1040,7 +1097,7 @@ onBeforeUnmount(() => {
         <template v-else>
           <span v-if="asPreviewError" class="as-preview-error">{{ asPreviewError }}，暂不能提交，请刷新页面后重试。</span>
           预计退款 <b>¥{{ asPreviewAmount.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asPreviewFreight > 0">，含按剩余件数重算后退回的运费 ¥{{ asPreviewFreight.toFixed(2) }}</span>）。<br />
-          优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费；部分退款按剩余件数重算，退回已付运费与剩余件数应收运费的差额。<br />
+          优惠券：整单优惠按商品实付比例分摊；整单全部退款且券未过期时自动退回，部分退款不返还已使用优惠券；运费：未发货整单退款退实付运费；部分退款按剩余件数重算，退回已付运费与剩余件数应收运费的差额。<br />
           {{ asForm.type === 'RETURN_REFUND'
             ? `提交后先由商家处理；商家同意后填写退货物流，退货寄出后 ${returnTimeoutHours()} 小时商家未处理，系统自动退款。`
             : (asSub?.status === 'PAID'
@@ -1078,6 +1135,20 @@ onBeforeUnmount(() => {
       <template #footer>
         <el-button @click="reviewDialog = false">取消</el-button>
         <el-button type="primary" :loading="reviewSubmitting" @click="submitReview">提交评价</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="addressVisible" title="修改收货地址" width="460px" :close-on-click-modal="false">
+      <el-form label-width="82px">
+        <el-form-item label="收货人"><el-input v-model="addressForm.receiverName" maxlength="40" /></el-form-item>
+        <el-form-item label="手机号"><el-input v-model="addressForm.receiverPhone" maxlength="11" /></el-form-item>
+        <el-form-item label="地区"><el-input v-model="addressForm.region" placeholder="如：广东省 惠州市 惠城区" maxlength="100" /></el-form-item>
+        <el-form-item label="详细地址"><el-input v-model="addressForm.address" type="textarea" :rows="2" maxlength="260" /></el-form-item>
+      </el-form>
+      <div class="mm-muted" style="font-size:12px;line-height:1.6">仅待发货订单可修改；已发货后请联系店铺客服协商。</div>
+      <template #footer>
+        <el-button @click="addressVisible = false">取消</el-button>
+        <el-button type="primary" :loading="addressSaving" @click="saveAddress">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -1544,6 +1615,7 @@ onBeforeUnmount(() => {
   margin: 0 0 14px;
   font-size: 16px;
 }
+.receiver-actions { display: flex; gap: 8px; margin-top: 8px; }
 .receiver-box {
   font-size: 14px;
 }

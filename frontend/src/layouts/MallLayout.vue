@@ -26,6 +26,9 @@ let offSocket = null
 let unreadTimer = null
 let badgesHandler = null
 const couponEnabled = ref(true)
+const showBackTop = ref(false)
+function onScroll () { showBackTop.value = window.scrollY > 420 }
+function backToTop () { window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
 const navItems = computed(() => {
   const items = [
@@ -153,6 +156,8 @@ function handleSocketMessage (payload) {
 }
 
 onMounted(async () => {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  onScroll()
   mallApi.home().then((h) => { hotSearch.value = h?.hotKeywords || [] }).catch(() => {})
   try {
     const coupons = await operationApi.availableCoupons()
@@ -172,6 +177,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('scroll', onScroll)
   if (badgesHandler) window.removeEventListener('mm:badges-refresh', badgesHandler)
   if (offSocket) offSocket()
   if (unreadTimer) { clearInterval(unreadTimer); unreadTimer = null }
@@ -811,4 +817,26 @@ onUnmounted(() => {
 .plain-portal-link { color: inherit; text-decoration: none; }
 .plain-portal-link:hover { color: var(--mm-color-primary); }
 .topbar-links a.active { color: var(--mm-color-primary); font-weight: 600; }
+</style>
+
+<style scoped>
+.back-top {
+  position: fixed;
+  right: 22px;
+  bottom: 86px;
+  z-index: 950;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--mm-border);
+  border-radius: 50%;
+  background: var(--mm-bg-card);
+  color: var(--mm-text-2);
+  box-shadow: var(--mm-shadow-hover);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.back-top:hover { color: var(--mm-color-primary); border-color: var(--mm-color-primary); }
+@media (max-width: 767px) { .back-top { right: 14px; bottom: 74px; } }
 </style>

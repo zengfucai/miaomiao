@@ -13,6 +13,12 @@ const query = reactive({ action: '', page: 1, size: 20 })
 const loginLogs = ref([])
 const alerts = ref([])
 
+const targetTypeLabels = {
+  ORDER: '订单', PRODUCT: '商品', SHOP: '店铺', MERCHANT: '商家', USER: '用户',
+  COUPON: '优惠券', ACTIVITY: '活动', WITHDRAW: '提现', SETTLEMENT: '结算',
+  RECHARGE: '充值', REVIEW: '评价', AFTERSALE: '售后', CATEGORY: '分类',
+  BRAND: '品牌', SYSTEM: '系统', ROLE: '角色'
+}
 const actionLabels = { ...extraActions,
   USER_STATUS_UPDATE: '修改用户状态',
   USER_ROLE_ASSIGN: '分配平台角色',
@@ -119,7 +125,9 @@ onMounted(() => {
           <el-table-column label="动作" width="140">
             <template #default="{ row }">{{ actionLabels[row.action] || row.action }}</template>
           </el-table-column>
-          <el-table-column prop="targetType" label="对象类型" width="130" />
+          <el-table-column label="对象类型" width="130">
+            <template #default="{ row }">{{ targetTypeLabels[row.targetType] || row.targetType }}</template>
+          </el-table-column>
           <el-table-column prop="targetId" label="对象ID" width="80" />
           <el-table-column prop="detail" label="详情" min-width="180" show-overflow-tooltip />
           <el-table-column label="变更前" min-width="150" show-overflow-tooltip>

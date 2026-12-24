@@ -107,7 +107,7 @@ onMounted(load)
       <el-table-column label="分类名称" min-width="240">
         <template #default="{ row }">
           <span class="cat-name" :class="{ parent: (row.children || []).length }">{{ row.name }}</span>
-          <span class="cat-count">{{ (row.children || []).length }}</span>
+          <span class="cat-count" :title="`在售商品 ${row.productCount || 0} 件，子分类 ${(row.children || []).length} 个`">{{ row.productCount || 0 }}</span>
         </template>
       </el-table-column>
       <el-table-column prop="id" label="ID" width="80" />

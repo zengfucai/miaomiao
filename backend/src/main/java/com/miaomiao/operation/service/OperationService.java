@@ -90,6 +90,20 @@ public class OperationService {
         return findTemplate(id);
     }
 
+    /** 平台券与店铺券分列表管理：后台只列平台券，商家端只列本店店铺券 */
+    public List<Map<String, Object>> listPlatformCouponTemplates() {
+        return jdbcTemplate.queryForList("""
+                SELECT ct.id, ct.name, ct.type, ct.shop_id AS shopId, '平台' AS shopName,
+                       ct.amount, ct.min_amount AS minAmount, ct.total_count AS totalCount,
+                       ct.claimed_count AS claimedCount, ct.per_user_limit AS perUserLimit,
+                       ct.start_at AS startAt, ct.end_at AS endAt, ct.status, ct.description,
+                       ct.created_at AS createdAt
+                FROM coupon_template ct
+                WHERE ct.shop_id IS NULL AND ct.type = 'PLATFORM'
+                ORDER BY ct.id DESC
+                """);
+    }
+
     public List<Map<String, Object>> listCouponTemplates(Long shopId) {
         String sql = """
                 SELECT ct.id, ct.name, ct.type, ct.shop_id AS shopId, COALESCE(s.shop_name, '平台') AS shopName,
@@ -374,7 +388,27 @@ public class OperationService {
                 """, id).stream().findFirst().orElseThrow(() -> new BusinessException(404, "评价不存在"));
     }
 
-    public Map<String, Object> productReviews(Long spuId, int page, int size, Integer ratingMin, Integer ratingMax, Boolean hasImages) {
+    /** 买家对本人已发布的评价追加一次追评，原评价内容不变 */
+    @Transactional
+    public Map<String, Object> appendReview(Long userId, Long reviewId, String content, List<String> images) {
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT id, user_id, append_content FROM product_review WHERE id = ? AND hidden = 0", reviewId);
+        if (!((Number) row.get("user_id")).equals(userId.longValue())) throw new BusinessException("只能追评自己的评价");
+        if (row.get("append_content") != null && !String.valueOf(row.get("append_content")).isBlank()) {
+            throw new BusinessException("该评价已追评，不能重复追评");
+        }
+        String text = content == null ? "" : content.trim();
+        if (text.isEmpty()) throw new BusinessException("追评内容不能为空");
+        if (text.length() > 500) throw new BusinessException("追评不能超过 500 字");
+        String imgs = "[]";
+        try { imgs = objectMapper.writeValueAsString(images == null ? List.of() : images.subList(0, Math.min(6, images.size()))); }
+        catch (Exception ignored) { }
+        jdbcTemplate.update("UPDATE product_review SET append_content = ?, append_images_json = ?, appended_at = NOW() WHERE id = ?",
+                text, imgs, reviewId);
+        return Map.of("reviewId", reviewId, "appendContent", text);
+    }
+
+    public Map<String, Object> productReviews(Long spuId, int page, int size, Integer ratingMin, Integer ratingMax, Boolean hasImages, Long viewerId) {
         int p = Math.max(page, 1), s = Math.min(Math.max(size, 1), 50);
         StringBuilder where = new StringBuilder(" WHERE pr.spu_id = ? AND pr.hidden = 0 ");
         List<Object> args = new ArrayList<>();
@@ -393,18 +427,27 @@ public class OperationService {
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM product_review pr" + where, Long.class, args.toArray());
         Map<String, Object> avgRow = jdbcTemplate.queryForMap(
                 "SELECT COALESCE(AVG(rating), 0) AS avgRating, COUNT(*) AS total FROM product_review WHERE spu_id = ? AND hidden = 0", spuId);
-        List<Object> listArgs = new ArrayList<>(args);
+        List<Object> listArgs = new ArrayList<>();
+        listArgs.add(viewerId == null ? 0L : viewerId);
+        listArgs.addAll(args);
         listArgs.add((p - 1) * s);
         listArgs.add(s);
         List<Map<String, Object>> list = jdbcTemplate.queryForList("""
                 SELECT pr.id, pr.rating, pr.content, pr.images_json AS imagesJson, pr.anonymous,
                        pr.reply, pr.replied_at AS repliedAt, pr.created_at AS createdAt,
+                       pr.append_content AS appendContent, pr.append_images_json AS appendImagesJson,
+                       pr.appended_at AS appendedAt,
+                       CASE WHEN pr.user_id = ? THEN 1 ELSE 0 END AS isMine,
                        CASE WHEN pr.anonymous = 1 THEN '匿名用户' ELSE COALESCE(u.nickname, u.username) END AS userName,
                        oi.spu_name AS spuName, oi.sku_code AS skuCode, pr.sku_id AS skuId
                 FROM product_review pr JOIN order_item oi ON oi.id = pr.order_item_id
                 LEFT JOIN sys_user u ON u.id = pr.user_id
                 """ + where + " ORDER BY pr.id DESC LIMIT ?, ?", listArgs.toArray());
-        for (Map<String, Object> m : list) m.put("images", parseJsonList((String) m.remove("imagesJson")));
+        for (Map<String, Object> m : list) {
+            m.put("images", parseJsonList((String) m.remove("imagesJson")));
+            m.put("appendImages", parseJsonList((String) m.remove("appendImagesJson")));
+            m.put("isMine", ((Number) m.getOrDefault("isMine", 0)).intValue() == 1);
+        }
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("list", list);
         res.put("total", total == null ? 0 : total);
@@ -758,7 +801,7 @@ public class OperationService {
                 FROM order_item oi JOIN order_main o ON o.id = oi.order_id
                 WHERE o.paid_at IS NOT NULL
                 """));
-        m.put("refundAmount", qDec("SELECT COALESCE(SUM(amount),0) FROM refund_record WHERE status = 'SUCCESS'"));
+        m.put("refundAmount", qDec("SELECT COALESCE(SUM(oi.refunded_amount),0) FROM order_item oi JOIN order_main o ON o.id = oi.order_id WHERE o.paid_at IS NOT NULL AND o.status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')"));
         m.put("commissionAmount", qDec("SELECT COALESCE(SUM(commission_amount - refunded_commission_amount),0) FROM order_commission"));
         m.put("reviewCount", qLong("SELECT COUNT(*) FROM product_review"));
         m.put("avgRating", qDec("SELECT COALESCE(AVG(rating),0) FROM product_review"));

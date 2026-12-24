@@ -56,6 +56,7 @@ async function open (n) {
       if (category.value && categoryCounts.value[category.value]) {
         categoryCounts.value[category.value] = Math.max(0, categoryCounts.value[category.value] - 1)
       }
+      refreshHeaderBadges()
     }
   } catch (e) {
     ElMessage.error('标记已读失败，请稍后再试')
@@ -108,7 +109,7 @@ onMounted(load)
   <div class="notify-page">
     <div class="head">
       <h1 class="page-title">消息通知</h1>
-      <MmButton size="sm" :disabled="!unread || loading" :loading="marking" @click="readAll">全部标为已读{{ unread ? ` (${unread})` : '' }}</MmButton>
+      <MmButton size="sm" :disabled="marking || loading" :loading="marking" @click="readAll">全部标为已读{{ unread ? ` (${unread})` : '' }}</MmButton>
     </div>
 
     <div class="cat-tabs" role="tablist">
@@ -286,6 +287,10 @@ onMounted(load)
   background: var(--mm-text-3);
   margin-top: var(--mm-space-2);
   flex: none;
+}
+
+.item:not(.unread) .dot {
+  visibility: hidden;
 }
 
 .item.unread .dot {

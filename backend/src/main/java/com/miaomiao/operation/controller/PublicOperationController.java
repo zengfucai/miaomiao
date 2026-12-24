@@ -3,6 +3,7 @@ package com.miaomiao.operation.controller;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.operation.service.OperationService;
 import com.miaomiao.security.PublicApi;
+import com.miaomiao.security.AuthContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -42,6 +43,7 @@ public class PublicOperationController {
                                                            @RequestParam(required = false) Integer ratingMin,
                                                            @RequestParam(required = false) Integer ratingMax,
                                                            @RequestParam(required = false) Boolean hasImages) {
-        return ApiResponse.ok(operationService.productReviews(spuId, page, size, ratingMin, ratingMax, hasImages));
+        return ApiResponse.ok(operationService.productReviews(spuId, page, size, ratingMin, ratingMax, hasImages,
+                AuthContext.get() == null ? null : AuthContext.get().getUserId()));
     }
 }

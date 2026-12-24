@@ -53,9 +53,9 @@ export const useUserStore = defineStore('user', {
       this.loaded = true
       this.sessionHint = true
       try { localStorage.setItem(sessionKey(portal), '1') } catch (e) { /* ignore */ }
-      // 管理后台不接入买家聊天长连接，避免两个入口互相影响
-      if (portal === 'mall') connectChatSocket(this.user.userId)
-      else disconnectChatSocket()
+      // 客服会话入口在商城、商家、平台后台都存在，统一接入聊天长连接；切换账号时先断开旧连接
+      disconnectChatSocket()
+      connectChatSocket(this.user.userId)
     },
     async fetchMe (force = false) {
       const portal = currentPortal()

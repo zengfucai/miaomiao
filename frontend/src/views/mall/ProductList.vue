@@ -21,6 +21,7 @@ const resultTab = ref('product')
 const list = ref([])
 const total = ref(0)
 const loading = ref(false)
+const suggestions = ref([])
 const metaLoading = ref(true)
 const error = ref(false)
 const drawerOpen = ref(false)
@@ -124,6 +125,10 @@ function syncFromRoute () {
   filters.sort = typeof q.sort === 'string' && q.sort ? q.sort : 'new'
   filters.minPrice = q.minPrice ? String(q.minPrice) : ''
   filters.maxPrice = q.maxPrice ? String(q.maxPrice) : ''
+  if (filters.minPrice !== '' && filters.maxPrice !== '' && Number(filters.minPrice) > Number(filters.maxPrice)) {
+    filters.minPrice = ''
+    filters.maxPrice = ''
+  }
   filters.page = Number(q.page) > 0 ? Number(q.page) : 1
   filters.shopId = q.shopId ? String(q.shopId) : ''
   filters.brandId = q.brandId ? String(q.brandId) : ''
@@ -179,11 +184,28 @@ async function load () {
     const filtered = raw
     list.value = filtered
     total.value = Math.max(0, Number(data.total || 0) - (raw.length - filtered.length))
+    if (total.value === 0 && filters.keyword) loadSuggestions()
+    else if (total.value > 0) suggestions.value = []
   } catch (e) {
     if (seq === loadSeq) error.value = true
   } finally {
     if (seq === loadSeq) loading.value = false
   }
+}
+
+async function loadSuggestions () {
+  try {
+    const home = await mallApi.home()
+    const kw = (filters.keyword || '').trim()
+    suggestions.value = (home?.hotKeywords || []).filter((w) => w && w !== kw).slice(0, 6)
+  } catch (e) { suggestions.value = [] }
+}
+
+function searchBySuggestion (word) {
+  filters.keyword = word
+  filters.page = 1
+  pushQuery({ keyword: word, page: undefined })
+  load()
 }
 
 function normalizePrice () {
@@ -607,8 +629,12 @@ onMounted(async () => {
             <MmEmpty
               icon="search"
               title="没有找到符合条件的商品"
-              description="换个关键词，或者清空筛选条件再看看"
+              description="可能是关键词有错别字，试试下面的热门搜索或清空筛选"
             >
+              <div v-if="suggestions.length" class="search-suggest">
+                <span>猜你想搜：</span>
+                <button v-for="w in suggestions" :key="w" type="button" class="quick-chip" @click="searchBySuggestion(w)">{{ w }}</button>
+              </div>
               <MmButton type="primary" @click="resetAll">查看全部商品</MmButton>
             </MmEmpty>
           </div>
@@ -1318,4 +1344,8 @@ onMounted(async () => {
 .cat-row.root { font-weight: 700; }
 .cat-row.child { display: flex; align-items: center; justify-content: space-between; padding-left: 26px; }
 
+</style>
+
+<style scoped>
+.search-suggest { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 8px 0 14px; color: var(--mm-text-2); font-size: 13px; }
 </style>

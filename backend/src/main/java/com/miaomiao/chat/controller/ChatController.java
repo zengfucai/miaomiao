@@ -24,17 +24,24 @@ public class ChatController {
         Long userId = AuthContext.currentUserId();
         List<Map<String, Object>> list = chatService.conversations(userId);
         for (Map<String, Object> m : list) {
-            m.put("peerOnline", chatWebSocketHandler.isOnline(((Number) m.get("peerId")).longValue()));
+            String key = (String) m.get("conversationKey");
+            m.put("peerOnline", chatService.conversationPeerIds(userId, key).stream()
+                    .anyMatch(chatWebSocketHandler::isOnline));
         }
         return ApiResponse.ok(list);
     }
 
     @GetMapping("/messages")
-    public ApiResponse<Map<String, Object>> messages(@RequestParam Long peerId,
+    public ApiResponse<Map<String, Object>> messages(@RequestParam(required = false) Long peerId,
+                                                     @RequestParam(required = false) String conversationKey,
+                                                     @RequestParam(required = false) Long shopId,
                                                      @RequestParam(defaultValue = "1") int page,
                                                      @RequestParam(defaultValue = "50") int size) {
-        Map<String, Object> res = chatService.history(AuthContext.currentUserId(), peerId, page, size);
-        res.put("peerOnline", chatWebSocketHandler.isOnline(peerId));
+        Long userId = AuthContext.currentUserId();
+        Map<String, Object> res = chatService.history(userId, peerId, conversationKey, shopId, page, size);
+        String key = (String) res.get("conversationKey");
+        res.put("peerOnline", chatService.conversationPeerIds(userId, key).stream()
+                .anyMatch(chatWebSocketHandler::isOnline));
         return ApiResponse.ok(res);
     }
 
@@ -42,22 +49,42 @@ public class ChatController {
     @PostMapping("/messages")
     public ApiResponse<Map<String, Object>> send(@RequestBody Map<String, Object> body) {
         Long userId = AuthContext.currentUserId();
-        Long toUserId = body == null || body.get("toUserId") == null ? null : Long.valueOf(body.get("toUserId").toString());
-        Long shopId = body == null || body.get("shopId") == null || body.get("shopId").toString().isBlank()
-                ? null : Long.valueOf(body.get("shopId").toString());
+        Long toUserId = longVal(body, "toUserId");
+        Long shopId = longVal(body, "shopId");
+        Long contextId = longVal(body, "contextId");
         String content = body == null || body.get("content") == null ? null : body.get("content").toString();
         String msgType = body == null || body.get("msgType") == null ? "TEXT" : body.get("msgType").toString();
-        Map<String, Object> saved = chatService.sendMessage(userId, toUserId, shopId, content, msgType);
-        // REST 发送者不会收到 WebSocket ACK，因此统一向接收方实时推送
-        Long receiverId = ((Number) saved.get("receiverId")).longValue();
-        chatWebSocketHandler.pushToUser(receiverId, Map.of("type", "CHAT", "data", saved));
+        String contextType = body == null || body.get("contextType") == null ? null : body.get("contextType").toString();
+        String conversationKey = body == null || body.get("conversationKey") == null ? null : body.get("conversationKey").toString();
+        Map<String, Object> saved = chatService.sendMessage(userId, toUserId, shopId, content, msgType,
+                contextId, contextType, conversationKey);
+        chatWebSocketHandler.pushChat(saved);
+        return ApiResponse.ok(saved);
+    }
+
+    /** 从商品/订单页进入会话时补一张上下文卡片（同会话同对象不重复建） */
+    @PostMapping("/context")
+    public ApiResponse<Map<String, Object>> context(@RequestBody Map<String, Object> body) {
+        Long userId = AuthContext.currentUserId();
+        Long shopId = longVal(body, "shopId");
+        Long contextId = longVal(body, "contextId");
+        String contextType = body == null || body.get("contextType") == null ? null : body.get("contextType").toString();
+        Map<String, Object> saved = chatService.ensureContext(userId, shopId, contextId, contextType);
+        if (saved != null) chatWebSocketHandler.pushChat(saved);
         return ApiResponse.ok(saved);
     }
 
     @PostMapping("/read")
     public ApiResponse<Map<String, Object>> read(@RequestBody Map<String, Object> body) {
-        Long peerId = body == null || body.get("peerId") == null ? null : Long.valueOf(body.get("peerId").toString());
-        int updated = chatService.markRead(AuthContext.currentUserId(), peerId);
+        Long userId = AuthContext.currentUserId();
+        String key = body == null || body.get("conversationKey") == null ? null : body.get("conversationKey").toString();
+        int updated;
+        if (key != null && !key.isBlank()) {
+            updated = chatService.markRead(userId, key);
+        } else {
+            Long peerId = longVal(body, "peerId");
+            updated = chatService.markRead(userId, peerId);
+        }
         return ApiResponse.ok(Map.of("updated", updated));
     }
 
@@ -74,8 +101,28 @@ public class ChatController {
     @GetMapping("/shop-contact")
     public ApiResponse<Map<String, Object>> shopContact(@RequestParam Long shopId) {
         Map<String, Object> res = new LinkedHashMap<>(chatService.shopContact(shopId));
-        Long uid = ((Number) res.get("userId")).longValue();
-        res.put("online", chatWebSocketHandler.isOnline(uid));
+        Object agentIds = res.get("agentUserIds");
+        boolean online = false;
+        if (agentIds instanceof List<?> ids) {
+            online = ids.stream().filter(Number.class::isInstance)
+                    .map(Number.class::cast).map(Number::longValue)
+                    .anyMatch(chatWebSocketHandler::isOnline);
+        }
+        res.remove("agentUserIds");
+        res.put("online", online);
         return ApiResponse.ok(res);
+    }
+
+    /** 买家-平台客服入口；首次进入自动说明人工值守时效 */
+    @GetMapping("/platform-contact")
+    public ApiResponse<Map<String, Object>> platformContact() {
+        Map<String, Object> res = new LinkedHashMap<>(chatService.platformContact(AuthContext.currentUserId()));
+        res.put("online", chatWebSocketHandler.isOnline(((Number) res.get("peerId")).longValue()));
+        return ApiResponse.ok(res);
+    }
+
+    private Long longVal(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null || body.get(key).toString().isBlank()) return null;
+        try { return Long.valueOf(body.get(key).toString()); } catch (Exception e) { return null; }
     }
 }

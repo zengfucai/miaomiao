@@ -125,6 +125,9 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         addColumnIfMissing("withdrawal_request", "risk_reason", "VARCHAR(255) NULL COMMENT '需人工复核原因'");
         addColumnIfMissing("product_review", "hidden", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '敏感词自动隐藏'");
         addColumnIfMissing("chat_message", "hidden", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '敏感词自动隐藏'");
+        addColumnIfMissing("product_review", "append_content", "VARCHAR(1000) NULL COMMENT '追评内容'");
+        addColumnIfMissing("product_review", "append_images_json", "TEXT NULL COMMENT '追评图片'");
+        addColumnIfMissing("product_review", "appended_at", "DATETIME NULL COMMENT '追评时间'");
 
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS risk_exception (

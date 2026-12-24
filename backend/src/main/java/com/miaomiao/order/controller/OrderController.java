@@ -179,6 +179,13 @@ public class OrderController {
         return ApiResponse.ok(detail);
     }
 
+    /** 发货前修改收货地址 */
+    @PostMapping("/{id}/address")
+    public ApiResponse<Map<String, Object>> updateAddress(@PathVariable Long id,
+                                                         @RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(orderService.updateReceiverAddress(AuthContext.currentUserId(), id, body));
+    }
+
     /** 买家催发货：提醒商家尽快发货，10 分钟内不可重复催同一订单 */
     @PostMapping("/{id}/urge-shipment")
     public ApiResponse<Map<String, Object>> urgeShipment(@PathVariable Long id,

@@ -59,6 +59,11 @@ const routes = [
       { path: 'notifications', name: 'notifications', component: () => import('../views/mall/Notifications.vue') },
       { path: 'favorites', name: 'favorites', component: () => import('../views/mall/Favorites.vue') },
       { path: 'chat', name: 'chat', component: () => import('../views/mall/Chat.vue') },
+      { path: 'agreement', name: 'agreement', component: () => import('../views/mall/Legal.vue'), meta: { public: true } },
+      { path: 'privacy', name: 'privacy', component: () => import('../views/mall/Legal.vue'), meta: { public: true } },
+      { path: 'help', name: 'help', component: () => import('../views/mall/Legal.vue'), meta: { public: true } },
+      { path: 'about', name: 'about', component: () => import('../views/mall/Legal.vue'), meta: { public: true } },
+      { path: 'merchant-agreement', name: 'merchantAgreement', component: () => import('../views/mall/Legal.vue'), meta: { public: true } },
       { path: 'wallet', name: 'wallet', component: () => import('../views/mall/Wallet.vue') },
       { path: 'wallet/recharge', name: 'walletRecharge', component: () => import('../views/mall/Recharge.vue') }
     ]
@@ -79,7 +84,8 @@ const routes = [
       { path: 'shops/:id/reviews', name: 'merchantReviews', component: () => import('../views/merchant/Reviews.vue'), props: true },
       { path: 'shops/:id/qa', name: 'merchantQa', component: () => import('../views/merchant/Qa.vue'), props: true },
       { path: 'shops/:id/invoices', name: 'merchantInvoices', component: () => import('../views/merchant/Invoices.vue'), props: true },
-      { path: 'shops/:id/coupons', name: 'merchantCoupons', component: () => import('../views/merchant/Coupons.vue'), props: true }
+      { path: 'shops/:id/coupons', name: 'merchantCoupons', component: () => import('../views/merchant/Coupons.vue'), props: true },
+      { path: 'chat', name: 'merchantChat', component: () => import('../views/mall/Chat.vue') }
     ]
   },
   {
@@ -107,7 +113,8 @@ const routes = [
 
       { path: 'orders', name: 'adminOrders', component: () => import('../views/admin/Orders.vue'), meta: { permission: 'admin:order:manage' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },
-      { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } }
+      { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } },
+      { path: 'chat', name: 'adminChat', component: () => import('../views/mall/Chat.vue'), meta: { permission: 'admin:aftersale:manage' } }
     ]
   },
   { path: '/:pathMatch(.*)*', name: 'notFound', component: () => import('../views/mall/NotFound.vue'), meta: { public: true } }

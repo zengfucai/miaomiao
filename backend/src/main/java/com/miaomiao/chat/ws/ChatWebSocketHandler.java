@@ -30,12 +30,14 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final ChatService chatService;
     private final ObjectMapper objectMapper;
     private final Map<Long, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
+    private static final Set<Long> ONLINE_USERS = ConcurrentHashMap.newKeySet();
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
         Long userId = userId(session);
         if (userId == null) { session.close(CloseStatus.NOT_ACCEPTABLE); return; }
         sessions.computeIfAbsent(userId, k -> ConcurrentHashMap.newKeySet()).add(session);
+        ONLINE_USERS.add(userId);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("type", "CONNECTED");
         payload.put("userId", userId);
@@ -56,9 +58,18 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         if ("READ".equals(type)) {
+            String conversationKey = node.hasNonNull("conversationKey") ? node.get("conversationKey").asText() : null;
             Long peerId = node.hasNonNull("peerId") ? node.get("peerId").asLong() : null;
-            if (peerId != null) chatService.markRead(userId, peerId);
-            sendRaw(session, Map.of("type", "READ_ACK", "peerId", peerId == null ? 0 : peerId));
+            if (conversationKey != null && !conversationKey.isBlank()) {
+                chatService.markRead(userId, conversationKey);
+            } else if (peerId != null) {
+                chatService.markRead(userId, peerId);
+            }
+            Map<String, Object> ack = new LinkedHashMap<>();
+            ack.put("type", "READ_ACK");
+            ack.put("peerId", peerId == null ? 0 : peerId);
+            ack.put("conversationKey", conversationKey);
+            sendRaw(session, ack);
             return;
         }
         if (!"CHAT".equals(type)) {
@@ -67,9 +78,13 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         try {
             Long toUserId = node.hasNonNull("toUserId") ? node.get("toUserId").asLong() : null;
             Long shopId = node.hasNonNull("shopId") ? node.get("shopId").asLong() : null;
+            Long contextId = node.hasNonNull("contextId") ? node.get("contextId").asLong() : null;
+            String conversationKey = node.hasNonNull("conversationKey") ? node.get("conversationKey").asText() : null;
+            String contextType = node.hasNonNull("contextType") ? node.get("contextType").asText() : null;
             String content = node.path("content").asText("");
             String msgType = node.path("msgType").asText("TEXT");
-            Map<String, Object> saved = chatService.sendMessage(userId, toUserId, shopId, content, msgType);
+            Map<String, Object> saved = chatService.sendMessage(userId, toUserId, shopId, content, msgType,
+                    contextId, contextType, conversationKey);
             pushChat(saved);
         } catch (Exception e) {
             log.warn("WebSocket 发送消息失败 userId={}: {}", userId, e.getMessage());
@@ -84,7 +99,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         Set<WebSocketSession> set = sessions.get(userId);
         if (set != null) {
             set.remove(session);
-            if (set.isEmpty()) sessions.remove(userId);
+            if (set.isEmpty()) {
+                sessions.remove(userId);
+                ONLINE_USERS.remove(userId);
+            }
         }
     }
 
@@ -93,11 +111,18 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         afterConnectionClosed(session, CloseStatus.SERVER_ERROR);
     }
 
-    /** 推送聊天消息：接收方收 CHAT，发送方收 ACK（多端/多标签页均可收到） */
+    /** 推送聊天消息：会话内其他接待人收 CHAT，发送方收 ACK（多端/多标签页均可收到） */
     public void pushChat(Map<String, Object> msg) {
         Long senderId = ((Number) msg.get("senderId")).longValue();
         Long receiverId = ((Number) msg.get("receiverId")).longValue();
-        pushToUser(receiverId, Map.of("type", "CHAT", "data", msg));
+        String key = (String) msg.get("conversationKey");
+        Set<Long> targets = new java.util.LinkedHashSet<>();
+        if (key != null) targets.addAll(chatService.conversationPeerIds(senderId, key));
+        targets.add(receiverId);
+        targets.remove(senderId);
+        for (Long target : targets) {
+            if (target != null) pushToUser(target, Map.of("type", "CHAT", "data", msg));
+        }
         pushToUser(senderId, Map.of("type", "ACK", "data", msg));
     }
 
@@ -119,6 +144,11 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             if (sendRaw(session, payload)) sent++;
         }
         return sent;
+    }
+
+    /** 供客服会话接口判断对方是否在线；断线后立即移除，避免绿点滞留 */
+    public static boolean isUserOnline(Long userId) {
+        return userId != null && ONLINE_USERS.contains(userId);
     }
 
     public boolean isOnline(Long userId) {

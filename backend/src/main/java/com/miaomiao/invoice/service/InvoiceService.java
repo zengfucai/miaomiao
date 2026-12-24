@@ -34,6 +34,31 @@ public class InvoiceService {
                 order.getInvoiceTitle(), order.getInvoiceTaxNo(), order.getInvoiceEmail());
     }
 
+    /** 单个子订单发货后开具；跨店订单按店铺分别开票，金额取该子订单实付。 */
+    @Transactional
+    public void generateForSubOrder(Long subOrderId) {
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT s.id, s.shop_id, s.payable_amount, o.id AS order_id, o.user_id, o.order_no,
+                       o.invoice_title, o.invoice_tax_no, o.invoice_email
+                FROM order_sub s JOIN order_main o ON o.id = s.order_id
+                WHERE s.id = ?
+                """, subOrderId);
+        if (rows.isEmpty()) return;
+        Map<String, Object> r = rows.get(0);
+        String title = (String) r.get("invoice_title");
+        if (title == null || title.isBlank()) return;
+        Long orderId = ((Number) r.get("order_id")).longValue();
+        Long shopId = ((Number) r.get("shop_id")).longValue();
+        Long buyerId = ((Number) r.get("user_id")).longValue();
+        int inserted = jdbc.update("""
+                INSERT IGNORE INTO order_invoice(order_id, sub_order_id, shop_id, buyer_user_id,
+                                                  title, tax_no, email, amount, status)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
+                """, orderId, subOrderId, shopId, buyerId, title,
+                r.get("invoice_tax_no"), r.get("invoice_email"), r.get("payable_amount"));
+        if (inserted > 0) autoIssue(subOrderId, shopId, buyerId, String.valueOf(r.get("order_no")));
+    }
+
     /** 买家在订单详情补开发票时调用 */
     @Transactional
     public void generateForOrderId(Long orderId) {
@@ -52,7 +77,8 @@ public class InvoiceService {
                           String title, String taxNo, String email) {
         if (title == null || title.isBlank()) return;
         List<Map<String, Object>> subs = jdbc.queryForList("""
-                SELECT id, shop_id, payable_amount FROM order_sub WHERE order_id = ? ORDER BY id
+                SELECT id, shop_id, payable_amount FROM order_sub
+                WHERE order_id = ? AND status IN ('SHIPPED', 'COMPLETED') ORDER BY id
                 """, orderId);
         for (Map<String, Object> sub : subs) {
             Long subId = ((Number) sub.get("id")).longValue();
@@ -79,7 +105,7 @@ public class InvoiceService {
                 + String.format("%08d", invoiceId);
         int updated = jdbc.update("""
                 UPDATE order_invoice
-                SET status = 'ISSUED', invoice_no = ?, remark = '支付成功系统自动开具', issued_by = 0, issued_at = NOW()
+                SET status = 'ISSUED', invoice_no = ?, remark = '发货后系统自动开具', issued_by = 0, issued_at = NOW()
                 WHERE id = ? AND status = 'PENDING'
                 """, invoiceNo, invoiceId);
         if (updated == 0) return;

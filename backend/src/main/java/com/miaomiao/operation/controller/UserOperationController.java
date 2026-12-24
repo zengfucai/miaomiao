@@ -7,6 +7,7 @@ import com.miaomiao.security.AuthContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +32,17 @@ public class UserOperationController {
     public ApiResponse<List<Map<String, Object>>> createReviews(@PathVariable Long orderId,
                                                                @RequestBody Map<String, Object> body) {
         return ApiResponse.ok(operationService.createReviews(AuthContext.currentUserId(), orderId, body));
+    }
+
+    @PostMapping("/reviews/{reviewId}/append")
+    public ApiResponse<Map<String, Object>> appendReview(@PathVariable Long reviewId,
+                                                         @RequestBody Map<String, Object> body) {
+        String content = body == null ? null : String.valueOf(body.getOrDefault("content", ""));
+        List<String> images = new ArrayList<>();
+        if (body != null && body.get("images") instanceof List<?> raw) {
+            for (Object o : raw) if (o != null) images.add(String.valueOf(o));
+        }
+        return ApiResponse.ok(operationService.appendReview(AuthContext.currentUserId(), reviewId, content, images));
     }
 
     @GetMapping("/reviews/mine")

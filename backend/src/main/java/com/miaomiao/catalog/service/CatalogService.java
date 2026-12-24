@@ -50,14 +50,13 @@ public class CatalogService {
                 map.get(c.getParentId()).getChildren().add(c);
             }
         }
+        // 后台分类页与管理端也使用与商城同一个商品数口径（在售 + 店铺营业 + 有启用 SKU）
+        Map<Long, Long> direct = directOnSaleCounts();
+        for (ProductCategory root : roots) fillCategoryCount(root, direct);
         return roots;
     }
 
-    /**
-     * 商城公开分类树：与首页、商品列表共用同一计数口径。
-     * 只统计「在售 + 店铺营业中 + 至少一个启用 SKU」的商品，父分类递归汇总子分类。
-     */
-    public List<ProductCategory> publicCategoryTree() {
+    private Map<Long, Long> directOnSaleCounts() {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT s.category_id AS category_id, COUNT(*) AS cnt
                 FROM product_spu s
@@ -71,6 +70,24 @@ public class CatalogService {
             Object id = row.get("category_id");
             if (id != null) direct.put(((Number) id).longValue(), ((Number) row.get("cnt")).longValue());
         }
+        return direct;
+    }
+
+    private int fillCategoryCount(ProductCategory category, Map<Long, Long> direct) {
+        int total = direct.getOrDefault(category.getId(), 0L).intValue();
+        if (category.getChildren() != null) {
+            for (ProductCategory child : category.getChildren()) total += fillCategoryCount(child, direct);
+        }
+        category.setProductCount((long) total);
+        return total;
+    }
+
+    /**
+     * 商城公开分类树：与首页、商品列表共用同一计数口径。
+     * 只统计「在售 + 店铺营业中 + 至少一个启用 SKU」的商品，父分类递归汇总子分类。
+     */
+    public List<ProductCategory> publicCategoryTree() {
+        Map<Long, Long> direct = directOnSaleCounts();
         List<ProductCategory> out = new ArrayList<>();
         for (ProductCategory root : categoryTree(true)) {
             ProductCategory decorated = decorateCategory(root, direct);

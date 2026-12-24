@@ -1,4 +1,5 @@
 <script setup>
+import { computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { useUserStore } from '../stores/user'
@@ -6,6 +7,14 @@ import { useUserStore } from '../stores/user'
 const store = useUserStore()
 const router = useRouter()
 const route = useRoute()
+
+const canService = computed(() => store.isPlatformUser || store.roles.includes('MERCHANT') || (store.shops || []).some((shop) => {
+  const perms = shop.permissions || []
+  return perms.includes('shop:service:manage') || shop.role === 'SHOP_OWNER' || shop.isOwner
+}))
+onMounted(async () => {
+  if (store.user && !(store.shops || []).length) await store.fetchShops()
+})
 
 async function handleLogout () {
   await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' })
@@ -34,6 +43,12 @@ async function handleLogout () {
         <router-link to="/merchant/shops" class="side-item" :class="{ active: route.path.startsWith('/merchant/shops') }">
           我的店铺
         </router-link>
+        <router-link
+          v-if="canService"
+          to="/merchant/chat"
+          class="side-item"
+          :class="{ active: route.path.startsWith('/merchant/chat') }"
+        >客服消息</router-link>
         <router-link to="/merchant/apply" class="side-item">入驻资料</router-link>
       </aside>
       <main class="content">

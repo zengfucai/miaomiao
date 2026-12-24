@@ -59,9 +59,19 @@ public class MallController {
         result.put("bannerSubtitle", cfg.getOrDefault("home.banner_subtitle", ""));
         result.put("notice", cfg.getOrDefault("home.notice", ""));
         result.put("bannerCards", parseBannerCards(cfg.getOrDefault("home.banners", "[]")));
-        // 首页与商品列表页共用同一热搜数据源，只展示能匹配在售有库存商品的词
-        List<String> hotKeywords = personalService.hotKeywords(12).stream()
-                .map(m -> String.valueOf(m.get("keyword"))).toList();
+        // 首页热搜优先使用后台「首页装修」配置的词；未配置时才回退到搜索热度推荐。
+        List<String> hotKeywords = new ArrayList<>();
+        String configuredHot = cfg.getOrDefault("search.hot_keywords", "");
+        if (configuredHot != null && !configuredHot.isBlank()) {
+            for (String word : configuredHot.split("[,，]")) {
+                String w = word.trim();
+                if (!w.isEmpty() && !hotKeywords.contains(w)) hotKeywords.add(w);
+            }
+        }
+        if (hotKeywords.isEmpty()) {
+            hotKeywords = personalService.hotKeywords(12).stream()
+                    .map(m -> String.valueOf(m.get("keyword"))).toList();
+        }
         result.put("hotKeywords", hotKeywords);
 
         List<ProductCategory> categories = catalogService.publicCategoryTree();
@@ -75,6 +85,13 @@ public class MallController {
         result.put("hotProducts", hotProducts);
         result.put("newProducts", newProducts);
         result.put("shops", listOpenShops(8));
+        // 后台配置的进行中活动，首页必须有对应入口；没有进行中活动则不展示假“活动进行中”
+        result.put("activities", jdbcTemplate.queryForList("""
+                SELECT id, title, type, shop_id AS shopId, start_at AS startAt, end_at AS endAt
+                FROM marketing_activity
+                WHERE status = 'ACTIVE' AND start_at <= NOW() AND end_at >= NOW()
+                ORDER BY id DESC LIMIT 6
+                """));
         result.put("totalOnSale", productService.publicList(null, null, null, null, null, "new", 1, 1).getTotal());
         return ApiResponse.ok(result);
     }

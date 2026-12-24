@@ -68,6 +68,12 @@ const orderStatusMap = {
 }
 
 const canCreateShop = computed(() => !!store.merchant && store.merchant.status === 'NORMAL')
+function identityLabel (shop) {
+  const n = String(shop.identityName || shop.myRoleName || '')
+  if (n.includes('店主') || n.includes('负责人') || n.includes('店主')) return '店主'
+  return '店员'
+}
+
 const isShopStaffOnly = computed(() => !store.merchant && (store.shops || []).some((s) => s.identity === 'STAFF'))
 const createBlockReason = computed(() => {
   const st = store.merchant?.status
@@ -133,7 +139,7 @@ onMounted(async () => {
       <div>
         <h2 class="mm-title">商家工作台</h2>
         <div class="mm-muted">
-          <template v-if="isShopStaffOnly">当前为店铺员工，可管理以下已加入的店铺</template>
+          <template v-if="isShopStaffOnly">当前为店员，可管理以下已加入的店铺</template>
           <template v-else>当前商家主体：{{ store.merchant?.merchantName || '-' }}，一个账号可经营多家店铺</template>
         </div>
       </div>
@@ -147,12 +153,12 @@ onMounted(async () => {
     <template v-else>
     <!-- 核心指标 -->
     <div class="kpi-grid">
-      <div class="kpi main">
+      <div v-if="!isShopStaffOnly" class="kpi main">
         <div class="kpi-label">今日成交额</div>
         <div class="kpi-value">{{ money(totals.todaySales) }}</div>
         <div class="kpi-sub">本月 {{ money(totals.monthSales) }}</div>
       </div>
-      <div class="kpi">
+      <div v-if="!isShopStaffOnly" class="kpi">
         <div class="kpi-label">累计成交额</div>
         <div class="kpi-value">{{ money(totals.totalSales) }}</div>
         <div class="kpi-sub">已支付且扣除退款</div>
@@ -183,17 +189,18 @@ onMounted(async () => {
     <div v-else class="shop-grid">
       <div v-for="shop in shops" :key="shop.id" class="shop-card">
         <div class="shop-head" @click="enterShop(shop)">
-          <div class="shop-avatar">{{ shop.shopName.slice(0, 1) }}</div>
+          <img v-if="shop.logoUrl" :src="resolveFileUrl(shop.logoUrl)" class="shop-avatar-img" :alt="shop.shopName" />
+          <div v-else class="shop-avatar">{{ shop.shopName.slice(0, 1) }}</div>
           <div class="shop-info">
             <div class="shop-name">{{ shop.shopName }}</div>
-            <div class="mm-muted">{{ shop.shopType === 'SELF' ? '平台自营' : '第三方店铺' }} · {{ shop.identityName }}</div>
+            <div class="mm-muted">{{ shop.shopType === 'SELF' ? '平台自营' : '第三方店铺' }} · {{ identityLabel(shop) }}</div>
           </div>
           <el-tag :type="statusMap[shop.status]?.type" round>{{ statusMap[shop.status]?.label || shop.status }}</el-tag>
         </div>
 
         <div class="shop-stats">
-          <div><span>今日成交</span><b>{{ money(shop.todaySales) }}</b></div>
-          <div><span>本月成交</span><b>{{ money(shop.monthSales) }}</b></div>
+          <div v-if="!isShopStaffOnly"><span>今日成交</span><b>{{ money(shop.todaySales) }}</b></div>
+          <div v-if="!isShopStaffOnly"><span>本月成交</span><b>{{ money(shop.monthSales) }}</b></div>
           <div><span>待发货</span><b :class="{ warn: shop.pendingShip > 0 }">{{ shop.pendingShip }}</b></div>
           <div><span>待售后</span><b :class="{ danger: shop.pendingAftersale > 0 }">{{ shop.pendingAftersale }}</b></div>
         </div>
@@ -297,6 +304,7 @@ onMounted(async () => {
 .shop-card { background: #fff; border-radius: 16px; padding: 18px; box-shadow: var(--mm-shadow-1); border: 1px solid #f1eee9; transition: all .2s; }
 .shop-card:hover { transform: translateY(-2px); box-shadow: var(--mm-shadow-hover); }
 .shop-head { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.shop-avatar-img { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; flex-shrink: 0; border: 1px solid var(--mm-border); }
 .shop-avatar { width: 44px; height: 44px; border-radius: 12px; background: #fff1e8; color: #ff6b35; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 800; flex-shrink: 0; }
 .shop-info { flex: 1; min-width: 0; }
 .shop-name { font-size: 16px; font-weight: 700; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

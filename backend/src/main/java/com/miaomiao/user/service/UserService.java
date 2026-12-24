@@ -173,8 +173,9 @@ public class UserService {
         if (user == null) {
             throw new BusinessException("用户不存在");
         }
-        String nickname = req.getNickname() == null || req.getNickname().isBlank()
-                ? user.getNickname() : req.getNickname().trim();
+        String nickname = req.getNickname() == null ? "" : req.getNickname().trim();
+        if (nickname.isEmpty()) throw new BusinessException("昵称不能为空");
+        if (nickname.length() > 20) throw new BusinessException("昵称不能超过 20 个字");
         user.setNickname(nickname);
         user.setPhone(blankToNull(req.getPhone()));
         user.setEmail(blankToNull(req.getEmail()));
@@ -460,8 +461,8 @@ public class UserService {
             throw new BusinessException("订单不存在");
         }
         String status = String.valueOf(rows.get(0).get("status"));
-        if (List.of("PENDING_PAYMENT", "CANCELLED", "CLOSED").contains(status)) {
-            throw new BusinessException("当前订单状态暂不能开票");
+        if (!List.of("SHIPPED", "COMPLETED").contains(status)) {
+            throw new BusinessException("订单发货后才能申请开具发票");
         }
         jdbcTemplate.update("""
                 UPDATE order_main SET invoice_title = ?, invoice_tax_no = ?, invoice_email = ?, invoice_applied_at = NOW()

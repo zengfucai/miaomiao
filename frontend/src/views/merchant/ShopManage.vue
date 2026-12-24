@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
@@ -75,8 +75,8 @@ const staffStatusMap = {
 }
 
 function invitedRoleLabel (row) {
-  const label = row.roleNames || row.roleName || '员工'
-  return String(label).includes('店铺负责人') ? '员工' : label
+  const label = String(row.roleNames || row.roleName || '店员')
+  return label.includes('店主') || label.includes('负责人') ? '店主' : '店员'
 }
 function staffStatus (row) {
   return staffStatusMap[row.status] || { label: row.status, type: 'info' }
@@ -94,8 +94,9 @@ function inviteRemaining (row) {
   return days > 0 ? `剩余 ${days} 天` : '已到期'
 }
 
-// 负责人拥有全部权限；员工按后端返回的权限集合判断（仅用于界面提示，最终由后端强制校验）
+// 店主拥有全部权限；店员按后端返回的权限集合判断（仅用于界面提示，最终由后端强制校验）
 const isOwner = computed(() => shop.value?.identity === 'OWNER')
+const identityText = computed(() => isOwner.value ? '店主' : '店员')
 const has = (perm) => isOwner.value || store.hasPermission(perm)
 
 async function load () {
@@ -125,7 +126,7 @@ async function loadStaff () {
     staffList.value = await shopApi.staff(shopId.value)
   } catch (e) {
     staffList.value = []
-    staffError.value = e.message || '无权限查看员工'
+    staffError.value = e.message || '无权限查看店员'
   }
 }
 
@@ -202,7 +203,7 @@ async function toggleStaff (row) {
     openInvite(row)
     return
   }
-  await ElMessageBox.confirm(`确定移除员工 ${row.nickname || row.username} 吗？`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(`确定移除店员 ${row.nickname || row.username} 吗？`, '提示', { type: 'warning' })
   await shopApi.updateStaff(shopId.value, row.id, { status: 'REMOVED' })
   ElMessage.success('已移除')
   await loadStaff()
@@ -218,7 +219,7 @@ onMounted(load)
         <div>
           <h2 class="mm-title">{{ shop?.shopName || '店铺详情' }}</h2>
           <div class="mm-muted">
-            商家主体：{{ shop?.merchantName }} · 我的身份：{{ isOwner ? '商家负责人' : (shop?.identityName || shop?.myRoleName || '员工') }}
+            商家主体：{{ shop?.merchantName }} · 我的身份：{{ identityText }}
           </div>
         </div>
         <div class="shop-nav">
@@ -286,14 +287,14 @@ onMounted(load)
         <el-form-item v-if="has('shop:setting:manage')">
           <el-button type="primary" :loading="savingShop" @click="saveShop">保存修改</el-button>
         </el-form-item>
-        <el-alert v-else title="你没有店铺设置权限，如需修改请联系店铺负责人授权。" type="info" :closable="false" />
+        <el-alert v-else title="你没有店铺设置权限，如需修改请联系店主授权。" type="info" :closable="false" />
       </el-form>
     </div>
 
     <div v-if="has('shop:staff:manage')" class="mm-card">
       <div class="staff-head">
-        <h3 class="sub-title">店铺员工与权限</h3>
-        <el-button v-if="has('shop:staff:manage')" type="primary" @click="openInvite()">邀请员工</el-button>
+        <h3 class="sub-title">店铺店员与权限</h3>
+        <el-button v-if="has('shop:staff:manage')" type="primary" @click="openInvite()">邀请店员</el-button>
       </div>
 
       <el-alert
@@ -306,7 +307,7 @@ onMounted(load)
 
       <el-alert v-if="staffError" :title="staffError" type="warning" :closable="false" show-icon />
       <el-table v-else :data="staffList" size="small" scrollbar-always-on>
-        <el-table-column label="员工" min-width="118">
+        <el-table-column label="店员" min-width="118">
           <template #default="{ row }">
             <div>{{ row.nickname || row.username }}</div>
             <div class="mm-muted">@{{ row.username }}</div>
@@ -387,7 +388,7 @@ onMounted(load)
       </div>
     </div>
 
-    <el-dialog v-model="inviteVisible" title="邀请员工加入店铺" width="460px">
+    <el-dialog v-model="inviteVisible" title="邀请店员加入店铺" width="460px">
       <el-form :model="inviteForm" label-width="80px">
         <el-form-item label="用户名">
           <el-input v-model="inviteForm.username" placeholder="对方在喵喵购物的注册用户名" />

@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { resolveFileUrl } from '../config'
@@ -62,7 +62,7 @@ function goDetail () {
           size="md"
           :suffix="hasPriceRange ? '起' : ''"
         />
-        <span class="pc-sales"><span class="pc-rating">好评</span> 已售 {{ product.salesCount || 0 }}</span>
+        <span class="pc-sales"><span v-if="product.goodRate != null" class="pc-rating">好评率 {{ Number(product.goodRate).toFixed(0) }}%</span> 已售 {{ product.salesCount || 0 }}</span>
       </div>
       <div v-if="product.shopName" class="pc-shop">{{ product.shopName }}</div>
     </div>

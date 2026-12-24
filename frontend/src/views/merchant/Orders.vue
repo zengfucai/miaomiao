@@ -1,9 +1,9 @@
-<script setup>
+﻿<script setup>
 import { resolveFileUrl } from '../../config'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { ArrowLeft, Search, Van, Box } from '@element-plus/icons-vue'
+import { ArrowLeft, Search, Van, Box, Download, Printer } from '@element-plus/icons-vue'
 import { fulfillmentApi } from '../../api'
 
 const props = defineProps({ id: { type: String, required: true } })
@@ -158,6 +158,54 @@ async function submitBatch () {
   }
 }
 
+function exportOrders () {
+  if (!list.value.length) { ElMessage.warning('当前列表暂无可导出的订单'); return }
+  const head = ['子订单号', '订单状态', '收件人', '手机号', '收货地址', '商品', '实付金额', '物流公司', '物流单号', '下单时间']
+  const rows = []
+  for (const sub of list.value) {
+    const items = (sub.items || []).map((it) => `${it.spuName}×${it.quantity}`).join(' / ')
+    const delivery = (sub.deliveries || [])[0] || {}
+    rows.push([sub.subOrderNo, sub.status, sub.receiver?.name || '', sub.receiver?.phone || '',
+      sub.receiver?.fullAddress || '', items, sub.payableAmount ?? sub.totalAmount ?? '',
+      delivery.carrier || '', delivery.trackingNo || '', sub.createdAt || ''])
+  }
+  const csv = '\ufeff' + [head, ...rows]
+    .map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
+    .join('\r\n')
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `店铺${shopId.value}-订单-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+  ElMessage.success('订单已导出为 CSV')
+}
+
+function printWaybill (sub) {
+  const delivery = (sub.deliveries || [])[0] || {}
+  const items = (sub.items || []).map((it) => `${it.spuName} × ${it.quantity}`).join('<br>')
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>电子面单 ${sub.subOrderNo}</title>
+  <style>body{font-family:Arial,"Microsoft YaHei";padding:24px;max-width:420px}h2{font-size:18px;margin:0 0 12px}
+  .row{margin:6px 0;font-size:13px}.label{color:#666}.big{font-size:22px;font-weight:700;letter-spacing:1px}
+  hr{border:none;border-top:1px dashed #999;margin:12px 0}</style></head><body>
+  <h2>喵喵购物 · 电子面单</h2>
+  <div class="row"><span class="label">物流公司：</span>${delivery.carrier || '待填写'}</div>
+  <div class="row"><span class="label">物流单号：</span><span class="big">${delivery.trackingNo || '待填写'}</span></div>
+  <hr>
+  <div class="row"><span class="label">收件人：</span>${sub.receiver?.name || ''} ${sub.receiver?.phone || ''}</div>
+  <div class="row"><span class="label">地址：</span>${sub.receiver?.fullAddress || ''}</div>
+  <hr>
+  <div class="row"><span class="label">商品：</span><br>${items}</div>
+  <div class="row"><span class="label">子订单：</span>${sub.subOrderNo}</div>
+  </body></html>`
+  const win = window.open('', '_blank', 'width=520,height=720')
+  if (!win) { ElMessage.warning('浏览器拦截了打印窗口，请允许弹窗后重试'); return }
+  win.document.write(html)
+  win.document.close()
+  win.focus()
+  setTimeout(() => win.print(), 300)
+}
+
 watch(page, load)
 onMounted(load)
 </script>
@@ -173,6 +221,7 @@ onMounted(load)
       </div>
       <div class="head-actions">
         <el-button @click="router.push(`/merchant/shops/${shopId}/aftersales`)">售后处理</el-button>
+        <el-button :icon="Download" @click="exportOrders">导出订单</el-button>
         <el-input v-model="keyword" placeholder="搜索子订单号/收货人/商品" clearable style="width: 240px" @keyup.enter="doSearch" @clear="doSearch">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
@@ -219,6 +268,13 @@ onMounted(load)
               :icon="Van"
               @click="openShip(sub)"
             >{{ sub.deliveries?.length ? '继续发货' : '发货' }}</el-button>
+            <el-button
+              v-if="sub.deliveries?.length"
+              size="small"
+              plain
+              :icon="Printer"
+              @click="printWaybill(sub)"
+            >打印面单</el-button>
           </div>
         </div>
 

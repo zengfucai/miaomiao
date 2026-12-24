@@ -10,6 +10,7 @@ import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
+import { chatApi } from '../../api'
 
 const router = useRouter()
 const loading = ref(true)
@@ -127,11 +128,30 @@ async function cancel (row) {
 const detailDialog = ref(false)
 const detailRow = ref(null)
 const detailLoading = ref(false)
+async function contactService (row) {
+  if (!row?.shopId) {
+    ElMessage.warning('该售后单暂无可咨询的店铺客服')
+    return
+  }
+  try {
+    const c = await chatApi.shopContact(row.shopId)
+    router.push({
+      path: '/chat',
+      query: { shopId: row.shopId, peerId: c.userId, name: c.shopName || c.nickname, orderId: row.orderId }
+    })
+  } catch (e) {
+    ElMessage.error(e.message || '暂时无法联系客服')
+  }
+}
+
 async function openDetail (row) {
   detailRow.value = row
   detailDialog.value = true
   detailLoading.value = true
   try { detailRow.value = await aftersaleApi.detail(row.id) } finally { detailLoading.value = false }
+}
+function goodsRefund (row) {
+  return Math.max(0, Number(row?.refundAmount || 0) - Number(row?.freightRefundAmount || 0))
 }
 function remainText (row) {
   if (!row || row.remainingSeconds == null) return ''
@@ -202,6 +222,7 @@ onMounted(() => {
           <div class="as-amount">
             <span class="mm-muted">退款金额</span>
             <b>¥{{ Number(row.refundAmount).toFixed(2) }}</b>
+            <span class="mm-muted" style="font-size:11px">货款 ¥{{ goodsRefund(row).toFixed(2) }}<template v-if="Number(row.freightRefundAmount) > 0"> + 运费 ¥{{ Number(row.freightRefundAmount).toFixed(2) }}</template></span>
           </div>
         </div>
 
@@ -218,6 +239,7 @@ onMounted(() => {
 
         <div class="as-actions">
           <el-button text size="small" @click="openDetail(row)">查看进度</el-button>
+          <el-button text size="small" @click="contactService(row)">联系客服</el-button>
           <span class="spacer"></span>
           <template v-if="row.status === 'WAIT_RETURN'">
             <el-button type="primary" round size="small" @click="openShip(row)">填写退货物流</el-button>
@@ -268,6 +290,10 @@ onMounted(() => {
             <el-tag :type="statusMeta[detailRow.status]?.type || 'info'" effect="dark" round>{{ statusMeta[detailRow.status]?.text || detailRow.statusText }}</el-tag>
             <span class="mm-muted">{{ typeMeta[detailRow.type]?.text }} · 退款 ¥{{ Number(detailRow.refundAmount).toFixed(2) }}</span>
             <span v-if="remainText(detailRow)" class="as-deadline" :class="{ overdue: detailRow.overdue }">{{ remainText(detailRow) }}</span>
+          </div>
+          <div class="refund-breakdown">
+            <div><span>退款构成</span><b>货款 ¥{{ goodsRefund(detailRow).toFixed(2) }}<template v-if="Number(detailRow.freightRefundAmount) > 0"> + 运费 ¥{{ Number(detailRow.freightRefundAmount).toFixed(2) }}</template></b></div>
+            <div><span>优惠券</span><b>{{ detailRow.refundAmount ? '整单全部退款且券未过期时自动退回；部分退款不返还券，券抵扣金额已从货款中扣除' : '无优惠券' }}</b></div>
           </div>
           <div class="timeline">
             <div v-for="(l, idx) in detailRow.logs" :key="l.id" class="tl-item" :class="{ last: idx === detailRow.logs.length - 1 }">
@@ -327,6 +353,10 @@ onMounted(() => {
 .empty-emoji { font-size: 44px; }
 .empty-title { font-size: 16px; font-weight: 600; margin: 8px 0 4px; }
 .pager { display: flex; justify-content: center; margin-top: 16px; }
+.refund-breakdown { margin: 0 0 14px; padding: 10px 12px; background: var(--mm-bg-page); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.refund-breakdown div { display: flex; justify-content: space-between; gap: 16px; }
+.refund-breakdown span { color: var(--mm-text-secondary); flex: none; }
+.refund-breakdown b { font-weight: 500; text-align: right; }
 .progress-status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .as-deadline { font-size: 12px; color: var(--mm-text-secondary); background: #f5f6f8; border-radius: 999px; padding: 2px 8px; }
 .as-deadline.overdue { color: #c2410c; background: #fff1e7; }

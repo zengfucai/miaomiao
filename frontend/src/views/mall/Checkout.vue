@@ -517,7 +517,7 @@ onMounted(() => {
               <el-input v-model="invoiceTitle" maxlength="150" placeholder="发票抬头（个人/公司名称）" />
               <el-input v-model="invoiceTaxNo" maxlength="50" placeholder="税号（企业抬头选填）" />
               <el-input v-model="invoiceEmail" maxlength="100" placeholder="接收邮箱（选填，默认订单页可补填）" />
-              <div class="mm-muted invoice-tip">发票金额按订单实付金额开具，提交后可在订单详情查看。</div>
+              <div class="mm-muted invoice-tip">发票按各店铺子订单实付金额开具，发货后自动开票；跨店订单会按店铺分别开具，可在订单详情查看下载。</div>
             </div>
           </div>
 

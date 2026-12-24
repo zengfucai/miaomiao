@@ -6,6 +6,7 @@ import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.common.PrivacyMask;
 import com.miaomiao.finance.service.FinanceService;
+import com.miaomiao.invoice.service.InvoiceService;
 import com.miaomiao.fulfillment.entity.*;
 import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
 import com.miaomiao.order.entity.OrderItem;
@@ -44,6 +45,7 @@ public class FulfillmentService {
     private final ShopAccessService shopAccess;
     private final OrderService orderService;
     private final FinanceService financeService;
+    private final InvoiceService invoiceService;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -192,6 +194,8 @@ public class FulfillmentService {
             }
         }
         recomputeMainStatus(sub.getOrderId(), "MERCHANT", userId, "子订单发货进度更新");
+        // 发货后开具该子订单发票，未发货不提前开票
+        invoiceService.generateForSubOrder(subId);
         return buildSubView(fulfillmentMapper.findSub(subId));
     }
 
