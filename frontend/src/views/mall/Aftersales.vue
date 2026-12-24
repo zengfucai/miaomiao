@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ArrowLeft } from '@element-plus/icons-vue'
-import { aftersaleApi } from '../../api'
+import { aftersaleApi, mallApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmEmpty from '../../components/ui/MmEmpty.vue'
 import MmError from '../../components/ui/MmError.vue'
@@ -19,6 +19,8 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(6)
 const status = ref('')
+const platformConfig = ref({ aftersale: { waitReturnTimeoutDays: 7 } })
+const waitReturnDays = () => Number(platformConfig.value.aftersale?.waitReturnTimeoutDays ?? 7)
 
 const tabs = [
   { label: '全部', value: '' },
@@ -141,7 +143,10 @@ function remainText (row) {
 }
 
 watch(page, load)
-onMounted(load)
+onMounted(() => {
+  mallApi.platformConfig().then((cfg) => { platformConfig.value = cfg }).catch(() => {})
+  load()
+})
 </script>
 
 <template>
@@ -207,7 +212,7 @@ onMounted(load)
           <div v-if="row.platformRemark" class="platform"><span class="lbl">平台处理</span>{{ row.platformRemark }}</div>
           <div v-if="row.returnTrackingNo" class="info"><span class="lbl">我的退货</span>{{ row.returnCarrier }} {{ row.returnTrackingNo }}</div>
           <div v-if="row.exchangeTrackingNo" class="ok"><span class="lbl">换货寄出</span>{{ row.exchangeCarrier }} {{ row.exchangeTrackingNo }}（{{ row.exchangeShippedAt?.replace('T', ' ') }}）</div>
-          <div v-if="row.status === 'WAIT_RETURN'" class="hint">商家已同意，请在 7 天内填写退货物流寄回商品</div>
+          <div v-if="row.status === 'WAIT_RETURN'" class="hint">商家已同意，请在 {{ waitReturnDays() }} 天内填写退货物流寄回商品</div>
           <div v-if="row.status === 'REJECTED'" class="hint warn">如对商家处理结果有异议，可申请平台介入</div>
         </div>
 

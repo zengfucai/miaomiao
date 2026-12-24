@@ -64,12 +64,14 @@ public class ShopService {
         if (shopName.length() < 2) {
             throw new BusinessException("请填写至少 2 个字符的店铺名称");
         }
-        // 幂等防重：同一商家重复提交同名店铺（如超时重试）时返回已创建店铺，不再插入新记录
         Shop existing = shopMapper.findByMerchantAndName(merchant.getId(), shopName);
-        if (existing != null) {
+        // 幂等防重：已开通/被平台暂停或关闭的同名店铺直接返回，不重复插入
+        if (existing != null && !"REJECTED".equals(existing.getStatus())) {
             existing.setReused(true);
             return existing;
         }
+        validateImageUrl("店铺 Logo", req.getLogoUrl());
+        validateImageUrl("店铺横幅", req.getBannerUrl());
         String hit = riskService.sensitiveHit(shopName, req.getAnnouncement(), req.getDescription());
         if (hit != null) {
             riskService.recordException("SHOP_NAME_SENSITIVE", "HIGH", "新建店铺名称触发敏感词",
@@ -78,8 +80,31 @@ public class ShopService {
             throw new BusinessException("店铺名称/公告/简介包含敏感词「" + hit + "」，请修改后再建店");
         }
         Shop sameName = shopMapper.findByShopName(shopName);
-        if (sameName != null) {
+        if (sameName != null && (existing == null || !sameName.getId().equals(existing.getId()))) {
             throw new BusinessException(409, "店铺名称「" + shopName + "」已被使用，请更换店名");
+        }
+        // 被驳回的同名店铺允许商家修改资料后重新开通，不另建重复店铺
+        if (existing != null) {
+            existing.setShopName(shopName);
+            existing.setLogoUrl(blankToNull(req.getLogoUrl()));
+            existing.setBannerUrl(blankToNull(req.getBannerUrl()));
+            existing.setAnnouncement(blankToNull(req.getAnnouncement()));
+            existing.setDescription(blankToNull(req.getDescription()));
+            shopMapper.updateInfo(existing);
+            jdbcTemplate.update("""
+                    UPDATE shop SET status = 'OPEN', reject_reason = NULL, reviewed_by = 0, reviewed_at = NOW(),
+                        auto_review_enabled = 0, observation_started_at = NOW(), violation_count = 0
+                    WHERE id = ?
+                    """, existing.getId());
+            ensureOwner(existing.getId(), userId, merchant.getId());
+            ensureDefaultFreightTemplate(existing.getId());
+            riskService.notifyUser(userId, "店铺已重新开通",
+                    "「" + shopName + "」资料已更新并重新开通，可直接发布商品上架销售。", "SHOP", existing.getId());
+            auditService.record("SHOP_REOPEN", "SHOP", existing.getId(),
+                    "merchantId=" + merchant.getId() + ", shopName=" + shopName + ", from=REJECTED", WebUtils.currentIp());
+            Shop reopened = shopMapper.findById(existing.getId());
+            reopened.setReused(false);
+            return reopened;
         }
 
         Shop shop = new Shop();
@@ -118,6 +143,28 @@ public class ShopService {
                 "merchantId=" + merchant.getId() + ", shopName=" + shopName, WebUtils.currentIp());
 
         return shopMapper.findById(shop.getId());
+    }
+
+    private void ensureOwner(Long shopId, Long userId, Long merchantId) {
+        if (shopStaffMapper.findByShopAndUser(shopId, userId) != null) return;
+        SysRole ownerRole = shopAccess.requireShopRole(ROLE_SHOP_OWNER);
+        ShopStaff owner = new ShopStaff();
+        owner.setShopId(shopId);
+        owner.setUserId(userId);
+        owner.setRoleId(ownerRole.getId());
+        owner.setTitle("店铺负责人");
+        owner.setStatus("ACTIVE");
+        owner.setInvitedBy(userId);
+        shopStaffMapper.insert(owner);
+    }
+
+    private void validateImageUrl(String label, String url) {
+        if (url == null || url.isBlank()) return;
+        String v = url.trim();
+        if (v.contains("[object") || v.length() > 500) throw new BusinessException(label + "地址格式不正确，请重新上传");
+        if (!(v.startsWith("http://") || v.startsWith("https://") || v.startsWith("/api/files/"))) {
+            throw new BusinessException(label + "地址格式不正确，请重新上传");
+        }
     }
 
     private void ensureDefaultFreightTemplate(Long shopId) {
@@ -212,6 +259,8 @@ public class ShopService {
             throw new BusinessException("店铺已关闭，无法修改资料");
         }
         String newName = req.getShopName().trim();
+        validateImageUrl("店铺 Logo", req.getLogoUrl());
+        validateImageUrl("店铺横幅", req.getBannerUrl());
         String hit = riskService.sensitiveHit(newName, req.getAnnouncement(), req.getDescription());
         if (hit != null) {
             throw new BusinessException("店铺名称/公告/简介包含敏感词「" + hit + "」，请修改后再保存");

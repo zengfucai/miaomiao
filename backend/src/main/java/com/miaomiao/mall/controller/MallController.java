@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.config.PlatformConfigService;
 import com.miaomiao.product.entity.ProductSpu;
 import com.miaomiao.product.service.ProductService;
 import com.miaomiao.security.PublicApi;
@@ -34,10 +35,18 @@ public class MallController {
     private final MallPersonalService personalService;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final PlatformConfigService platformConfigService;
     private static final String HOME_CACHE_KEY = "mall:home:v1";
     private static final Set<String> BANNER_LINKS = Set.of(
             "/", "/products", "/products?sort=sales", "/products?sort=new",
             "/coupons", "/wallet", "/orders", "/aftersales", "/account");
+
+    /** 前后端共用的运营阈值；只暴露业务阈值，不暴露内部配置 */
+    @PublicApi
+    @GetMapping("/platform-config")
+    public ApiResponse<Map<String, Object>> platformConfig() {
+        return ApiResponse.ok(platformConfigService.publicThresholds());
+    }
 
     @PublicApi
     @GetMapping("/home")

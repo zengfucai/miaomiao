@@ -47,20 +47,4 @@ public interface PaymentRecordMapper {
     @Update("UPDATE payment_record SET status = 'CANCELLED' WHERE order_id = #{orderId} AND status = 'PENDING'")
     int cancelPendingByOrder(Long orderId);
 
-    String VIEW = """
-            SELECT p.*, o.status AS order_status, COALESCE(u.nickname, u.username) AS buyer_name
-            FROM payment_record p
-            JOIN order_main o ON o.id = p.order_id
-            JOIN sys_user u ON u.id = p.user_id
-            WHERE p.method = 'OFFLINE_TRANSFER'
-            """;
-
-    @Select("<script>" + VIEW +
-            "<if test=\"status != null and status != ''\"> AND p.status = #{status}</if>" +
-            " ORDER BY p.id DESC LIMIT #{limit} OFFSET #{offset}</script>")
-    List<PaymentRecord> listOffline(@Param("status") String status, @Param("offset") int offset, @Param("limit") int limit);
-
-    @Select("<script>SELECT COUNT(*) FROM payment_record p WHERE p.method = 'OFFLINE_TRANSFER'" +
-            "<if test=\"status != null and status != ''\"> AND p.status = #{status}</if></script>")
-    long countOffline(@Param("status") String status);
 }

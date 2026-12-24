@@ -67,6 +67,8 @@ public class MerchantService {
             throw new BusinessException("请填写 2~60 个字符的店铺名称");
         }
         if (shopLogo == null) { throw new BusinessException("请上传店铺 Logo"); }
+        validateImageUrl("营业执照/证件照片", licenseImage);
+        validateImageUrl("店铺 Logo", shopLogo);
 
         // 系统预审：证件号重复、敏感词、店名占用直接拦截并说明原因，不进入人工队列
         Integer duplicate = jdbcTemplate.queryForObject("""
@@ -317,6 +319,16 @@ public class MerchantService {
         }
         auditService.record("MERCHANT_REJECT", "MERCHANT_APPLICATION", applicationId,
                 "reason=" + reason, WebUtils.currentIp());
+    }
+
+    private void validateImageUrl(String label, String url) {
+        String v = url == null ? "" : url.trim();
+        if (v.isEmpty() || v.length() > 500 || v.contains("[object")) {
+            throw new BusinessException(label + "地址格式不正确，请重新上传");
+        }
+        if (!(v.startsWith("http://") || v.startsWith("https://") || v.startsWith("/api/files/"))) {
+            throw new BusinessException(label + "地址格式不正确，请重新上传");
+        }
     }
 
     private String statusLabel(String status) {

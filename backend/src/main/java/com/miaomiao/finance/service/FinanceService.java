@@ -3,6 +3,7 @@ package com.miaomiao.finance.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.config.PlatformConfigService;
 import com.miaomiao.finance.entity.*;
 import com.miaomiao.finance.mapper.FinanceMapper;
 import com.miaomiao.order.entity.OrderItem;
@@ -37,6 +38,7 @@ public class FinanceService {
 
     private final FinanceMapper mapper;
     private final JdbcTemplate jdbcTemplate;
+    private final PlatformConfigService platformConfigService;
     private final ShopMapper shopMapper;
     private final ShopAccessService shopAccess;
     private final ObjectMapper objectMapper;
@@ -545,9 +547,11 @@ public class FinanceService {
                 && accountName.equals(account.getPayoutAccountName())
                 && bankName.equals(account.getPayoutBankName())
                 && accountNo.equals(account.getPayoutAccountNo());
+        int oldShopDays = platformConfigService.getInt(PlatformConfigService.FINANCE_WITHDRAWAL_OLD_SHOP_DAYS, 30);
+        BigDecimal autoApproveLimit = platformConfigService.getDecimal(PlatformConfigService.FINANCE_WITHDRAWAL_AUTO_APPROVE_LIMIT, "500");
         boolean oldShop = shop.getCreatedAt() != null
-                && shop.getCreatedAt().isBefore(LocalDateTime.now().minusDays(30));
-        boolean autoApprove = sameAsDefault && oldShop && amount.compareTo(new BigDecimal("500")) <= 0;
+                && shop.getCreatedAt().isBefore(LocalDateTime.now().minusDays(oldShopDays));
+        boolean autoApprove = sameAsDefault && oldShop && amount.compareTo(autoApproveLimit) <= 0;
         String riskReason = null;
         if (!hasDefault) {
             // 首次提现不落默认账户，必须审核+打款完成后才生效，防冒用
@@ -555,9 +559,9 @@ public class FinanceService {
         } else if (!sameAsDefault) {
             riskReason = "收款账户与默认账户不一致，需人工复核";
         } else if (!oldShop) {
-            riskReason = "开店未满 30 天，提现需人工审核";
-        } else if (amount.compareTo(new BigDecimal("500")) > 0) {
-            riskReason = "单笔超过 500 元，需人工审核";
+            riskReason = "开店未满 " + oldShopDays + " 天，提现需人工审核";
+        } else if (amount.compareTo(autoApproveLimit) > 0) {
+            riskReason = "单笔超过 " + autoApproveLimit.stripTrailingZeros().toPlainString() + " 元，需人工审核";
         }
 
         WithdrawalRequest w = new WithdrawalRequest();
@@ -610,9 +614,10 @@ public class FinanceService {
             } catch (Exception e) {
                 throw new BusinessException("自动提现门槛格式不正确");
             }
-            if (enabled && (threshold.compareTo(new BigDecimal("100")) < 0
+            BigDecimal autoMin = platformConfigService.getDecimal(PlatformConfigService.FINANCE_AUTO_WITHDRAW_MIN, "100");
+            if (enabled && (threshold.compareTo(autoMin) < 0
                     || threshold.compareTo(new BigDecimal("1000000")) > 0)) {
-                throw new BusinessException("自动提现门槛需在 100 ~ 1,000,000 元之间");
+                throw new BusinessException("自动提现门槛需在 " + autoMin.stripTrailingZeros().toPlainString() + " ~ 1,000,000 元之间");
             }
         }
         String accountName = trim(body.get("payoutAccountName"));
@@ -647,6 +652,38 @@ public class FinanceService {
         return payoutSettings(userId, shopId);
     }
 
+    /**
+     * 平台人工核对后改默认收款账户。商家端只能在提现申请里提交换账户，不能直接改默认。
+     */
+    @Transactional
+    public Map<String, Object> adminUpdatePayoutAccount(Long adminId, Long shopId, Map<String, Object> body) {
+        if (shopMapper.findById(shopId) == null) throw new BusinessException(404, "店铺不存在");
+        MerchantAccount account = mapper.lockAccount(shopId);
+        if (account == null) throw new BusinessException(409, "商家账户不存在");
+        String name = body == null || body.get("accountName") == null ? "" : String.valueOf(body.get("accountName")).trim();
+        String bank = body == null || body.get("bankName") == null ? "" : String.valueOf(body.get("bankName")).trim();
+        String no = body == null || body.get("accountNo") == null ? "" : String.valueOf(body.get("accountNo")).trim().replace(" ", "");
+        if (name.length() < 2 || name.length() > 60) throw new BusinessException("收款人姓名需 2~60 个字符");
+        if (bank.length() < 2 || bank.length() > 100) throw new BusinessException("开户行需 2~100 个字符");
+        if (no.length() < 4 || no.length() > 60) throw new BusinessException("收款账号需 4~60 个字符");
+        String before = String.valueOf(account.getPayoutAccountName()) + "/" + account.getPayoutBankName() + "/" + maskAccountNo(account.getPayoutAccountNo());
+        jdbcTemplate.update("""
+                UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
+                WHERE id = ?
+                """, name, bank, no, account.getId());
+        jdbcTemplate.update("""
+                INSERT INTO audit_log(operator_id, action, target_type, target_id, detail)
+                VALUES(?, 'PAYOUT_ACCOUNT_UPDATE', 'SHOP', ?, ?)
+                """, adminId, String.valueOf(shopId), "人工核对后修改默认收款账户：" + before + " -> " + name + "/" + bank + "/" + maskAccountNo(no));
+        return adminAccountSummary(shopId);
+    }
+
+    private String maskAccountNo(String no) {
+        if (no == null || no.isBlank()) return "";
+        String v = no.trim();
+        return v.length() <= 4 ? "****" : "****" + v.substring(v.length() - 4);
+    }
+
     /** 第一步：审核提现申请，只标记为待打款，不动资金、不标记已打款 */
     @Transactional
     public Map<String, Object> approveWithdrawal(Long adminId, Long id) {
@@ -661,7 +698,16 @@ public class FinanceService {
         if (mapper.markWithdrawalReviewed(id, adminId, LocalDateTime.now()) != 1) {
             throw new BusinessException(409, "提现申请状态已变更，请刷新重试");
         }
-        logWithdrawalAudit(adminId, id, "WITHDRAWAL_APPROVE", "提现审核通过，进入打款队列");
+        // 人工审核通过后才把本次收款账户落为默认账户；首笔提现与换账户都必须经过这一步
+        MerchantAccount account = mapper.lockAccount(w.getShopId());
+        if (account != null && !java.util.Objects.equals(account.getPayoutAccountNo(), w.getAccountNo())) {
+            jdbcTemplate.update("""
+                    UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
+                    WHERE id = ?
+                    """, w.getAccountName(), w.getBankName(), w.getAccountNo(), account.getId());
+        }
+        logWithdrawalAudit(adminId, id, "WITHDRAWAL_APPROVE",
+                "提现审核通过，进入打款队列；收款账户经人工核对后设为默认");
         return findWithdrawalView(id);
     }
 
@@ -694,11 +740,6 @@ public class FinanceService {
         BigDecimal newFrozen = frozen.subtract(amount);
         BigDecimal totalWithdrawn = nz(account.getTotalWithdrawn()).add(amount);
         mapper.updateAccount(account.getId(), available, newFrozen, nz(account.getTotalIncome()), totalWithdrawn);
-        // 打款完成后才把本次账户落为默认账户
-        jdbcTemplate.update("""
-                UPDATE merchant_account SET payout_account_name = ?, payout_bank_name = ?, payout_account_no = ?
-                WHERE id = ?
-                """, w.getAccountName(), w.getBankName(), w.getAccountNo(), account.getId());
         insertLedger(w.getShopId(), "WITHDRAW_PAID", amount, ZERO, amount.negate(), available, newFrozen,
                 "WITHDRAWAL", w.getId(), w.getWithdrawalNo(), "PLATFORM", adminId,
                 "财务确认打款完成，凭证号：" + v);

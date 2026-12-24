@@ -4,6 +4,7 @@ import com.miaomiao.audit.service.AuditService;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.common.WebUtils;
+import com.miaomiao.config.PlatformConfigService;
 import com.miaomiao.operation.service.OperationService;
 import com.miaomiao.user.entity.SysUser;
 import com.miaomiao.user.mapper.RoleMapper;
@@ -40,8 +41,6 @@ import java.util.concurrent.ThreadLocalRandom;
 public class WalletService {
 
     public static final BigDecimal MAX_RECHARGE_AMOUNT = new BigDecimal("50000.00");
-    /** 大额充值阈值：达到该金额需超级管理员二次确认 */
-    public static final BigDecimal LARGE_RECHARGE_THRESHOLD = new BigDecimal("500.00");
     /** 同一用户最多同时持有的待转账/待审核充值单数量 */
     public static final int MAX_ACTIVE_RECHARGES_PER_USER = 3;
     /** 待转账充值单超过 24 小时未提交转账，查询时自动判定过期取消 */
@@ -58,6 +57,7 @@ public class WalletService {
     private final UserMapper userMapper;
     private final BCryptPasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
+    private final PlatformConfigService platformConfigService;
 
     // ==================================================================
     // 用户端：钱包概览 / 流水 / 充值
@@ -269,12 +269,12 @@ public class WalletService {
         }
         BigDecimal requested = order.getAmount() == null ? BigDecimal.ZERO : order.getAmount();
         BigDecimal transfer = order.getTransferAmount() == null ? BigDecimal.ZERO : order.getTransferAmount();
-        boolean large = requested.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0
-                || transfer.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0
-                || amt.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0;
+        boolean large = requested.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0
+                || transfer.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0
+                || amt.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0;
         boolean superAdmin = isSuperAdmin(adminId);
         if (large && !Boolean.TRUE.equals(confirmLarge)) {
-            throw new BusinessException(409, "大额充值（≥¥" + LARGE_RECHARGE_THRESHOLD.toPlainString() + "）需二次确认后才能审核");
+            throw new BusinessException(409, "大额充值（≥¥" + platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00").toPlainString() + "）需二次确认后才能审核");
         }
         String remark = reviewRemark == null ? null : reviewRemark.trim();
         if (remark != null && remark.length() > 200) remark = remark.substring(0, 200);
@@ -370,14 +370,14 @@ public class WalletService {
                 if (batchOrder != null) {
                     BigDecimal req = batchOrder.getAmount() == null ? BigDecimal.ZERO : batchOrder.getAmount();
                     BigDecimal tr = batchOrder.getTransferAmount() == null ? BigDecimal.ZERO : batchOrder.getTransferAmount();
-                    if (req.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0 || tr.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0) {
+                    if (req.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0 || tr.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0) {
                         throw new BusinessException("大额充值单需单独首审+终审，不能批量审核");
                     }
                 }
                 BigDecimal amount = null;
                 if (item.get("approvedAmount") != null && !item.get("approvedAmount").toString().isBlank()) {
                     amount = new BigDecimal(item.get("approvedAmount").toString());
-                    if (amount.compareTo(LARGE_RECHARGE_THRESHOLD) >= 0) {
+                    if (amount.compareTo(platformConfigService.getDecimal(PlatformConfigService.WALLET_LARGE_RECHARGE_THRESHOLD, "500.00")) >= 0) {
                         throw new BusinessException("批准金额达到大额线，需单独首审+终审，不能批量审核");
                     }
                 }

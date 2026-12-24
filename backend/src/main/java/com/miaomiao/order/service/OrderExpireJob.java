@@ -10,7 +10,6 @@ import java.util.List;
 
 /**
  * 订单支付超时关闭任务（每 60 秒一次）：取消超时未支付的订单并释放库存预占。
- * 线下转账审核中的订单（PAYMENT_REVIEW）不会被此处关闭。
  */
 @Slf4j
 @Component

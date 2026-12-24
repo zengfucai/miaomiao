@@ -100,6 +100,23 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
                 INSERT IGNORE INTO system_config(config_key, config_value, description)
                 VALUES('finance.gmv_include_freight', 'false', 'GMV 是否含运费：false=货款口径，true=含运费')
                 """);
+        // 运营阈值唯一来源：后台改 system_config 后 30 秒内生效；前端通过 /api/mall/platform-config 读取同一份口径
+        jdbc.execute("""
+                INSERT IGNORE INTO system_config(config_key, config_value, description) VALUES
+                ('product.auto_review_min_approved', '3', '新商家实体商品转全自动前需人工通过的件数'),
+                ('product.auto_review_observation_days', '7', '新商家观察期天数，观察期内实体商品人工复核'),
+                ('product.manual_review_max_price', '2000', '超过该价格的商品拦截并转人工复核'),
+                ('product.hard_max_price', '20000', '商品销售价平台硬上限'),
+                ('aftersale.merchant_timeout_hours', '48', '商家售后超时转平台小时数'),
+                ('aftersale.platform_timeout_hours', '48', '平台售后超时自动裁决小时数'),
+                ('aftersale.return_timeout_hours', '48', '退货签收后商家超时自动退款小时数'),
+                ('aftersale.wait_return_timeout_days', '7', '买家待寄回超时关闭天数'),
+                ('aftersale.auto_refund_limit', '20', '已发货小额仅退款自动通过上限（元）'),
+                ('finance.withdrawal_auto_approve_limit', '500', '老店默认账户单笔自动通过提现上限（元）'),
+                ('finance.withdrawal_old_shop_days', '30', '开店满多少天后提现可走自动通过'),
+                ('finance.auto_withdraw_min', '100', '商家自动提现最低门槛（元）'),
+                ('wallet.large_recharge_threshold', '500', '大额充值首审+终审阈值（元）')
+                """);
         addColumnIfMissing("merchant_account", "auto_withdraw_enabled", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '余额满额自动提现开关'");
         addColumnIfMissing("merchant_account", "auto_withdraw_threshold", "DECIMAL(14,2) NULL COMMENT '自动提现触发余额'");
         addColumnIfMissing("withdrawal_request", "auto_approved", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '系统自动通过'");

@@ -59,7 +59,6 @@ const statusMap = {
 
 const orderStatusMap = {
   PENDING_PAYMENT: '待支付',
-  PAYMENT_REVIEW: '支付审核中',
   PAID: '待发货',
   SHIPPED: '已发货',
   COMPLETED: '已完成',

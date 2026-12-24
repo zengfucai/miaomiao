@@ -112,6 +112,12 @@ public class AdminFinanceController {
         return ApiResponse.ok(financeService.adminAccountSummary(shopId));
     }
 
+    @PutMapping("/accounts/{shopId}/payout-account")
+    public ApiResponse<Map<String, Object>> updatePayoutAccount(@PathVariable Long shopId,
+                                                                 @RequestBody Map<String, Object> body) {
+        return ApiResponse.ok(financeService.adminUpdatePayoutAccount(AuthContext.currentUserId(), shopId, body));
+    }
+
     // ---------------- 对账 ----------------
 
     @PostMapping("/reconciliations/generate")

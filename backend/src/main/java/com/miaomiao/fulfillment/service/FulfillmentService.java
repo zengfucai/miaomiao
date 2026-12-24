@@ -392,7 +392,7 @@ public class FulfillmentService {
         OrderMain order = orderMainMapper.findByIdForUpdate(orderId);
         if (order == null) return;
         String old = order.getStatus();
-        if ("PENDING_PAYMENT".equals(old) || "PAYMENT_REVIEW".equals(old) || "CANCELLED".equals(old)) return;
+        if ("PENDING_PAYMENT".equals(old) || "CANCELLED".equals(old)) return;
         List<OrderSub> subs = orderSubMapper.listByOrderId(orderId);
         if (subs.isEmpty()) return;
         boolean allCompletedOrRefunded = true, allShippedDone = true, hasCompleted = false, hasShipped = false;
@@ -643,7 +643,6 @@ public class FulfillmentService {
         if (status == null) return "";
         return switch (status) {
             case "PENDING_PAYMENT" -> "待支付";
-            case "PAYMENT_REVIEW" -> "线下转账审核中";
             case "PAID" -> "待发货";
             case "SHIPPED" -> "已发货";
             case "COMPLETED" -> "已完成";

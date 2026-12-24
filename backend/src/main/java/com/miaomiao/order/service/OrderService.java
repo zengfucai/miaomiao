@@ -338,9 +338,6 @@ public class OrderService {
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BusinessException(404, "订单不存在");
         }
-        if ("PAYMENT_REVIEW".equals(order.getStatus())) {
-            throw new BusinessException("线下转账审核中，暂不能取消；如需取消请联系平台客服");
-        }
         if (!"PENDING_PAYMENT".equals(order.getStatus())) {
             throw new BusinessException("当前订单状态不可取消");
         }
@@ -992,7 +989,6 @@ public class OrderService {
             pm.put("paymentNo", p.getPaymentNo());
             pm.put("method", p.getMethod());
             pm.put("methodText", switch (p.getMethod() == null ? "" : p.getMethod()) {
-                case "OFFLINE_TRANSFER" -> "线下转账";
                 case "WALLET" -> "喵币支付";
                 case "WECHAT" -> "微信支付";
                 case "ALIPAY" -> "支付宝支付";
@@ -1077,8 +1073,7 @@ public class OrderService {
         m.put("paymentMethod", o.getPaymentMethod());
         m.put("paymentMethodText", o.getPaymentMethod() == null ? null
                 : switch (o.getPaymentMethod()) {
-                    case "OFFLINE_TRANSFER" -> "线下转账";
-                    case "WALLET" -> "喵币支付";
+                        case "WALLET" -> "喵币支付";
                     case "WECHAT" -> "微信支付";
                     case "ALIPAY" -> "支付宝支付";
                     default -> "喵币钱包";
@@ -1186,7 +1181,6 @@ private String withRegion(String region, String address) {
         if (status == null) return "";
         return switch (status) {
             case "PENDING_PAYMENT" -> "待支付";
-            case "PAYMENT_REVIEW" -> "线下转账审核中";
             case "PAID" -> "已支付";
             case "SHIPPED" -> "已发货";
             case "COMPLETED" -> "已完成";
@@ -1199,7 +1193,6 @@ private String withRegion(String region, String address) {
     public static String subStatusText(String status) {
         return switch (status) {
             case "PENDING_PAYMENT" -> "待支付";
-            case "PAYMENT_REVIEW" -> "线下转账审核中";
             case "PAID" -> "待发货";
             case "SHIPPED" -> "已发货";
             case "COMPLETED" -> "已完成";

@@ -3,7 +3,9 @@ package com.miaomiao.file.controller;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.fulfillment.service.FulfillmentService;
+import com.miaomiao.security.AuthContext;
 import com.miaomiao.security.PublicApi;
+import com.miaomiao.shop.service.ShopAccessService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -36,15 +38,21 @@ import java.util.regex.Pattern;
 public class FileController {
 
     private static final long MAX_SIZE = 5L * 1024 * 1024;
+    private static final long MAX_DIGITAL_SIZE = 50L * 1024 * 1024;
     private static final Pattern SAFE_NAME = Pattern.compile("^[a-f0-9-]{36}\\.(jpg|png|gif|webp)$");
+    private static final java.util.Set<String> DIGITAL_EXTENSIONS = java.util.Set.of(
+            "pdf", "zip", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "mp4", "mp3", "jpg", "png");
 
     private final Path uploadDir;
     private final FulfillmentService fulfillmentService;
+    private final ShopAccessService shopAccess;
 
     public FileController(@Value("${miaomiao.upload.dir:/var/lib/miaomiao/uploads}") String uploadDir,
-                          FulfillmentService fulfillmentService) {
+                          FulfillmentService fulfillmentService,
+                          ShopAccessService shopAccess) {
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
         this.fulfillmentService = fulfillmentService;
+        this.shopAccess = shopAccess;
     }
 
     @PostMapping("/images")
@@ -78,6 +86,39 @@ public class FileController {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("url", "/api/files/images/" + filename);
         res.put("name", filename);
+        res.put("size", file.getSize());
+        return ApiResponse.ok(res);
+    }
+
+    /** 商家上传数字文件，存入私有目录；数据库只保存 storageKey，不暴露公开地址 */
+    @PostMapping("/digital")
+    public ApiResponse<Map<String, Object>> uploadDigitalFile(@RequestParam("file") MultipartFile file,
+                                                               @RequestParam Long shopId) {
+        shopAccess.requireShopPermission(AuthContext.currentUserId(), shopId, "shop:product:manage");
+        if (file == null || file.isEmpty()) throw new BusinessException("请选择要上传的数字文件");
+        if (file.getSize() > MAX_DIGITAL_SIZE) throw new BusinessException("数字文件大小不能超过 50MB");
+        String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String safeOriginal = Paths.get(original).getFileName().toString();
+        int dot = safeOriginal.lastIndexOf('.');
+        String ext = dot < 0 ? "" : safeOriginal.substring(dot + 1).toLowerCase();
+        if (!DIGITAL_EXTENSIONS.contains(ext)) {
+            throw new BusinessException("仅支持 PDF、ZIP、TXT、Office 文档、CSV、MP4、MP3、JPG、PNG 文件");
+        }
+        String storageKey = shopId + "/" + UUID.randomUUID() + "." + ext;
+        Path dir = uploadDir.resolve("private").resolve(String.valueOf(shopId)).normalize();
+        Path target = dir.resolve(storageKey.substring(storageKey.indexOf('/') + 1)).normalize();
+        if (!target.startsWith(uploadDir.resolve("private"))) throw new BusinessException("文件路径不合法");
+        try {
+            Files.createDirectories(dir);
+            try (var in = file.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new BusinessException(500, "数字文件保存失败，请稍后重试");
+        }
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("storageKey", storageKey);
+        res.put("name", safeOriginal);
         res.put("size", file.getSize());
         return ApiResponse.ok(res);
     }

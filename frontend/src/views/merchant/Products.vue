@@ -10,6 +10,7 @@ import {
   inventoryApi,
   cardApi,
   fileApi,
+  mallApi,
   appealApi
 } from '../../api'
 import { resolveFileUrl } from '../../config'
@@ -132,6 +133,29 @@ const form = reactive({
   specDefs: [],
   skus: []
 })
+const platformConfig = ref({ product: { autoReviewMinApproved: 3, autoReviewObservationDays: 7, manualReviewMaxPrice: 2000 } })
+const digitalUploading = ref(false)
+const publishTip = computed(() => {
+  const p = platformConfig.value.product || {}
+  return `发布即上架：通过机器审核后立即开卖，无需再点“上架”。新商家前 ${p.autoReviewMinApproved ?? 3} 件实体商品同步进入平台抽检，不影响销售；虚拟商品（卡密/兑换码/会员/数字文件）首件、敏感类目、¥${p.manualReviewMaxPrice ?? 2000} 以上高价商品需人工复核，复核期间暂不可售，商品列表会标注具体原因。`
+})
+const digitalFileName = computed(() => {
+  const key = String(form.virtualFileUrl || '')
+  return key ? key.substring(key.lastIndexOf('/') + 1) : ''
+})
+async function uploadDigitalFile (uploadFile) {
+  if (!uploadFile?.file) return
+  digitalUploading.value = true
+  try {
+    const res = await fileApi.uploadDigitalFile(uploadFile.file, shopId.value)
+    form.virtualFileUrl = res.storageKey
+    ElMessage.success('数字文件已上传，保存商品后买家只能从订单鉴权下载')
+  } catch (e) {
+    ElMessage.error(e?.message || '数字文件上传失败，请重试')
+  } finally {
+    digitalUploading.value = false
+  }
+}
 
 async function onBrandChange (val) {
   if (typeof val !== 'string' || !val.trim()) return
@@ -680,6 +704,7 @@ async function voidCard (card) {
 }
 
 onMounted(async () => {
+  mallApi.platformConfig().then((cfg) => { platformConfig.value = cfg }).catch(() => {})
   await loadMeta()
   await load()
   window.addEventListener('focus', refreshOnFocus)
@@ -736,7 +761,7 @@ onUnmounted(() => {
         class="stock-alert"
         type="info"
         :closable="false"
-        title="发布即上架：通过机器审核后立即开卖，无需再点“上架”。新商家前 3 件实体商品同步进入平台抽检，不影响销售；虚拟商品（卡密/兑换码/会员/数字文件）首件、敏感类目、高价商品需人工复核，复核期间暂不可售，商品列表会标注具体原因。"
+        :title="publishTip"
       />
 
       <el-alert
@@ -939,8 +964,17 @@ onUnmounted(() => {
               </el-form-item>
             </el-col>
           </el-row>
-          <el-form-item v-if="form.virtualDeliveryType === 'DIGITAL_FILE'" label="文件标识">
-            <el-input v-model="form.virtualFileUrl" placeholder="私有存储 key，例如 course/lesson1.pdf；买家只能从订单鉴权下载" />
+          <el-form-item v-if="form.virtualDeliveryType === 'DIGITAL_FILE'" label="数字文件">
+            <div style="width: 100%">
+              <el-upload :show-file-list="false" :http-request="uploadDigitalFile" :disabled="digitalUploading">
+                <el-button :loading="digitalUploading">选择文件上传</el-button>
+              </el-upload>
+              <div v-if="form.virtualFileUrl" class="muted-text" style="margin-top: 6px">
+                已上传：{{ digitalFileName }}
+                <el-button link type="danger" @click="form.virtualFileUrl = ''">移除</el-button>
+              </div>
+              <div class="muted-text" style="margin-top: 4px">支持 PDF/ZIP/TXT/Office/CSV/MP4/MP3/JPG/PNG，最大 50MB；文件存私有目录，买家只能从订单鉴权下载。</div>
+            </div>
           </el-form-item>
           <el-form-item v-if="form.virtualDeliveryType === 'MEMBERSHIP'" label="会员有效天数">
             <el-input-number v-model="form.membershipDays" :min="1" :max="3650" />

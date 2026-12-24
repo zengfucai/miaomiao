@@ -8,6 +8,7 @@ import com.miaomiao.aftersale.entity.RefundRecord;
 import com.miaomiao.aftersale.mapper.AftersaleMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
+import com.miaomiao.config.PlatformConfigService;
 import com.miaomiao.finance.service.FinanceService;
 import com.miaomiao.fulfillment.entity.OrderVirtualDelivery;
 import com.miaomiao.fulfillment.mapper.FulfillmentMapper;
@@ -53,11 +54,6 @@ public class AftersaleService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Set<String> ELIGIBLE_SUB_STATUS = Set.of("PAID", "SHIPPED", "COMPLETED");
     private static final Set<String> ACTIVE_STATUS = Set.of("PENDING", "WAIT_RETURN", "RETURNED", "REJECTED", "PLATFORM");
-    /** 售后处理时限：商家 48 小时未处理转平台，平台 24 小时未裁决自动退款，退货签收 48 小时自动退款 */
-    private static final int MERCHANT_TIMEOUT_HOURS = 48;
-    private static final int PLATFORM_TIMEOUT_HOURS = 48;
-    private static final int RETURN_TIMEOUT_HOURS = 48;
-    private static final BigDecimal AUTO_REFUND_LIMIT = new BigDecimal("20");
 
     private final AftersaleMapper mapper;
     private final FulfillmentMapper fulfillmentMapper;
@@ -73,6 +69,7 @@ public class AftersaleService {
     private final OperationService operationService;
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final PlatformConfigService platformConfigService;
 
     // ==================================================================
     // 买家端
@@ -184,10 +181,10 @@ public class AftersaleService {
         // 未发货仅退款：系统直接退，不等商家点同意
         boolean notShipped = nz(item.getShippedQuantity()) == 0 && "PAID".equals(sub.getStatus());
         boolean smallShippedRefund = !notShipped && "REFUND_ONLY".equals(type)
-                && refundAmount.compareTo(AUTO_REFUND_LIMIT) <= 0 && creditNormal(userId);
+                && refundAmount.compareTo(platformConfigService.getDecimal(PlatformConfigService.AFTERSALE_AUTO_REFUND_LIMIT, "20")) <= 0 && creditNormal(userId);
         if ("REFUND_ONLY".equals(type) && (notShipped || smallShippedRefund)) {
             String why = notShipped ? "系统自动退款：商品未发货，无需商家同意"
-                    : "系统自动退款：已发货小额仅退款（≤" + AUTO_REFUND_LIMIT.toPlainString() + " 元）且买家信用正常";
+                    : "系统自动退款：已发货小额仅退款（≤" + platformConfigService.getDecimal(PlatformConfigService.AFTERSALE_AUTO_REFUND_LIMIT, "20").toPlainString() + " 元）且买家信用正常";
             if (mapper.markRefunded(a.getId(), LocalDateTime.now()) == 1) {
                 log(a.getId(), "PENDING", "REFUNDED", "SYSTEM", 0L, why);
                 doRefundEffects(a, "SYSTEM", 0L, "REFUND_ONLY", why);
@@ -586,12 +583,12 @@ public class AftersaleService {
         m.put("updatedAt", a.getUpdatedAt());
         if (a.getCreatedAt() != null) {
             LocalDateTime now = LocalDateTime.now();
-            LocalDateTime merchantDeadline = a.getCreatedAt().plusHours(MERCHANT_TIMEOUT_HOURS);
+            LocalDateTime merchantDeadline = a.getCreatedAt().plusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_MERCHANT_TIMEOUT_HOURS, 48));
             LocalDateTime platformBase = a.getPlatformTime() != null ? a.getPlatformTime() : merchantDeadline;
-            LocalDateTime platformDeadline = platformBase.plusHours(PLATFORM_TIMEOUT_HOURS);
-            m.put("timeoutHours", MERCHANT_TIMEOUT_HOURS);
-            m.put("merchantTimeoutHours", MERCHANT_TIMEOUT_HOURS);
-            m.put("platformTimeoutHours", PLATFORM_TIMEOUT_HOURS);
+            LocalDateTime platformDeadline = platformBase.plusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48));
+            m.put("timeoutHours", platformConfigService.getInt(PlatformConfigService.AFTERSALE_MERCHANT_TIMEOUT_HOURS, 48));
+            m.put("merchantTimeoutHours", platformConfigService.getInt(PlatformConfigService.AFTERSALE_MERCHANT_TIMEOUT_HOURS, 48));
+            m.put("platformTimeoutHours", platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48));
             m.put("merchantDeadline", merchantDeadline);
             m.put("platformDeadline", platformDeadline);
             m.put("timedOut", "PENDING".equals(a.getStatus()) && merchantDeadline.isBefore(now));
@@ -684,22 +681,22 @@ public class AftersaleService {
         }
     }
 
-    /** 售后超时自动处理：商家 48h 转平台、平台 48h 自动裁决、退货寄出后 48h 自动处理、驳回/待退货超时自动关闭；查询列表时也会即时判定 */
+    /** 售后超时自动处理：各环节时限读系统配置；查询列表时也会即时判定 */
     @Scheduled(fixedDelay = 300_000, initialDelay = 30_000)
     @Transactional
     public void autoHandleTimeout() {
         LocalDateTime now = LocalDateTime.now();
         List<Long> pendingIds = jdbcTemplate.queryForList("""
                 SELECT id FROM aftersale WHERE status = 'PENDING' AND created_at < ?
-                """, Long.class, now.minusHours(MERCHANT_TIMEOUT_HOURS));
+                """, Long.class, now.minusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_MERCHANT_TIMEOUT_HOURS, 48)));
         for (Long id : pendingIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"PENDING".equals(a.getStatus())) continue;
             if (mapper.merchantTimeoutToPlatform(id, "商家超时未处理，系统自动转平台介入", now) == 1) {
                 log(id, "PENDING", "PLATFORM", "SYSTEM", 0L,
-                        "商家超过 " + MERCHANT_TIMEOUT_HOURS + " 小时未处理，系统自动转平台裁决");
+                        "商家超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_MERCHANT_TIMEOUT_HOURS, 48) + " 小时未处理，系统自动转平台裁决");
                 notifyShop(a.getShopId(), "售后超时已转平台",
-                        "售后单 " + a.getAfterSaleNo() + " 超过 " + MERCHANT_TIMEOUT_HOURS + " 小时未处理，已自动转平台介入。",
+                        "售后单 " + a.getAfterSaleNo() + " 超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_MERCHANT_TIMEOUT_HOURS, 48) + " 小时未处理，已自动转平台介入。",
                         "AFTERSALE", id);
                 notifyUser(a.getUserId(), "售后已转平台介入",
                         "商家超时未处理，平台已接手售后单 " + a.getAfterSaleNo() + "。", "AFTERSALE", id);
@@ -708,11 +705,11 @@ public class AftersaleService {
         List<Long> platformIds = jdbcTemplate.queryForList("""
                 SELECT id FROM aftersale WHERE status = 'PLATFORM' AND platform_time IS NOT NULL
                   AND platform_time < ?
-                """, Long.class, now.minusHours(PLATFORM_TIMEOUT_HOURS));
+                """, Long.class, now.minusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48)));
         for (Long id : platformIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"PLATFORM".equals(a.getStatus())) continue;
-            String why = "平台超过 " + PLATFORM_TIMEOUT_HOURS + " 小时未裁决，系统自动支持买家";
+            String why = "平台超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48) + " 小时未裁决，系统自动支持买家";
             if ("EXCHANGE".equals(a.getType())) {
                 String exchangeWhy = why + "换货，请按商家地址寄回商品";
                 if (mapper.platformResolve(id, "WAIT_RETURN", "APPROVE", exchangeWhy, 0L, now) == 1) {
@@ -733,45 +730,47 @@ public class AftersaleService {
                 SELECT id FROM aftersale
                 WHERE status = 'RETURNED' AND type = 'RETURN_REFUND'
                   AND return_shipped_at IS NOT NULL AND return_shipped_at < ?
-                """, Long.class, now.minusHours(RETURN_TIMEOUT_HOURS));
+                """, Long.class, now.minusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_RETURN_TIMEOUT_HOURS, 48)));
         for (Long id : returnedIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"RETURNED".equals(a.getStatus())) continue;
-            String why = "退货寄出后超过 " + RETURN_TIMEOUT_HOURS + " 小时商家未处理，系统自动退款";
+            String why = "退货寄出后超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_RETURN_TIMEOUT_HOURS, 48) + " 小时商家未处理，系统自动退款";
             if (mapper.markRefunded(id, now) == 1) {
                 log(id, "RETURNED", "REFUNDED", "SYSTEM", 0L, why);
                 doRefundEffects(a, "SYSTEM", 0L, "RETURN_REFUND", "退货签收超时自动退款");
                 notifyUser(a.getUserId(), "退货超时已自动退款", "售后单 " + a.getAfterSaleNo() + " 已自动退款。", "AFTERSALE", id);
                 notifyShop(a.getShopId(), "退货超时已自动退款",
-                        "售后单 " + a.getAfterSaleNo() + " 退货寄出后超过 " + RETURN_TIMEOUT_HOURS + " 小时未处理，系统已自动退款。",
+                        "售后单 " + a.getAfterSaleNo() + " 退货寄出后超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_RETURN_TIMEOUT_HOURS, 48) + " 小时未处理，系统已自动退款。",
                         "AFTERSALE", id);
             }
         }
-        // 商家已驳回超过 48h 买家未申请平台介入，自动关闭；待退货超过 7 天未寄出，自动关闭
+        // 商家驳回后买家未在配置时限内申请平台介入自动关闭；待退货超过配置天数未寄出自动关闭
         List<Long> rejectedIds = jdbcTemplate.queryForList(
                 "SELECT id FROM aftersale WHERE status = 'REJECTED' AND updated_at < ?",
-                Long.class, now.minusHours(48));
+                Long.class, now.minusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48)));
         for (Long id : rejectedIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"REJECTED".equals(a.getStatus())) continue;
-            if (mapper.closeByTimeout(id, "REJECTED", now.minusHours(48),
-                    "商家驳回后超过 48 小时买家未申请平台介入，系统自动关闭") == 1) {
+            if (mapper.closeByTimeout(id, "REJECTED", now.minusHours(platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48)),
+                    "商家驳回后超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48) + " 小时买家未申请平台介入，系统自动关闭") == 1) {
                 log(id, "REJECTED", "CANCELLED", "SYSTEM", 0L, "驳回后超时自动关闭");
                 notifyUser(a.getUserId(), "售后已自动关闭",
-                        "售后单 " + a.getAfterSaleNo() + " 商家驳回后 48 小时内未申请平台介入，已自动关闭。", "AFTERSALE", id);
+                        "售后单 " + a.getAfterSaleNo() + " 商家驳回后 "
+                                + platformConfigService.getInt(PlatformConfigService.AFTERSALE_PLATFORM_TIMEOUT_HOURS, 48)
+                                + " 小时内未申请平台介入，已自动关闭。", "AFTERSALE", id);
             }
         }
         List<Long> waitReturnIds = jdbcTemplate.queryForList(
                 "SELECT id FROM aftersale WHERE status = 'WAIT_RETURN' AND updated_at < ?",
-                Long.class, now.minusDays(7));
+                Long.class, now.minusDays(platformConfigService.getInt(PlatformConfigService.AFTERSALE_WAIT_RETURN_TIMEOUT_DAYS, 7)));
         for (Long id : waitReturnIds) {
             AfterSale a = mapper.lockById(id);
             if (a == null || !"WAIT_RETURN".equals(a.getStatus())) continue;
-            if (mapper.closeByTimeout(id, "WAIT_RETURN", now.minusDays(7),
-                    "待买家退货超过 7 天未寄出，系统自动关闭") == 1) {
+            if (mapper.closeByTimeout(id, "WAIT_RETURN", now.minusDays(platformConfigService.getInt(PlatformConfigService.AFTERSALE_WAIT_RETURN_TIMEOUT_DAYS, 7)),
+                    "待买家退货超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_WAIT_RETURN_TIMEOUT_DAYS, 7) + " 天未寄出，系统自动关闭") == 1) {
                 log(id, "WAIT_RETURN", "CANCELLED", "SYSTEM", 0L, "待退货超时自动关闭");
                 notifyUser(a.getUserId(), "售后已自动关闭",
-                        "售后单 " + a.getAfterSaleNo() + " 超过 7 天未寄回商品，已自动关闭。", "AFTERSALE", id);
+                        "售后单 " + a.getAfterSaleNo() + " 超过 " + platformConfigService.getInt(PlatformConfigService.AFTERSALE_WAIT_RETURN_TIMEOUT_DAYS, 7) + " 天未寄回商品，已自动关闭。", "AFTERSALE", id);
             }
         }
         try {

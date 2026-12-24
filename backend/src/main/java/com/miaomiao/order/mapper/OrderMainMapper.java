@@ -53,15 +53,6 @@ public interface OrderMainMapper {
     int markCancelled(@Param("id") Long id, @Param("from") String from, @Param("cancelledAt") LocalDateTime cancelledAt,
                       @Param("reason") String reason);
 
-    @Update("""
-            UPDATE order_main SET status = 'PENDING_PAYMENT', payment_method = NULL, pay_timeout_at = #{payTimeoutAt}
-            WHERE id = #{id} AND status = 'PAYMENT_REVIEW'
-            """)
-    int revertReviewToPending(@Param("id") Long id, @Param("payTimeoutAt") LocalDateTime payTimeoutAt);
-
-    @Update("UPDATE order_main SET pay_timeout_at = #{payTimeoutAt} WHERE id = #{id} AND status = 'PAYMENT_REVIEW'")
-    int updateReviewTimeout(@Param("id") Long id, @Param("payTimeoutAt") LocalDateTime payTimeoutAt);
-
     @Select("""
             <script>
             SELECT * FROM order_main WHERE user_id = #{userId}

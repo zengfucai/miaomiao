@@ -41,6 +41,11 @@ export const fileApi = {
     const fd = new FormData()
     fd.append('file', file)
     return http.post('/files/images', fd, { timeout: 60000 })
+  },
+  uploadDigitalFile (file, shopId) {
+    const fd = new FormData()
+    fd.append('file', file)
+    return http.post('/files/digital?shopId=' + encodeURIComponent(shopId), fd, { timeout: 120000 })
   }
 }
 
@@ -333,6 +338,9 @@ let homeCachedAt = 0
 let homePending = null
 
 export const mallApi = {
+  platformConfig () {
+    return http.get('/mall/platform-config', { silent: true })
+  },
   home (force = false) {
     const now = Date.now()
     if (!force && homeCache && now - homeCachedAt < HOME_CACHE_TTL) {

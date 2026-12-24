@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
-import { shopFinanceApi } from '../../api'
+import { mallApi, shopFinanceApi } from '../../api'
 import { onDataChanged } from '../../utils/dataSync'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { useUserStore } from '../../stores/user'
@@ -39,6 +39,8 @@ const payout = reactive({ autoWithdrawEnabled: false, autoWithdrawThreshold: 500
 const savingPayout = ref(false)
 const withdrawing = ref(false)
 const withdrawForm = reactive({ amount: '', accountName: '', bankName: '', accountNo: '', remark: '' })
+const platformConfig = ref({ finance: { autoWithdrawMin: 100 } })
+const autoWithdrawMin = computed(() => Number(platformConfig.value.finance?.autoWithdrawMin ?? 100))
 
 const money = (v) => `¥${Number(v || 0).toFixed(2)}`
 const percent = (v) => `${(Number(v || 0) * 100).toFixed(2)}%`
@@ -55,8 +57,8 @@ async function loadPayout () {
 }
 
 async function savePayout () {
-  if (payout.autoWithdrawEnabled && Number(payout.autoWithdrawThreshold) < 100) {
-    ElMessage.warning('自动提现门槛不能低于 100 元')
+  if (payout.autoWithdrawEnabled && Number(payout.autoWithdrawThreshold) < autoWithdrawMin.value) {
+    ElMessage.warning(`自动提现门槛不能低于 ${autoWithdrawMin.value} 元`)
     return
   }
   savingPayout.value = true
@@ -153,6 +155,7 @@ function refreshMoneyState (force = false) {
   Promise.all([loadAccount(), loadWithdrawals(), loadLedger()]).catch(() => {})
 }
 onMounted(async () => {
+  mallApi.platformConfig().then((cfg) => { platformConfig.value = cfg }).catch(() => {})
   try {
     await loadAll()
   } catch (e) {

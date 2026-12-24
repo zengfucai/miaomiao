@@ -11,6 +11,7 @@ import com.miaomiao.catalog.mapper.CategoryMapper;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.common.WebUtils;
+import com.miaomiao.config.PlatformConfigService;
 import com.miaomiao.inventory.entity.SkuInventory;
 import com.miaomiao.inventory.mapper.InventoryMapper;
 import com.miaomiao.inventory.service.InventoryService;
@@ -51,11 +52,7 @@ public class ProductService {
     private static final Set<String> VIRTUAL_DELIVERY_TYPES =
             Set.of("CARD_KEY", "REDEEM_CODE", "DIGITAL_FILE", "MEMBERSHIP");
 
-    /** 观察期：前 3 件人工审通过且无纠纷满 7 天后转全自动 */
-    private static final int AUTO_REVIEW_MIN_APPROVED = 3;
-    private static final int AUTO_REVIEW_OBSERVATION_DAYS = 7;
-    private static final BigDecimal MANUAL_REVIEW_MAX_PRICE = new BigDecimal("2000");
-    private static final BigDecimal HARD_MAX_PRICE = new BigDecimal("20000");
+    /** 观察期：人工审通过件数与天数读系统配置，满足后转全自动 */
     private static final BigDecimal MIN_ALLOWED_PRICE = new BigDecimal("0.01");
 
     private final ProductMapper productMapper;
@@ -71,6 +68,7 @@ public class ProductService {
     private final ObjectMapper objectMapper;
     private final JdbcTemplate jdbcTemplate;
     private final RiskService riskService;
+    private final PlatformConfigService platformConfigService;
 
     // ==================================================================
     // 商家端
@@ -161,7 +159,7 @@ public class ProductService {
             }
             inventoryService.initStock(sku.getId(), stock);
         }
-        // 发布即进入机器审核：能自动判断的直接上架，拦下的进异常清单，新商家前 3 件进人工
+        // 发布即进入机器审核：能自动判断的直接上架，拦下的进异常清单，新商家前 N 件进人工（N 读系统配置）
         ProductSpu saved = productMapper.findSpuById(spu.getId());
         runMachineReview(saved, shop);
         auditService.record("PRODUCT_CREATE", "PRODUCT", spu.getId(),
@@ -743,7 +741,7 @@ public class ProductService {
     /**
      * 发布即审核：
      * - 硬性异常（敏感词、主图缺失、0.01 元、超高价、缺运费模板、违规限制）直接拦截进异常清单；
-     * - 新商家前 3 件实体商品、敏感类目、高价商品、虚拟卡密首件进人工；
+     * - 新商家前 N 件实体商品、敏感类目、高价商品、虚拟卡密首件进人工；
      * - 其余由系统自动上架，不再让商家“提交审核→通过→再上架”。
      */
     private void runMachineReview(ProductSpu spu, Shop shop) {
@@ -819,7 +817,7 @@ public class ProductService {
         int approved = virtualProduct
                 ? productMapper.countApprovedVirtualByShop(shop.getId())
                 : productMapper.countApprovedByShop(shop.getId());
-        int threshold = virtualProduct ? 1 : AUTO_REVIEW_MIN_APPROVED;
+        int threshold = virtualProduct ? 1 : platformConfigService.getInt(PlatformConfigService.PRODUCT_AUTO_REVIEW_MIN_APPROVED, 3);
         if (approved < threshold || !autoEligible(shop, spu)) {
             riskService.recordException("PRODUCT_SPOT_CHECK", "LOW", "新商家商品自动上架待抽检",
                     "商品「" + spu.getName() + "」已自动上架，属于新商家前 " + threshold + " 件，请抽检标题、主图与实物一致性。",
@@ -844,12 +842,12 @@ public class ProductService {
                 if (sku.getPrice() != null && sku.getPrice().compareTo(max) > 0) max = sku.getPrice();
             }
         }
-        if (max.compareTo(HARD_MAX_PRICE) > 0) {
-            throw new BusinessException("销售价超过平台上限 " + HARD_MAX_PRICE.toPlainString() + " 元，修改未保存");
+        if (max.compareTo(platformConfigService.getDecimal(PlatformConfigService.PRODUCT_HARD_MAX_PRICE, "20000")) > 0) {
+            throw new BusinessException("销售价超过平台上限 " + platformConfigService.getDecimal(PlatformConfigService.PRODUCT_HARD_MAX_PRICE, "20000").toPlainString() + " 元，修改未保存");
         }
-        if (max.compareTo(MANUAL_REVIEW_MAX_PRICE) > 0) {
+        if (max.compareTo(platformConfigService.getDecimal(PlatformConfigService.PRODUCT_MANUAL_REVIEW_MAX_PRICE, "2000")) > 0) {
             throw new BusinessException("销售价 " + max.toPlainString() + " 元超过人工复核线 ¥"
-                    + MANUAL_REVIEW_MAX_PRICE.toPlainString() + "，已拦截且未保存；请下调价格后重试");
+                    + platformConfigService.getDecimal(PlatformConfigService.PRODUCT_MANUAL_REVIEW_MAX_PRICE, "2000").toPlainString() + "，已拦截且未保存；请下调价格后重试");
         }
     }
 
@@ -874,6 +872,14 @@ public class ProductService {
         if ("PHYSICAL".equals(spu.getProductType()) && spu.getFreightTemplateId() == null) {
             return "实体商品未选择运费模板";
         }
+        if ("DIGITAL_FILE".equals(spu.getVirtualDeliveryType())
+                && (spu.getVirtualFileUrl() == null || spu.getVirtualFileUrl().isBlank())) {
+            return "数字文件商品未上传交付文件";
+        }
+        if ("MEMBERSHIP".equals(spu.getVirtualDeliveryType())
+                && (spu.getMembershipDays() == null || spu.getMembershipDays() <= 0)) {
+            return "会员权益商品未填写有效天数";
+        }
         List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId()).stream()
                 .filter(s -> "ACTIVE".equals(s.getStatus())).toList();
         if (skus.isEmpty()) return "至少需要一个启用中的 SKU";
@@ -881,8 +887,8 @@ public class ProductService {
             if (sku.getPrice() == null || sku.getPrice().compareTo(MIN_ALLOWED_PRICE) <= 0) {
                 return "销售价必须大于 0.01 元，当前为 " + (sku.getPrice() == null ? "空" : sku.getPrice());
             }
-            if (sku.getPrice().compareTo(HARD_MAX_PRICE) > 0) {
-                return "销售价超过平台上限 " + HARD_MAX_PRICE.toPlainString() + " 元";
+            if (sku.getPrice().compareTo(platformConfigService.getDecimal(PlatformConfigService.PRODUCT_HARD_MAX_PRICE, "20000")) > 0) {
+                return "销售价超过平台上限 " + platformConfigService.getDecimal(PlatformConfigService.PRODUCT_HARD_MAX_PRICE, "20000").toPlainString() + " 元";
             }
         }
         return null;
@@ -894,28 +900,28 @@ public class ProductService {
                 ? productMapper.countApprovedVirtualByShop(shop.getId())
                 : productMapper.countApprovedByShop(shop.getId());
         if (virtual && approved < 1) return "虚拟商品（卡密/兑换码/会员/数字文件）首次上架需人工严审";
-        // 新商家前 3 件不再卡上架：先自动上架，同步进异常清单做事后抽检
+        // 新商家前 N 件不再卡上架：先自动上架，同步进异常清单做事后抽检
         BigDecimal maxPrice = productMapper.listSkusBySpu(spu.getId()).stream()
                 .filter(s -> "ACTIVE".equals(s.getStatus()) && s.getPrice() != null)
                 .map(ProductSku::getPrice).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
-        if (maxPrice.compareTo(MANUAL_REVIEW_MAX_PRICE) > 0) {
+        if (maxPrice.compareTo(platformConfigService.getDecimal(PlatformConfigService.PRODUCT_MANUAL_REVIEW_MAX_PRICE, "2000")) > 0) {
             return "高价商品（" + maxPrice.toPlainString() + " 元）需人工复核";
         }
         if (sensitiveCategory(spu.getCategoryId())) return "敏感类目需人工审核";
         return null;
     }
 
-    /** 观察期：前 3 件人工审通过且无纠纷满 7 天，自动转全自动；虚拟商品首件通过满 7 天即可 */
+    /** 观察期：件数、天数、高价线统一读 system_config；虚拟商品首件通过满观察期即可 */
     private boolean autoEligible(Shop shop, ProductSpu spu) {
         if (shop == null) return false;
         if (Boolean.TRUE.equals(shop.getAutoReviewEnabled())) return true;
         int approved = productMapper.countApprovedByShop(shop.getId());
         boolean virtual = spu != null && "VIRTUAL".equals(spu.getProductType());
         if (virtual) approved = productMapper.countApprovedVirtualByShop(shop.getId());
-        if (virtual ? approved < 1 : approved < AUTO_REVIEW_MIN_APPROVED) return false;
+        if (virtual ? approved < 1 : approved < platformConfigService.getInt(PlatformConfigService.PRODUCT_AUTO_REVIEW_MIN_APPROVED, 3)) return false;
         LocalDateTime start = shop.getObservationStartedAt() != null
                 ? shop.getObservationStartedAt() : shop.getCreatedAt();
-        if (start == null || start.isAfter(LocalDateTime.now().minusDays(AUTO_REVIEW_OBSERVATION_DAYS))) {
+        if (start == null || start.isAfter(LocalDateTime.now().minusDays(platformConfigService.getInt(PlatformConfigService.PRODUCT_AUTO_REVIEW_OBSERVATION_DAYS, 7)))) {
             return false;
         }
         if (productMapper.countRecentRiskByShop(shop.getId()) > 0) return false;
@@ -923,7 +929,7 @@ public class ProductService {
                 SELECT COUNT(*) FROM aftersale
                 WHERE shop_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
                   AND status IN ('PENDING','WAIT_RETURN','RETURNED','PLATFORM')
-                """, Integer.class, shop.getId(), AUTO_REVIEW_OBSERVATION_DAYS);
+                """, Integer.class, shop.getId(), platformConfigService.getInt(PlatformConfigService.PRODUCT_AUTO_REVIEW_OBSERVATION_DAYS, 7));
         if (disputes != null && disputes > 0) {
             jdbcTemplate.update("UPDATE shop SET observation_started_at = NOW() WHERE id = ?", shop.getId());
             return false;
@@ -1144,7 +1150,6 @@ public class ProductService {
     }
 
     private Map<String, Object> buildSellerDetail(ProductSpu spu) {
-        spu.setVirtualFileUrl(null);
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("spu", spu);
         List<ProductSku> skus = productMapper.listSkusBySpu(spu.getId());

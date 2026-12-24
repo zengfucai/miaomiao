@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
 import { ArrowLeft, CopyDocument, Clock, Location, Wallet } from '@element-plus/icons-vue'
-import { operationApi, orderApi, walletApi } from '../../api'
+import { mallApi, operationApi, orderApi, walletApi } from '../../api'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import MmError from '../../components/ui/MmError.vue'
 import MmButton from '../../components/ui/MmButton.vue'
@@ -32,6 +32,8 @@ let expiredReloaded = false
 const walletBalance = ref(0)
 const walletLoaded = ref(false)
 const walletLoading = ref(false)
+const platformConfig = ref({ aftersale: { returnTimeoutHours: 48 } })
+const returnTimeoutHours = () => Number(platformConfig.value.aftersale?.returnTimeoutHours ?? 48)
 
 async function loadWallet () {
   walletLoading.value = true
@@ -560,6 +562,7 @@ async function submitAftersale () {
 }
 
 onMounted(() => {
+  mallApi.platformConfig().then((cfg) => { platformConfig.value = cfg }).catch(() => {})
   load()
   loadWallet()
   timer = setInterval(tick, 1000)
@@ -999,7 +1002,7 @@ onBeforeUnmount(() => {
           预计退款 <b>¥{{ asRefundPreview.toFixed(2) }}</b>（按实付金额扣除优惠券后按数量分摊，已退款部分不重复退<span v-if="asIncludesFreight">，未发货整单退款含实付运费 ¥{{ Number(asSub?.freightAmount || 0).toFixed(2) }}</span>）。<br />
           优惠券：整单优惠按商品实付比例分摊，退款不返还已使用优惠券；运费：未发货整单退款退实付运费，已发货退款仅退商品实付、运费按平台规则不退。<br />
           {{ asForm.type === 'RETURN_REFUND'
-            ? '提交后先由商家处理；商家同意后填写退货物流，退货寄出后 48 小时商家未处理，系统自动退款。'
+            ? `提交后先由商家处理；商家同意后填写退货物流，退货寄出后 ${returnTimeoutHours()} 小时商家未处理，系统自动退款。`
             : (asSub?.status === 'PAID'
                 ? '未发货仅退款提交后系统自动退款，无需商家同意。'
                 : '提交后按平台规则自动审核：小额仅退款自动到账；需商家处理的会在售后详情显示剩余时间。') }}

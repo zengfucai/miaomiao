@@ -71,9 +71,6 @@ public class PaymentService {
         if ("PAID".equals(status)) {
             throw new BusinessException("订单已支付，请勿重复支付");
         }
-        if ("PAYMENT_REVIEW".equals(status)) {
-            throw new BusinessException("线下转账凭证已提交，正在等待平台审核，暂不能重复支付");
-        }
         if ("CANCELLED".equals(status)) {
             throw new BusinessException("订单已取消，无法支付");
         }
