@@ -5,6 +5,7 @@ import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.PageResult;
 import com.miaomiao.order.entity.OrderMain;
 import com.miaomiao.risk.service.RiskService;
+import com.miaomiao.security.AuthContext;
 import com.miaomiao.shop.entity.Shop;
 import com.miaomiao.shop.mapper.ShopMapper;
 import com.miaomiao.shop.service.ShopAccessService;
@@ -151,9 +152,16 @@ public class OperationService {
                 WHERE ct.status = 'ACTIVE' AND ct.start_at <= ? AND ct.end_at >= ? AND ct.claimed_count < ct.total_count
                 """;
         List<Object> args = new ArrayList<>(List.of(now, now));
+        Long viewerId = currentUserIdOrNull();
+        // 游客也要能看到新人券入口，领取时再要求登录并按首单资格校验
+        boolean newcomer = viewerId == null || isNewUser(viewerId);
+        sql += " AND (ct.type <> 'NEW_USER' OR ?) ";
+        args.add(newcomer);
         if (shopId != null) { sql += " AND (ct.shop_id IS NULL OR ct.shop_id = ?) "; args.add(shopId); }
-        sql += " ORDER BY ct.id DESC";
-        return jdbcTemplate.queryForList(sql, args.toArray());
+        sql += " ORDER BY CASE WHEN ct.type = 'NEW_USER' THEN 0 ELSE 1 END, ct.id DESC";
+        List<Map<String, Object>> list = jdbcTemplate.queryForList(sql, args.toArray());
+        for (Map<String, Object> row : list) row.put("newUserOnly", "NEW_USER".equals(String.valueOf(row.get("type"))));
+        return list;
     }
 
     @Transactional
@@ -164,6 +172,9 @@ public class OperationService {
         if (rows.isEmpty()) throw new BusinessException(404, "优惠券不存在");
         Map<String, Object> t = rows.get(0);
         if (!"ACTIVE".equals(String.valueOf(t.get("status")))) throw new BusinessException("优惠券已停用");
+        if ("NEW_USER".equals(String.valueOf(t.get("type"))) && !isNewUser(userId)) {
+            throw new BusinessException("新人专享券仅限首单前的新用户领取");
+        }
         if (toLdt(t.get("start_at")).isAfter(now)
                 || toLdt(t.get("end_at")).isBefore(now)) {
             throw new BusinessException("优惠券不在领取时间内");
@@ -181,6 +192,18 @@ public class OperationService {
         return myCoupons(userId, null).stream()
                 .filter(m -> id.equals(((Number) m.get("id")).longValue())).findFirst()
                 .orElseThrow(() -> new BusinessException(500, "领取失败"));
+    }
+
+    private Long currentUserIdOrNull() {
+        try { return AuthContext.currentUserId(); } catch (Exception e) { return null; }
+    }
+
+    /** 新用户：没有已支付订单（取消/未支付不算） */
+    private boolean isNewUser(Long userId) {
+        if (userId == null) return false;
+        Long n = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM order_main WHERE user_id = ? AND paid_at IS NOT NULL", Long.class, userId);
+        return n == null || n == 0;
     }
 
     public List<Map<String, Object>> myCoupons(Long userId, String status) {
@@ -306,15 +329,16 @@ public class OperationService {
         return m;
     }
 
-    public void releaseCouponForOrder(Long orderId) {
+    public boolean releaseCouponForOrder(Long orderId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT id, user_coupon_id FROM order_coupon WHERE order_id = ? AND status = 'USED'", orderId);
-        if (rows.isEmpty()) return;
+        if (rows.isEmpty()) return false;
         for (Map<String, Object> r : rows) {
             jdbcTemplate.update("UPDATE order_coupon SET status = 'RELEASED' WHERE id = ?", r.get("id"));
             jdbcTemplate.update("UPDATE user_coupon SET status = 'UNUSED', used_at = NULL, order_id = NULL, order_no = NULL WHERE id = ? AND status = 'USED'",
                     r.get("user_coupon_id"));
         }
+        return true;
     }
 
     // ================= 商品评价 =================
@@ -791,10 +815,20 @@ public class OperationService {
     public Map<String, Object> adminStats() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("userCount", qLong("SELECT COUNT(*) FROM sys_user"));
-        m.put("shopCount", qLong("SELECT COUNT(*) FROM shop WHERE status = 'OPEN'"));
+        m.put("shopCount", qLong("""
+                SELECT COUNT(*) FROM shop s WHERE s.status='OPEN'
+                  AND EXISTS (SELECT 1 FROM product_spu p WHERE p.shop_id=s.id AND p.status='ON_SALE')
+                """));
         m.put("productCount", qLong("SELECT COUNT(*) FROM product_spu WHERE status = 'ON_SALE'"));
-        m.put("orderCount", qLong("SELECT COUNT(*) FROM order_main"));
-        m.put("paidOrderCount", qLong("SELECT COUNT(*) FROM order_main WHERE paid_at IS NOT NULL"));
+        // 与总览“有效订单数”同一口径：已支付且状态有效
+        m.put("orderCount", qLong("""
+                SELECT COUNT(*) FROM order_main
+                WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
+                """));
+        m.put("paidOrderCount", qLong("""
+                SELECT COUNT(*) FROM order_main
+                WHERE paid_at IS NOT NULL AND status IN ('PAID','SHIPPED','COMPLETED','REFUNDED')
+                """));
         // 与数据看板统一：GMV 按订单项商品成交额统计，不含运费
         m.put("gmv", qDec("""
                 SELECT COALESCE(SUM(oi.total_amount - COALESCE(oi.coupon_amount,0) - COALESCE(oi.refunded_amount,0)),0)

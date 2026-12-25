@@ -31,6 +31,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper objectMapper;
     private final Map<Long, Set<WebSocketSession>> sessions = new ConcurrentHashMap<>();
     private static final Set<Long> ONLINE_USERS = ConcurrentHashMap.newKeySet();
+    private static final Map<Long, Long> LAST_SEEN = new ConcurrentHashMap<>();
+    private static final long ONLINE_TTL_MS = 75_000L;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -38,6 +40,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (userId == null) { session.close(CloseStatus.NOT_ACCEPTABLE); return; }
         sessions.computeIfAbsent(userId, k -> ConcurrentHashMap.newKeySet()).add(session);
         ONLINE_USERS.add(userId);
+        LAST_SEEN.put(userId, System.currentTimeMillis());
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("type", "CONNECTED");
         payload.put("userId", userId);
@@ -52,6 +55,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         JsonNode node;
         try { node = objectMapper.readTree(message.getPayload()); }
         catch (Exception e) { sendError(session, "消息格式不正确"); return; }
+        LAST_SEEN.put(userId, System.currentTimeMillis());
         String type = node.path("type").asText("").toUpperCase();
         if ("PING".equals(type)) {
             sendRaw(session, Map.of("type", "PONG", "ts", System.currentTimeMillis()));
@@ -102,7 +106,20 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             if (set.isEmpty()) {
                 sessions.remove(userId);
                 ONLINE_USERS.remove(userId);
+                LAST_SEEN.remove(userId);
             }
+        }
+    }
+
+    /** 退出登录时关闭该账号全部标签页/终端的聊天连接，避免退出后仍显示在线 */
+    public void closeUser(Long userId) {
+        if (userId == null) return;
+        Set<WebSocketSession> set = sessions.remove(userId);
+        ONLINE_USERS.remove(userId);
+        LAST_SEEN.remove(userId);
+        if (set == null) return;
+        for (WebSocketSession session : set) {
+            try { session.close(CloseStatus.NORMAL); } catch (Exception ignored) { /* ignore */ }
         }
     }
 
@@ -148,7 +165,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     /** 供客服会话接口判断对方是否在线；断线后立即移除，避免绿点滞留 */
     public static boolean isUserOnline(Long userId) {
-        return userId != null && ONLINE_USERS.contains(userId);
+        if (userId == null || !ONLINE_USERS.contains(userId)) return false;
+        Long seen = LAST_SEEN.get(userId);
+        if (seen == null) return false;
+        return System.currentTimeMillis() - seen <= ONLINE_TTL_MS;
     }
 
     public boolean isOnline(Long userId) {

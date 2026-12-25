@@ -5,6 +5,12 @@ import { adminCatalogApi } from '../../api'
 
 const loading = ref(false)
 const tree = ref([])
+function childProductCount (row) {
+  return (row.children || []).reduce((sum, c) => sum + Number(c.productCount || 0), 0)
+}
+function directProductCount (row) {
+  return Math.max(0, Number(row.productCount || 0) - childProductCount(row))
+}
 const dialogVisible = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
@@ -107,7 +113,8 @@ onMounted(load)
       <el-table-column label="分类名称" min-width="240">
         <template #default="{ row }">
           <span class="cat-name" :class="{ parent: (row.children || []).length }">{{ row.name }}</span>
-          <span class="cat-count" :title="`在售商品 ${row.productCount || 0} 件，子分类 ${(row.children || []).length} 个`">{{ row.productCount || 0 }}</span>
+          <span class="cat-count" :title="`在售商品 ${row.productCount || 0} 件 = 直属 ${directProductCount(row)} 件 + 子分类 ${(row.children || []).length} 个（共 ${childProductCount(row)} 件）`">{{ row.productCount || 0 }}</span>
+          <span v-if="(row.children || []).length" class="cat-split">= 直属 {{ directProductCount(row) }} + 子类 {{ childProductCount(row) }}</span>
         </template>
       </el-table-column>
       <el-table-column prop="id" label="ID" width="80" />
@@ -167,6 +174,7 @@ onMounted(load)
 
 .cat-name { font-weight: 500; }
 .cat-name.parent { font-weight: 700; color: var(--mm-text-1); }
+.cat-split { margin-left: 6px; color: var(--mm-text-3); font-size: 11px; }
 .cat-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--mm-bg-subtle); color: var(--mm-text-3); font-size: 11px; font-weight: 600; }
 :deep(.el-table__expand-icon) { color: var(--mm-text-2); }
 

@@ -35,7 +35,7 @@ public class ChatService {
     private final ObjectMapper objectMapper;
 
     private static final Set<String> MESSAGE_TYPES = Set.of("TEXT", "IMAGE", "PRODUCT", "ORDER");
-    private static final int RATE_LIMIT_COUNT = 12;
+    private static final int RATE_LIMIT_COUNT = 5;
     private static final long RATE_LIMIT_WINDOW_MS = 10_000L;
     private static final String PLATFORM_AUTO_REPLY =
             "您好，这里是喵喵购物平台客服。人工客服在线时间为每天 9:00-21:00，非值守时段留言会在 24 小时内回复；涉及退款、账号安全请一并提供订单号。";
@@ -52,13 +52,20 @@ public class ChatService {
 
     public Map<String, Object> sendMessage(Long senderId, Long receiverId, Long shopId,
                                            String content, String msgType) {
-        return sendMessage(senderId, receiverId, shopId, content, msgType, null, null, null);
+        return sendMessage(senderId, receiverId, shopId, content, msgType, null, null, null, null);
     }
 
     @Transactional
     public Map<String, Object> sendMessage(Long senderId, Long receiverId, Long shopId,
                                            String content, String msgType,
                                            Long contextId, String contextType, String requestedKey) {
+        return sendMessage(senderId, receiverId, shopId, content, msgType, contextId, contextType, requestedKey, null);
+    }
+
+    @Transactional
+    public Map<String, Object> sendMessage(Long senderId, Long receiverId, Long shopId,
+                                           String content, String msgType,
+                                           Long contextId, String contextType, String requestedKey, Long contextSubId) {
         if (senderId == null) throw new ForbiddenException("请先登录");
         rateLimit(senderId);
         String type = normalizeType(msgType, contextType);
@@ -115,7 +122,7 @@ public class ChatService {
         if (exists == null || exists == 0) throw new BusinessException(404, "聊天对象不存在");
 
         if ("PRODUCT".equals(type) || "ORDER".equals(type)) {
-            Map<String, Object> snapshot = buildContext(type, ctxId, shopId, senderId);
+            Map<String, Object> snapshot = buildContext(type, ctxId, shopId, senderId, contextSubId);
             if (snapshot == null) throw new BusinessException(404, "商品或订单不存在");
             if (text.isEmpty()) text = ("PRODUCT".equals(type) ? "商品咨询：" : "订单咨询：") + snapshot.getOrDefault("name", snapshot.getOrDefault("orderNo", ""));
             Map<String, Object> saved = insertMessage(senderId, targetUserId, shopId, text, type, key, role,
@@ -193,6 +200,11 @@ public class ChatService {
     /** 从商品页/订单页进入会话时，自动补一张不重复的上下文卡片 */
     @Transactional
     public Map<String, Object> ensureContext(Long userId, Long shopId, Long contextId, String contextType) {
+        return ensureContext(userId, shopId, contextId, contextType, null);
+    }
+
+    @Transactional
+    public Map<String, Object> ensureContext(Long userId, Long shopId, Long contextId, String contextType, Long subOrderId) {
         if (shopId == null || contextId == null) throw new BusinessException("缺少商品或订单参数");
         String type = contextType == null ? "" : contextType.trim().toUpperCase();
         if (!"PRODUCT".equals(type) && !"ORDER".equals(type)) throw new BusinessException("不支持的卡片类型");
@@ -213,7 +225,7 @@ public class ChatService {
                 SELECT COUNT(*) FROM chat_message WHERE conversation_key = ? AND context_type = ? AND context_id = ?
                 """, Long.class, key, type, contextId);
         if (exists != null && exists > 0) return null;
-        Map<String, Object> saved = sendMessage(userId, null, shopId, "", type, contextId, type, key);
+        Map<String, Object> saved = sendMessage(userId, null, shopId, "", type, contextId, type, key, subOrderId);
         return saved;
     }
 
@@ -398,11 +410,39 @@ public class ChatService {
     }
 
     private long unreadFor(Long userId, String key) {
-        Long n = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM chat_message m
-                LEFT JOIN chat_conversation_read r ON r.user_id = ? AND r.conversation_key = m.conversation_key
-                WHERE m.conversation_key = ? AND m.sender_id <> ? AND m.id > COALESCE(r.last_read_id, 0)
-                """, Long.class, userId, key, userId);
+        // 未读口径：客服侧（店主/店员/平台客服）只统计买家发来的消息，买家侧只统计客服发来的消息。
+        // 店铺/平台客服是共享接待队列：任一客服打开会话即整店/整平台清零，三端数字保持一致。
+        String senderFilter = "m.sender_id <> ?";
+        Long senderArg = userId;
+        boolean sharedSide = false;
+        if (key != null && key.startsWith("SHOP:")) {
+            Long shopId = parseShopId(key);
+            Long buyerId = parseTailId(key);
+            if (shopId != null && buyerId != null && isShopMember(userId, shopId)) {
+                senderFilter = "m.sender_id = ?";
+                senderArg = buyerId;
+                sharedSide = true;
+            }
+        } else if (key != null && key.startsWith("PLATFORM:")) {
+            Long buyerId = parseTailId(key);
+            if (buyerId != null && isPlatformUser(userId)) {
+                senderFilter = "m.sender_id = ?";
+                senderArg = buyerId;
+                sharedSide = true;
+            }
+        }
+        Long n;
+        if (sharedSide) {
+            n = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM chat_message m WHERE m.conversation_key = ? AND m.sender_id = ? AND m.read_flag = 0",
+                    Long.class, key, senderArg);
+        } else {
+            String unreadSql = "SELECT COUNT(*) FROM chat_message m "
+                    + "LEFT JOIN chat_conversation_read r ON r.user_id = ? AND r.conversation_key = m.conversation_key "
+                    + "WHERE m.conversation_key = ? AND " + senderFilter
+                    + " AND m.id > COALESCE(r.last_read_id, 0)";
+            n = jdbcTemplate.queryForObject(unreadSql, Long.class, userId, key, senderArg);
+        }
         return n == null ? 0 : n;
     }
 
@@ -499,7 +539,12 @@ public class ChatService {
         List<Long> ids = jdbcTemplate.queryForList("""
                 SELECT m.user_id FROM shop s JOIN merchant m ON m.id = s.merchant_id WHERE s.id = ?
                 UNION
-                SELECT user_id FROM shop_staff WHERE shop_id = ? AND status = 'ACTIVE'
+                SELECT ss.user_id FROM shop_staff ss
+                JOIN sys_role_permission rp
+                  ON rp.role_id = ss.role_id
+                  OR FIND_IN_SET(rp.role_id, REPLACE(REPLACE(COALESCE(ss.extra_role_ids, ''), '[', ''), ']', '')) > 0
+                JOIN sys_permission p ON p.id = rp.permission_id AND p.code = 'shop:service:manage'
+                WHERE ss.shop_id = ? AND ss.status = 'ACTIVE'
                 """, Long.class, shopId, shopId);
         for (Long id : ids) if (ChatWebSocketHandler.isUserOnline(id)) return true;
         return false;
@@ -510,7 +555,10 @@ public class ChatService {
                 SELECT DISTINCT u.id FROM sys_user u
                 JOIN sys_user_role ur ON ur.user_id = u.id
                 JOIN sys_role r ON r.id = ur.role_id
-                WHERE r.code LIKE 'PLATFORM%' AND u.status = 'NORMAL'
+                JOIN sys_role_permission rp ON rp.role_id = r.id
+                JOIN sys_permission p ON p.id = rp.permission_id
+                WHERE r.scope = 'PLATFORM' AND u.status = 'NORMAL'
+                  AND p.code IN ('admin:chat:manage', 'admin:aftersale:manage')
                 """, Long.class);
         for (Long id : ids) if (ChatWebSocketHandler.isUserOnline(id)) return true;
         return false;
@@ -587,10 +635,31 @@ public class ChatService {
                 INSERT INTO chat_conversation_read(user_id, conversation_key, last_read_id) VALUES(?, ?, ?)
                 ON DUPLICATE KEY UPDATE last_read_id = GREATEST(last_read_id, VALUES(last_read_id)), updated_at = NOW()
                 """, userId, conversationKey, max);
-        jdbcTemplate.update("""
-                UPDATE chat_message SET read_flag = 1, read_at = NOW()
-                WHERE conversation_key = ? AND receiver_id = ? AND read_flag = 0
-                """, conversationKey, userId);
+        Long buyerId = null;
+        boolean sharedSide = false;
+        if (conversationKey.startsWith("SHOP:")) {
+            Long shopId = parseShopId(conversationKey);
+            Long tail = parseTailId(conversationKey);
+            if (shopId != null && tail != null && isShopMember(userId, shopId)) {
+                buyerId = tail;
+                sharedSide = true;
+            }
+        } else if (conversationKey.startsWith("PLATFORM:") && isPlatformUser(userId)) {
+            buyerId = parseTailId(conversationKey);
+            sharedSide = buyerId != null;
+        }
+        if (sharedSide) {
+            // 店铺/平台客服共享接待：任一客服打开即把该会话买家消息整体置已读，避免商家/店员角标不一致。
+            jdbcTemplate.update("""
+                    UPDATE chat_message SET read_flag = 1, read_at = NOW()
+                    WHERE conversation_key = ? AND sender_id = ? AND read_flag = 0
+                    """, conversationKey, buyerId);
+        } else {
+            jdbcTemplate.update("""
+                    UPDATE chat_message SET read_flag = 1, read_at = NOW()
+                    WHERE conversation_key = ? AND receiver_id = ? AND read_flag = 0
+                    """, conversationKey, userId);
+        }
         return max.intValue();
     }
 
@@ -707,7 +776,7 @@ public class ChatService {
         return key != null && key.startsWith("PLATFORM:") && isPlatformUser(userId);
     }
 
-    private Map<String, Object> buildContext(String type, Long id, Long shopId, Long viewerId) {
+    private Map<String, Object> buildContext(String type, Long id, Long shopId, Long viewerId, Long subOrderId) {
         if ("PRODUCT".equals(type)) {
             List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                     SELECT p.id, p.name, p.main_image AS mainImage, p.shop_id AS shopId, s.shop_name AS shopName,
@@ -721,6 +790,26 @@ public class ChatService {
             return row;
         }
         if ("ORDER".equals(type)) {
+            if (subOrderId != null) {
+                List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                        SELECT os.order_id AS id, os.order_no AS orderNo, os.status,
+                               om.user_id AS buyerId, os.payable_amount AS paidAmount,
+                               os.payable_amount AS payableAmount, os.shop_id AS shopId, os.shop_name AS shopName,
+                               (SELECT oi.spu_name FROM order_item oi WHERE oi.sub_order_id = os.id ORDER BY oi.id LIMIT 1) AS name,
+                               (SELECT oi.image_url FROM order_item oi WHERE oi.sub_order_id = os.id ORDER BY oi.id LIMIT 1) AS imageUrl,
+                               (SELECT COUNT(*) FROM order_sub x WHERE x.order_id = os.order_id) AS shopCount,
+                               os.id AS subOrderId
+                        FROM order_sub os JOIN order_main om ON om.id = os.order_id
+                        WHERE os.id = ?
+                        """, subOrderId);
+                if (rows.isEmpty()) return null;
+                Map<String, Object> row = new LinkedHashMap<>(rows.get(0));
+                if (!isPlatformUser(viewerId) && !viewerId.equals(((Number) row.get("buyerId")).longValue())) {
+                    return null;
+                }
+                if (shopId != null && !shopId.equals(((Number) row.get("shopId")).longValue())) return null;
+                return row;
+            }
             List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                     SELECT o.id, o.order_no AS orderNo, o.status, o.user_id AS buyerId,
                            o.paid_amount AS paidAmount, o.payable_amount AS payableAmount,
@@ -751,7 +840,7 @@ public class ChatService {
         synchronized (window) {
             while (!window.isEmpty() && now - window.peekFirst() > RATE_LIMIT_WINDOW_MS) window.pollFirst();
             if (window.size() >= RATE_LIMIT_COUNT) {
-                throw new BusinessException(429, "发送太频繁，请稍后再试");
+                throw new BusinessException(429, "发送太频繁，请稍后再试（10 秒内最多 5 条）");
             }
             window.addLast(now);
         }

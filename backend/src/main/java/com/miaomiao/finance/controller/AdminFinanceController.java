@@ -86,6 +86,13 @@ public class AdminFinanceController {
         return ApiResponse.ok(financeService.unfreezeSettlement(AuthContext.currentUserId(), id, reason));
     }
 
+    @PostMapping("/settlements/{id}/reversal-review")
+    public ApiResponse<Map<String, Object>> reviewSettlementReversal(@PathVariable Long id,
+                                                                     @RequestBody(required = false) Map<String, Object> body) {
+        String note = body == null || body.get("note") == null ? null : body.get("note").toString();
+        return ApiResponse.ok(financeService.reviewSettlementReversal(AuthContext.currentUserId(), id, note));
+    }
+
     @GetMapping("/withdrawals")
     public ApiResponse<PageResult<Map<String, Object>>> withdrawals(@RequestParam(required = false) String status,
                                                                     @RequestParam(required = false) Long shopId,

@@ -20,6 +20,11 @@ function activityTypeText (type) {
 }
 async function openBanner (b) {
   if (!b?.link) return
+  if (b.link.startsWith('/coupons') && !store.user) {
+    ElMessage.info('登录后可查看并领取优惠券')
+    router.push({ path: '/login', query: { redirect: '/coupons' } })
+    return
+  }
   if (b.link.startsWith('/coupons')) {
     try {
       const coupons = await operationApi.availableCoupons()
@@ -36,7 +41,12 @@ async function openActivity (act) {
   if (act.type === 'COUPON' || act.type === 'NEW_USER') {
     try {
       const coupons = await operationApi.availableCoupons()
-      if (!Array.isArray(coupons) || !coupons.length) {
+      const list = Array.isArray(coupons) ? coupons : []
+      if (act.type === 'NEW_USER' && !list.some((c) => c.newUserOnly)) {
+        ElMessage.info('新人专享券仅限首单前的新用户领取，你当前已不满足领取条件')
+        return
+      }
+      if (!list.length) {
         ElMessage.info('当前暂无可领取优惠券，活动补券后会在这里开放')
         return
       }
@@ -66,7 +76,13 @@ const newProducts = computed(() => {
   return (home.value?.newProducts || []).filter((p) => !hotIds.has(p.id))
 })
 const shops = computed(() => (home.value?.shops || []))
-const bannerCards = computed(() => (home.value?.bannerCards || []).slice(0, 6))
+const bannerCards = computed(() => (home.value?.bannerCards || []).slice(0, 6).map((b) => {
+  // 领券入口统一写“领券中心”，避免首页承诺新人券、进入后新用户券已领完/不满足条件造成入口与实际不一致
+  if (String(b.link || '').startsWith('/coupons')) {
+    return { ...b, title: '领券中心', subtitle: b.subtitle && b.subtitle.includes('新人') ? b.subtitle : '新人券与店铺券，按需领取' }
+  }
+  return b
+}))
 
 function search (kw) {
   const q = (kw ?? keyword.value).trim()
@@ -281,11 +297,12 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- 精选店铺 -->
+        <!-- 品质好店 -->
         <section class="section">
           <div class="section-head">
-            <h2>精选店铺</h2>
+            <h2>品质好店</h2>
             <span class="mm-muted">共 {{ shops.length }} 家营业中且有在售商品的店铺</span>
+            <router-link class="section-more" to="/shops">查看全部店铺 →</router-link>
           </div>
           <div class="shop-grid" v-if="shops.length">
             <button
@@ -316,16 +333,6 @@ onMounted(() => {
         </section>
       </template>
 
-      <footer class="home-footer">
-        <div class="footer-links">
-          <router-link to="/agreement">用户协议</router-link>
-          <router-link to="/privacy">隐私政策</router-link>
-          <router-link to="/help">帮助中心</router-link>
-          <router-link to="/about">关于喵喵</router-link>
-          <router-link to="/chat?platform=1">平台客服</router-link>
-        </div>
-        <div class="footer-copy">© 2026 喵喵购物 · 平台自营与第三方商家统一售后保障</div>
-      </footer>
     </div>
   </div>
 </template>
@@ -610,6 +617,14 @@ onMounted(() => {
   font-size: var(--mm-font-md);
   font-weight: 800;
   color: var(--mm-text-1);
+}
+
+.section-more {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--mm-color-primary);
+  text-decoration: none;
+  white-space: nowrap;
 }
 
 .section-head h2::before {

@@ -27,6 +27,7 @@ const tabs = [
 ]
 
 const statusMeta = {
+  PENDING_PAYMENT: { text: '待支付', type: 'info' },
   PAID: { text: '待发货', type: 'warning' },
   SHIPPED: { text: '已发货', type: 'primary' },
   COMPLETED: { text: '已完成', type: 'success' },
@@ -282,7 +283,7 @@ onMounted(load)
           <div class="receiver-main">
             <span class="r-name"> {{ sub.receiver.name }}</span>
             <span class="mm-muted">{{ sub.receiver.phone }}</span>
-            <el-tag v-if="sub.receiverMasked" size="small" type="info" effect="plain">待支付 · 收货信息已脱敏</el-tag>
+            <el-tag v-if="sub.receiverMasked && sub.status === 'PENDING_PAYMENT'" size="small" type="info" effect="plain">待支付 · 收货信息已脱敏</el-tag>
           </div>
           <div class="r-addr"> {{ sub.receiver.fullAddress }}</div>
           <div v-if="sub.buyerRemark" class="buyer-remark"> 买家留言：{{ sub.buyerRemark }}</div>
@@ -382,6 +383,14 @@ onMounted(load)
 
     <!-- 发货弹窗 -->
     <el-dialog v-model="shipDialog" :title="` 发货 · ${shipSub?.subOrderNo || ''}`" width="600px" append-to-body>
+      <div v-if="shipSub?.receiver" class="ship-receiver">
+        <div class="ship-receiver-main">
+          <b>{{ shipSub.receiver.name }}</b>
+          <span>{{ shipSub.receiver.phone }}</span>
+        </div>
+        <div class="ship-receiver-addr">{{ shipSub.receiver.fullAddress }}</div>
+        <div class="ship-receiver-tip">修改地址后请以这里显示的收货信息为准，打印面单同步使用该地址</div>
+      </div>
       <el-form label-position="top">
         <div class="form-row">
           <el-form-item label="物流公司" required style="flex: 1">
@@ -431,6 +440,10 @@ onMounted(load)
 .sub-no span { margin-left: 10px; font-size: 12px; }
 .sub-time { font-size: 12px; color: var(--mm-text-secondary); margin-top: 4px; }
 .sub-top-right { display: flex; align-items: center; gap: 10px; }
+.ship-receiver { margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--mm-border); border-radius: var(--mm-radius-md); background: var(--mm-bg-page); font-size: 13px; }
+.ship-receiver-main { display: flex; gap: 10px; align-items: center; }
+.ship-receiver-addr { margin-top: 4px; color: var(--mm-text-secondary); }
+.ship-receiver-tip { margin-top: 4px; font-size: 12px; color: var(--mm-text-3); }
 .receiver-bar { margin-top: 12px; padding: 10px 14px; background: var(--mm-bg-page); border-radius: var(--mm-radius-md); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .receiver-main { display: flex; gap: 10px; align-items: center; }
 .r-name { font-weight: 600; }

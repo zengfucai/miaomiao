@@ -25,10 +25,14 @@ async function contactService () {
   }
   try {
     const c = await chatApi.shopContact(sub.shopId)
-    router.push({
-      path: '/chat',
-      query: { shopId: sub.shopId, peerId: c.userId, name: c.nickname, orderId: order.value.id }
+    const q = new URLSearchParams({
+      shopId: String(sub.shopId),
+      peerId: String(c.userId),
+      name: String(c.nickname || ''),
+      orderId: String(order.value.id),
+      subOrderId: String(sub.id)
     })
+    router.replace(`/chat?${q.toString()}`)
   } catch (e) {
     ElMessage.error(e.message || '暂时无法联系客服')
   }
@@ -301,7 +305,24 @@ const reviewDialog = ref(false)
 const reviewItem = ref(null)
 const reviewSub = ref(null)
 const reviewSubmitting = ref(false)
-const reviewForm = reactive({ rating: 5, content: '', anonymous: false })
+const reviewForm = reactive({ rating: 5, content: '', anonymous: false, images: [] })
+const reviewImageUploading = ref(false)
+async function uploadReviewImage (options) {
+  if (reviewForm.images.length >= 6) { ElMessage.warning('最多上传 6 张图片'); return }
+  reviewImageUploading.value = true
+  try {
+    const url = await uploadImageFile(options.file)
+    reviewForm.images.push(url)
+    ElMessage.success('评价图片上传成功')
+    options.onSuccess?.(url)
+  } catch (e) {
+    ElMessage.error(e?.message || '图片上传失败')
+    options.onError?.(e)
+  } finally {
+    reviewImageUploading.value = false
+  }
+}
+function removeReviewImage (idx) { reviewForm.images.splice(idx, 1) }
 const reviewedItemIds = ref(new Set())
 const reviewLoaded = ref(false)
 const reviewRateTexts = ['非常差', '较差', '一般', '满意', '非常满意']
@@ -313,6 +334,7 @@ function openReview (item, sub) {
   reviewForm.rating = 5
   reviewForm.content = ''
   reviewForm.anonymous = false
+  reviewForm.images = []
   reviewDialog.value = true
 }
 
@@ -345,7 +367,8 @@ async function submitReview () {
       orderItemId: reviewItem.value.id,
       rating: reviewForm.rating,
       content: reviewForm.content.trim(),
-      anonymous: reviewForm.anonymous
+      anonymous: reviewForm.anonymous,
+      images: [...reviewForm.images]
     }])
     ElMessage.success('评价提交成功')
     const next = new Set(reviewedItemIds.value)
@@ -358,6 +381,31 @@ async function submitReview () {
     reviewSubmitting.value = false
   }
 }
+
+const hasShippedPhysical = computed(() => {
+  const subs = order.value?.subOrders || []
+  return subs.some((s) => {
+    if (subIsVirtual(s)) return false
+    if (['SHIPPED', 'COMPLETED'].includes(String(s.status || ''))) return true
+    if (s.shippedAt) return true
+    return (s.items || []).some((it) => Number(it.shippedQuantity || 0) > 0)
+  })
+})
+const canChangeBeforeShip = computed(() => {
+  if (order.value?.status !== 'PAID') return false
+  const subs = order.value?.subOrders || []
+  if (!subs.length) return true
+  return !subs.some((s) => {
+    if (['SHIPPED', 'COMPLETED', 'CANCELLED', 'REFUNDED'].includes(String(s.status || ''))) return true
+    if (s.shippedAt) return true
+    return (s.items || []).some((it) => Number(it.shippedQuantity || 0) > 0)
+  })
+})
+const canApplyInvoice = computed(() => {
+  if (!order.value) return false
+  if (['SHIPPED', 'COMPLETED'].includes(String(order.value.status || ''))) return true
+  return hasShippedPhysical.value
+})
 
 const virtualOnly = computed(() => {
   const subs = order.value?.subOrders || []
@@ -775,10 +823,11 @@ onBeforeUnmount(() => {
                 <span>{{ order.receiver.fullAddress }}</span>
               </div>
               <div v-if="order.buyerRemark" class="buyer-remark">买家留言：{{ order.buyerRemark }}</div>
-              <div v-if="order.status === 'PAID'" class="receiver-actions">
+              <div v-if="canChangeBeforeShip" class="receiver-actions">
                 <el-button text type="primary" @click="openAddressDialog">修改地址</el-button>
                 <el-button text type="danger" :loading="cancelling" @click="cancelOrder">取消订单（未发货）</el-button>
               </div>
+              <div v-else-if="order.status === 'PAID'" class="mm-muted" style="font-size:12px;margin-top:6px">已有商品发货，不能再修改地址或取消订单；剩余商品问题请联系店铺客服。</div>
             </div>
           </div>
 
@@ -986,7 +1035,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="mm-muted inv-pending">发票信息已随订单提交，发货后系统自动开具电子发票；跨店订单按店铺分别开具。</div>
             </div>
-            <el-button v-else-if="['SHIPPED','COMPLETED'].includes(order.status)" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
+            <el-button v-else-if="canApplyInvoice" plain style="width: 100%; margin-top: 12px" @click="openInvoice">申请开具电子发票</el-button>
             <div v-else-if="order.status === 'PAID'" class="mm-muted inv-pending" style="margin-top: 12px">订单发货后可申请开具电子发票；跨店订单按店铺分别开票。</div>
           </div>
 
@@ -1128,6 +1177,19 @@ onBeforeUnmount(() => {
             placeholder="说说商品质量、物流或使用体验，帮助其他买家参考"
           />
         </el-form-item>
+        <el-form-item label="晒图（选填，最多 6 张）">
+          <div class="review-upload">
+            <el-upload :show-file-list="false" :http-request="uploadReviewImage" accept="image/*" multiple>
+              <el-button size="small" :loading="reviewImageUploading">上传评价图片</el-button>
+            </el-upload>
+            <div v-if="reviewForm.images.length" class="evidence-thumbs">
+              <div v-for="(url, idx) in reviewForm.images" :key="url" class="evidence-thumb">
+                <el-image :src="resolveFileUrl(url)" :preview-src-list="reviewForm.images.map(resolveFileUrl)" :initial-index="idx" fit="cover" preview-teleported />
+                <button type="button" class="evidence-remove" @click="removeReviewImage(idx)">×</button>
+              </div>
+            </div>
+          </div>
+        </el-form-item>
         <el-form-item>
           <el-checkbox v-model="reviewForm.anonymous">匿名评价</el-checkbox>
         </el-form-item>
@@ -1161,6 +1223,7 @@ onBeforeUnmount(() => {
 .invoice-record:first-of-type { border-top: 0; padding-top: 2px; }
 .inv-shop { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .inv-actions { display: flex; gap: 8px; margin-top: 8px; }
+.review-upload { display: flex; flex-direction: column; gap: 8px; }
 .inv-pending { margin-top: 8px; font-size: 12px; }
 
 .order-steps { display: flex; align-items: center; gap: 12px; padding: 16px 22px; margin-bottom: 14px; }

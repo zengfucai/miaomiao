@@ -124,8 +124,12 @@ async function submit () {
   }
   submitting.value = true
   try {
-    await merchantApi.apply(form)
-    ElMessage.success('系统预审已通过，店铺已自动开通')
+    const res = await merchantApi.apply(form)
+    if (res?.status === 'PENDING') {
+      ElMessage.warning('资料已提交，证件或资质照片需人工复核，店铺暂未开通')
+    } else {
+      ElMessage.success('系统预审已通过，店铺已自动开通')
+    }
     await load()
     await store.fetchMerchant()
   } finally {
@@ -175,12 +179,14 @@ onMounted(load)
       <template v-else-if="loaded">
         <el-alert
           v-if="applications.length && applications[0].status === 'PENDING'"
-          title="您有一家新店正在平台审核中（第二家店需单独审核）。"
+          title="您的入驻申请正在审核中，店铺暂未开通（第二家店需单独审核）。"
           type="warning"
           :closable="false"
           show-icon
           class="mb16"
-        />
+        >
+          <template #default>证件号码或资质照片存疑时转人工复核，不会自动开店；审核结果以站内通知为准。</template>
+        </el-alert>
 
         <el-form v-if="!(applications.length && applications[0].status === 'PENDING')" ref="formRef" :model="form" :rules="rules" label-width="110px" class="apply-form">
           <el-form-item label="商家名称" prop="merchantName">

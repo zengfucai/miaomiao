@@ -28,6 +28,7 @@ const withdrawals = reactive({ list: [], total: 0, page: 1, size: 10, status: ''
 const commissions = reactive({ list: [], total: 0, page: 1, size: 10, status: '', keyword: '' })
 const ledger = reactive({ list: [], total: 0, page: 1, size: 10, type: '' })
 const reconciliations = reactive({ list: [], total: 0, page: 1, size: 10 })
+const reversals = reactive({ list: [], total: 0 })
 
 const rules = ref([])
 const categories = ref([])
@@ -101,6 +102,25 @@ async function unfreezeSettlement (row) {
   await Promise.all([loadOverview(), loadSettlements()])
   refreshBadges()
 }
+async function loadReversals () {
+  const res = await adminFinanceApi.settlements({ status: 'SETTLED', page: 1, size: 100 })
+  const list = (res.list || []).filter((r) => Number(r.refundedAmount || 0) > 0)
+  reversals.list = list
+  reversals.total = list.length
+}
+
+async function reviewReversal (row) {
+  const { value } = await ElMessageBox.prompt(
+    `结算单 ${row.settlementNo} 已结算后退款 ${money(row.refundedAmount)}，系统已自动冲减佣金与商家余额。请核对后填写复核结论：`,
+    '佣金 / 结算冲正复核',
+    { type: 'warning', inputValue: '退款金额与佣金冲减一致', inputValidator: (v) => (v && v.trim().length >= 2) || '至少填写 2 个字' }
+  )
+  await adminFinanceApi.reviewSettlementReversal(row.id, value.trim())
+  ElMessage.success('冲正复核已记录')
+  await Promise.all([loadOverview(), loadReversals(), loadSettlements()])
+  refreshBadges()
+}
+
 async function loadWithdrawals () {
   const res = await adminFinanceApi.withdrawals({ status: withdrawals.status || undefined, page: withdrawals.page, size: withdrawals.size })
   withdrawals.list = res.list || []
@@ -319,7 +339,7 @@ async function loadAll () {
   loading.value = true
   try {
     initDates()
-    await Promise.all([loadOverview(), loadSettlements(), loadWithdrawals(), loadRules(), loadCommissions(), loadLedger(), loadReconciliations()])
+    await Promise.all([loadOverview(), loadSettlements(), loadReversals(), loadWithdrawals(), loadRules(), loadCommissions(), loadLedger(), loadReconciliations()])
   } finally {
     loading.value = false
   }
@@ -336,7 +356,7 @@ onMounted(loadAll)
       <div class="page-head">
         <div>
           <h2 class="mm-title">平台财务中心</h2>
-          <div class="mm-muted">财务口径：结算金额=货款+运费-退款；数据看板 GMV 按商品成交额（不含运费）展示。佣金按 5% 默认规则净额计算。支付即生成待结算；确认收货/虚拟交付后系统自动结算，无需人工逐单审批；售后纠纷自动冻结，管理员只处理冻结异常单。</div>
+          <div class="mm-muted">财务口径：结算金额=货款+运费-退款；数据看板 GMV 按商品成交额（不含运费）展示。佣金按商品实付金额（商品金额 - 优惠券）的 5% 计算，运费与平台券不重复计提。支付即生成待结算；确认收货/虚拟交付后系统自动结算，无需人工逐单审批；售后纠纷自动冻结，管理员只处理冻结异常单。</div>
         </div>
         <el-button @click="loadAll">刷新数据</el-button>
       </div>
@@ -446,6 +466,39 @@ onMounted(loadAll)
             </div>
           </div>
           <el-pagination v-model:current-page="settlements.page" :page-size="settlements.size" :total="settlements.total" layout="total, prev, pager, next" class="pager" @current-change="loadSettlements" />
+        </el-tab-pane>
+
+        <el-tab-pane label="退款冲正复核" name="reversals">
+          <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
+            title="已结算订单发生退款时，系统会自动冲减佣金并回冲商家余额；这里列出所有已结算退款记录，供财务核对留痕。" />
+          <el-table :data="reversals.list" size="small" scrollbar-always-on>
+            <el-table-column label="结算单号" min-width="150">
+              <template #default="{ row }"><MmCopyId :value="row.settlementNo" tip="点击复制结算单号" :width="132" /></template>
+            </el-table-column>
+            <el-table-column prop="shopName" label="店铺" min-width="110" show-overflow-tooltip />
+            <el-table-column label="订单 / 子订单" min-width="170">
+              <template #default="{ row }">
+                <div class="cell-break">{{ row.orderNo }}</div>
+                <div class="mm-muted cell-break">{{ row.subOrderNo }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="退款冲减" width="110">
+              <template #default="{ row }"><b class="refund-line">-{{ money(row.refundedAmount) }}</b></template>
+            </el-table-column>
+            <el-table-column label="当前佣金 / 应结" width="150">
+              <template #default="{ row }">
+                <div>佣金 {{ money(row.commissionAmount) }}</div>
+                <div class="mm-muted">应结 {{ money(row.settleAmount) }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="remark" label="复核留痕" min-width="220" show-overflow-tooltip />
+            <el-table-column label="操作" width="100">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="reviewReversal(row)">复核确认</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-if="!reversals.list.length" description="暂无已结算退款冲正记录" :image-size="60" />
         </el-tab-pane>
 
         <el-tab-pane label="提现审核" name="withdrawals">

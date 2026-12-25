@@ -14,10 +14,10 @@
           <span class="dot" />
           {{ socketState === 'connected' ? '实时连接中' : socketState === 'connecting' ? '连接中…' : '离线（自动重连）' }}
         </div>
-        <el-empty v-if="!conversations.length && !activeKey" :image-size="70" :description="emptyText" />
+        <el-empty v-if="!visibleConversations.length && !activeKey" :image-size="70" :description="isAdminPortal ? '暂无平台客服会话' : emptyText" />
         <div v-else class="conv-list">
           <div
-            v-for="c in conversations"
+            v-for="c in visibleConversations"
             :key="c.conversationKey"
             class="conv-item"
             :class="{ active: activeKey === c.conversationKey }"
@@ -132,7 +132,7 @@
               maxlength="1000"
               show-word-limit
               placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-              @keydown.enter.exact.prevent="sendText"
+              @keydown="onComposerKeydown"
             />
             <div class="composer-foot">
               <span class="tip">{{ socketState === 'connected' ? '实时送达' : '离线状态将自动走接口发送' }} · 站外转账/联系方式会被平台拦截提醒</span>
@@ -189,6 +189,10 @@ const router = useRouter()
 const store = useUserStore()
 
 const conversations = ref([])
+const isAdminPortal = computed(() => route.path.startsWith('/admin'))
+const visibleConversations = computed(() =>
+  isAdminPortal.value ? conversations.value.filter((c) => c.kind === 'PLATFORM') : conversations.value
+)
 const messages = ref([])
 const activeKey = ref('')
 const activeKind = ref('')
@@ -353,10 +357,9 @@ async function openConversation (c) {
   messages.value = []
   await loadMessages()
   await loadConversations()
-  router.replace({ path: route.path, query: { conversationKey: c.conversationKey } })
 }
 
-async function openShopConversation (shopId, peerId, productId, orderId) {
+async function openShopConversation (shopId, peerId, productId, orderId, subOrderId) {
   resetActive()
   activeShopId.value = Number(shopId)
   activePeer.value = peerId ? Number(peerId) : null
@@ -371,14 +374,13 @@ async function openShopConversation (shopId, peerId, productId, orderId) {
       await chatApi.ensureContext({ shopId: Number(shopId), contextId: Number(productId), contextType: 'PRODUCT' })
       await loadMessages()
     } else if (orderId) {
-      await chatApi.ensureContext({ shopId: Number(shopId), contextId: Number(orderId), contextType: 'ORDER' })
+      await chatApi.ensureContext({ shopId: Number(shopId), contextId: Number(subOrderId || orderId), contextType: 'ORDER', subOrderId: subOrderId ? Number(subOrderId) : undefined })
       await loadMessages()
     }
     if (!activeKey.value) {
       activeKey.value = `SHOP:${shopId}:${store.user?.userId}`
     }
     if (activePeer.value) {
-      router.replace({ path: route.path, query: { conversationKey: activeKey.value } })
     }
     await loadConversations()
   } catch (e) {
@@ -397,7 +399,6 @@ async function startPlatform () {
     activeShopSide.value = store.isPlatformUser
     await loadMessages()
     await loadConversations()
-    router.replace({ path: route.path, query: { conversationKey: c.conversationKey } })
   } catch (e) {
     ElMessage.error(e.message || '平台客服暂时不可用')
   }
@@ -415,6 +416,14 @@ async function openLegacyPeer (peerId, name, shopId) {
 
 function sendText () {
   return send('TEXT')
+}
+
+function onComposerKeydown (e) {
+  if (e.key !== 'Enter') return
+  // Shift+Enter / Ctrl+Enter 保留换行；只有纯 Enter 才发送
+  if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+  e.preventDefault()
+  sendText()
 }
 
 async function send (msgType = 'TEXT', overrideContent = null) {
@@ -525,7 +534,6 @@ async function pickContact (u) {
   activeKey.value = `SHOP:${shopId}:${u.userId}`
   await loadMessages()
   await loadConversations()
-  router.replace({ path: route.path, query: { conversationKey: activeKey.value } })
 }
 
 async function openFromRoute () {
@@ -542,7 +550,7 @@ async function openFromRoute () {
   }
   if (q.platform === '1') { await startPlatform(); return }
   if (q.shopId) {
-    await openShopConversation(q.shopId, q.peerId, q.productId, q.orderId)
+    await openShopConversation(q.shopId, q.peerId, q.productId, q.orderId, q.subOrderId)
     return
   }
   if (q.peerId) { await openLegacyPeer(q.peerId, q.name, q.shopId) }

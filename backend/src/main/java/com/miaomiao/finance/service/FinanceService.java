@@ -167,7 +167,7 @@ public class FinanceService {
             CommissionRule rule = matchRule(item.getShopId(), categoryId);
             // 优先级：店铺规则 > 类目规则 > 全平台规则 > 类目 commission_rate > 系统配置 platform.commission_rate > 默认 5%
             BigDecimal rate = rule != null && rule.getRate() != null ? rule.getRate() : fallbackRate(categoryId);
-            BigDecimal base = nz(item.getTotalAmount());
+            BigDecimal base = nz(item.getTotalAmount()).subtract(nz(item.getCouponAmount())).max(BigDecimal.ZERO);
             BigDecimal commission = base.multiply(rate).setScale(2, RoundingMode.HALF_UP);
 
             OrderCommission oc = new OrderCommission();
@@ -229,6 +229,18 @@ public class FinanceService {
         Integer nonVirtual = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM order_item WHERE sub_order_id = ? AND product_type <> 'VIRTUAL'", Integer.class, subId);
         return nonVirtual == null || nonVirtual == 0;
+    }
+
+    /** 订单取消：作废待结算/冻结结算，佣金置为已放弃，商家不能继续提现 */
+    @Transactional
+    public void onOrderCancelled(Long orderId) {
+        jdbcTemplate.update("UPDATE order_commission SET status = 'WAIVED' WHERE order_id = ? AND status = 'PENDING'", orderId);
+        jdbcTemplate.update("""
+                UPDATE merchant_settlement
+                SET status = 'CANCELLED', settle_amount = 0, commission_amount = 0,
+                    remark = CONCAT(COALESCE(remark, ''), '；订单取消，结算单作废'), updated_at = NOW()
+                WHERE order_id = ? AND status IN ('PENDING','FROZEN')
+                """, orderId);
     }
 
     // ==================================================================
@@ -484,17 +496,19 @@ public class FinanceService {
         OrderCommission oc = mapper.findCommissionByItem(orderItemId);
         if (oc == null) return;
         List<Map<String, Object>> items = jdbcTemplate.queryForList(
-                "SELECT total_amount AS totalAmount, refunded_amount AS refundedAmount FROM order_item WHERE id = ?", orderItemId);
+                "SELECT total_amount AS totalAmount, coupon_amount AS couponAmount, refunded_amount AS refundedAmount FROM order_item WHERE id = ?", orderItemId);
         if (items.isEmpty()) return;
         BigDecimal total = nz(toBigDecimal(items.get(0).get("totalAmount")));
+        BigDecimal coupon = nz(toBigDecimal(items.get(0).get("couponAmount")));
+        BigDecimal actualBase = total.subtract(coupon).max(BigDecimal.ZERO);
         BigDecimal refundedBase = nz(toBigDecimal(items.get(0).get("refundedAmount")));
-        if (refundedBase.compareTo(total) > 0) refundedBase = total;
+        if (refundedBase.compareTo(actualBase) > 0) refundedBase = actualBase;
         BigDecimal rate = oc.getRate() == null ? BigDecimal.ZERO : oc.getRate();
-        BigDecimal retained = total.subtract(refundedBase).max(BigDecimal.ZERO);
+        BigDecimal retained = actualBase.subtract(refundedBase).max(BigDecimal.ZERO);
         BigDecimal newCommission = retained.multiply(rate).setScale(2, RoundingMode.HALF_UP);
         BigDecimal original = nz(oc.getCommissionAmount());
         BigDecimal refundedCommission = original.subtract(newCommission).max(BigDecimal.ZERO);
-        boolean fullyRefunded = refundedBase.compareTo(total) >= 0;
+        boolean fullyRefunded = refundedBase.compareTo(actualBase) >= 0;
         MerchantSettlement settlement = mapper.findSettlementBySub(subId);
         String newStatus = fullyRefunded ? "WAIVED"
                 : (settlement != null && "SETTLED".equals(settlement.getStatus()) ? "SETTLED" : "PENDING");
@@ -1000,6 +1014,31 @@ public class FinanceService {
                        ms.settled_by AS settledBy, ms.remark, ms.created_at AS createdAt, ms.updated_at AS updatedAt
                 """ + from + " ORDER BY ms.id DESC LIMIT ?, ? ", listArgs.toArray());
         return new PageResult<>(list, total == null ? 0 : total, p, s);
+    }
+
+    /** 已结算后退款的佣金/结算冲正复核：核对记录并留痕 */
+    @Transactional
+    public Map<String, Object> reviewSettlementReversal(Long adminId, Long settlementId, String note) {
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT id, settlement_no, status, refunded_amount FROM merchant_settlement WHERE id = ?", settlementId);
+        if (!"SETTLED".equals(String.valueOf(row.get("status")))) {
+            throw new BusinessException("只有已结算的退款记录需要做冲正复核");
+        }
+        if (new BigDecimal(String.valueOf(row.get("refunded_amount") == null ? "0" : row.get("refunded_amount")))
+                .compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("该结算单没有退款冲正记录");
+        }
+        String mark = "[冲正复核] " + LocalDateTime.now().withNano(0) + " 管理员 " + adminId
+                + " 已复核：" + (note == null || note.isBlank() ? "退款金额与佣金冲减一致" : note.trim());
+        jdbcTemplate.update("UPDATE merchant_settlement SET remark = CONCAT(COALESCE(remark,''), ?), updated_at = NOW() WHERE id = ?",
+                "；" + mark, settlementId);
+        return jdbcTemplate.queryForMap("""
+                SELECT id, settlement_no AS settlementNo, shop_name AS shopName, order_no AS orderNo,
+                       sub_order_no AS subOrderNo, refunded_amount AS refundedAmount,
+                       commission_amount AS commissionAmount, settle_amount AS settleAmount,
+                       status, remark, settled_at AS settledAt
+                FROM merchant_settlement WHERE id = ?
+                """, settlementId);
     }
 
     public PageResult<Map<String, Object>> listWithdrawals(String status, Long shopId, int page, int size) {

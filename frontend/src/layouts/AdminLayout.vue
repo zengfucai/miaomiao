@@ -78,7 +78,7 @@ const allGroups = [
     items: [
       { label: '订单管理', path: '/admin/orders', permission: 'admin:order:manage', icon: List },
       { label: '售后介入处理', path: '/admin/aftersales', permission: 'admin:aftersale:manage', icon: Warning },
-      { label: '平台客服会话', path: '/admin/chat', permission: 'admin:aftersale:manage', icon: Setting },
+      { label: '平台客服会话', path: '/admin/chat', permission: 'admin:chat:manage', icon: Setting },
       { label: '喵币充值审核', path: '/admin/wallet-recharges', permission: 'admin:finance:manage', icon: Ticket },
       { label: '喵币账户管理', path: '/admin/wallet-users', permission: 'admin:wallet:adjust', icon: Coin },
       { label: '财务结算对账', path: '/admin/finance', permission: 'admin:finance:manage', icon: Money }

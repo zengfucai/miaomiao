@@ -315,7 +315,10 @@ public class OrderService {
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BusinessException(404, "订单不存在");
         }
-        return buildDetail(order);
+        Map<String, Object> detail = buildDetail(order);
+        // 支付前后都返回订单优惠券，避免只有支付后才出现优惠行
+        detail.put("coupon", operationService.orderCoupon(orderId));
+        return detail;
     }
 
     public Map<String, Object> detailById(Long orderId) {
@@ -390,6 +393,11 @@ public class OrderService {
                 WHERE id = ? AND status = 'PAID'
                 """, name.trim(), phone.trim(), provinceCode == null ? "" : provinceCode.trim(),
                 region.trim(), address.trim(), orderId);
+        // 商家订单、发货弹窗、面单读的是子订单收货快照，必须同步，否则改完地址商家仍看到旧地址
+        jdbcTemplate.update("""
+                UPDATE order_sub SET receiver_name = ?, receiver_phone = ?, receiver_region = ?, receiver_address = ?
+                WHERE order_id = ? AND status = 'PAID'
+                """, name.trim(), phone.trim(), region.trim(), address.trim(), orderId);
         auditService.record("ORDER_ADDRESS_UPDATE", "ORDER", orderId,
                 "orderNo=" + order.getOrderNo() + ", newAddress=" + region + " " + address,
                 com.miaomiao.common.WebUtils.currentIp());
@@ -494,10 +502,12 @@ public class OrderService {
         }
         orderMainMapper.markCancelled(order.getId(), from, LocalDateTime.now(), reason);
         orderSubMapper.forceStatusByOrder(order.getId(), "CANCELLED");
+        financeService.onOrderCancelled(order.getId());
         log(order.getId(), null, from, "CANCELLED", operatorType, operatorId, reason);
-        operationService.releaseCouponForOrder(order.getId());
+        boolean couponReleased = operationService.releaseCouponForOrder(order.getId());
         operationService.notify(order.getUserId(), "ORDER", "订单已取消",
-                "订单 " + order.getOrderNo() + " 已取消：" + reason + "；使用的优惠券已退回账户", "ORDER", order.getId());
+                "订单 " + order.getOrderNo() + " 已取消：" + reason
+                        + (couponReleased ? "；使用的优惠券已退回账户" : "；本单未使用优惠券"), "ORDER", order.getId());
     }
 
     /** 后台修改订单状态：仅允许安全的状态修正，资金类操作（退款）走强制退款接口 */

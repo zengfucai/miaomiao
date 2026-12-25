@@ -46,6 +46,7 @@ const routes = [
       { path: '', name: 'home', component: () => import('../views/mall/Home.vue'), meta: { public: true } },
       { path: 'products', name: 'productList', component: () => import('../views/mall/ProductList.vue'), meta: { public: true } },
       { path: 'products/:id', name: 'productDetail', component: () => import('../views/mall/ProductDetail.vue'), meta: { public: true } },
+      { path: 'shops', name: 'shopList', component: () => import('../views/mall/Shops.vue'), meta: { public: true } },
       { path: 'shops/:id', name: 'shopPage', component: () => import('../views/mall/ShopPage.vue'), meta: { public: true } },
       { path: 'cart', name: 'cart', component: () => import('../views/mall/CartPage.vue') },
       { path: 'checkout', name: 'checkout', component: () => import('../views/mall/Checkout.vue') },
@@ -114,7 +115,7 @@ const routes = [
       { path: 'orders', name: 'adminOrders', component: () => import('../views/admin/Orders.vue'), meta: { permission: 'admin:order:manage' } },
       { path: 'aftersales', name: 'adminAftersales', component: () => import('../views/admin/Aftersales.vue'), meta: { permission: 'admin:aftersale:manage' } },
       { path: 'audit-logs', name: 'adminAuditLogs', component: () => import('../views/admin/AuditLogs.vue'), meta: { permission: 'admin:audit:view' } },
-      { path: 'chat', name: 'adminChat', component: () => import('../views/mall/Chat.vue'), meta: { permission: 'admin:aftersale:manage' } }
+      { path: 'chat', name: 'adminChat', component: () => import('../views/mall/Chat.vue'), meta: { permission: 'admin:chat:manage' } }
     ]
   },
   { path: '/:pathMatch(.*)*', name: 'notFound', component: () => import('../views/mall/NotFound.vue'), meta: { public: true } }

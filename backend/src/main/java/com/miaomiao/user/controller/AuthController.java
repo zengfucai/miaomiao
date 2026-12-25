@@ -1,5 +1,6 @@
 package com.miaomiao.user.controller;
 
+import com.miaomiao.chat.ws.ChatWebSocketHandler;
 import com.miaomiao.common.ApiResponse;
 import com.miaomiao.common.BusinessException;
 import com.miaomiao.common.WebUtils;
@@ -37,6 +38,7 @@ public class AuthController {
     private final UserService userService;
     private final SessionTokenService sessionTokenService;
     private final SessionRegistryService sessionRegistryService;
+    private final ChatWebSocketHandler chatWebSocketHandler;
     private final StringRedisTemplate redis;
 
     @PublicApi
@@ -190,7 +192,10 @@ public class AuthController {
             String token = readAdminToken(request);
             if (token != null) {
                 Long tokenUserId = sessionTokenService.resolveAdmin(token);
-                if (tokenUserId != null) sessionRegistryService.kick(tokenUserId, token);
+                if (tokenUserId != null) {
+                    sessionRegistryService.kick(tokenUserId, token);
+                    chatWebSocketHandler.closeUser(tokenUserId);
+                }
                 sessionTokenService.revokeAdmin(token);
             }
             ResponseCookie clearAdmin = ResponseCookie.from(SessionTokenService.ADMIN_COOKIE, "")
@@ -201,13 +206,20 @@ public class AuthController {
         String mallToken = readCookie(request, SessionTokenService.MALL_COOKIE);
         if (mallToken != null) {
             Long mallUserId = sessionTokenService.resolveMall(mallToken);
-            if (mallUserId != null) sessionRegistryService.kick(mallUserId, mallToken);
+            if (mallUserId != null) {
+                sessionRegistryService.kick(mallUserId, mallToken);
+                chatWebSocketHandler.closeUser(mallUserId);
+            }
             sessionTokenService.revokeMall(mallToken);
         }
         HttpSession session = request.getSession(false);
         if (session != null) {
             Object uid = session.getAttribute("userId");
-            if (uid != null) sessionRegistryService.kick(Long.valueOf(uid.toString()), session.getId());
+            if (uid != null) {
+                Long sessionUserId = Long.valueOf(uid.toString());
+                sessionRegistryService.kick(sessionUserId, session.getId());
+                chatWebSocketHandler.closeUser(sessionUserId);
+            }
             session.invalidate();
         }
         ResponseCookie clearMallToken = ResponseCookie.from(SessionTokenService.MALL_COOKIE, "")

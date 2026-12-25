@@ -461,7 +461,11 @@ public class UserService {
             throw new BusinessException("订单不存在");
         }
         String status = String.valueOf(rows.get(0).get("status"));
-        if (!List.of("SHIPPED", "COMPLETED").contains(status)) {
+        Long shippedSubs = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM order_sub WHERE order_id = ? AND status IN ('SHIPPED','COMPLETED')
+                """, Long.class, orderId);
+        if (!List.of("SHIPPED", "COMPLETED").contains(status)
+                && (shippedSubs == null || shippedSubs == 0)) {
             throw new BusinessException("订单发货后才能申请开具发票");
         }
         jdbcTemplate.update("""

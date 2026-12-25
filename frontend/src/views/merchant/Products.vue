@@ -824,7 +824,7 @@ onUnmounted(() => {
         <el-table-column label="SKU/价格" min-width="160">
           <template #default="{ row }">
             <div v-for="s in row.skus" :key="s.id" class="sku-line">
-              {{ s.skuCode }}：￥{{ s.price }}
+              {{ s.skuCode }}：￥{{ Number(s.price || 0).toFixed(2) }}
               <el-tag v-if="s.status === 'DISABLED'" size="small" type="info">停用</el-tag>
               <el-tag v-if="Number(s.stockAvailable ?? s.available ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.available ?? 0) }}</el-tag>
             </div>
@@ -871,7 +871,7 @@ onUnmounted(() => {
             {{ row.productType === 'VIRTUAL' ? `虚拟 · ${cardKindOf(row.virtualDeliveryType)}` : '实体商品' }} · 分类 {{ row.categoryName || row.categoryId }}
           </div>
           <div v-for="s in row.skus" :key="s.id" class="sku-line">
-            {{ s.skuCode }}：￥{{ s.price }}
+            {{ s.skuCode }}：￥{{ Number(s.price || 0).toFixed(2) }}
             <el-tag v-if="s.status === 'DISABLED'" size="small" type="info">停用</el-tag>
             <el-tag v-if="Number(s.stockAvailable ?? s.available ?? 0) <= 5" size="small" type="danger">库存 {{ Number(s.stockAvailable ?? s.available ?? 0) }}</el-tag>
           </div>
@@ -901,7 +901,7 @@ onUnmounted(() => {
     </div>
 
     <!-- 商品编辑 -->
-    <el-dialog v-model="editorVisible" :title="editingId ? '编辑商品' : '新建商品'" width="900px" top="4vh">
+    <el-dialog v-model="editorVisible" :title="editingId ? '编辑商品' : '新建商品'" width="min(900px, 94vw)" top="4vh">
       <el-form label-width="100px">
         <el-form-item label="商品名称">
           <el-input v-model="form.name" maxlength="150" @blur="recommendCategory" />
@@ -1084,7 +1084,7 @@ onUnmounted(() => {
     </el-dialog>
 
     <!-- 库存弹窗 -->
-    <el-dialog v-model="stockVisible" :title="`库存管理 - ${stockProduct?.name || ''}`" width="820px">
+    <el-dialog v-model="stockVisible" :title="`库存管理 - ${stockProduct?.name || ''}`" width="min(820px, 94vw)">
       <el-table :data="stockSkus" size="small" scrollbar-always-on>
         <el-table-column label="SKU" min-width="160">
           <template #default="{ row }">
@@ -1131,7 +1131,7 @@ onUnmounted(() => {
       </el-form>
     </el-dialog>
 
-    <el-dialog v-model="flowsVisible" :title="`库存流水 - ${flowsSku?.skuCode || ''}`" width="820px">
+    <el-dialog v-model="flowsVisible" :title="`库存流水 - ${flowsSku?.skuCode || ''}`" width="min(820px, 94vw)">
       <el-table :data="flows" size="small" scrollbar-always-on>
         <el-table-column prop="type" label="类型" width="130" />
         <el-table-column prop="deltaAvailable" label="可售变化" width="80" />
@@ -1146,7 +1146,7 @@ onUnmounted(() => {
     </el-dialog>
 
     <!-- 卡密/兑换码库存弹窗 -->
-    <el-dialog v-model="cardVisible" :title="`${cardKind}库存 - ${cardProduct?.name || ''}`" width="860px" @closed="closeCards">
+    <el-dialog v-model="cardVisible" :title="`${cardKind}库存 - ${cardProduct?.name || ''}`" width="min(860px, 94vw)" @closed="closeCards">
       <div class="card-bar">
         <el-select v-model="cardSkuId" style="width: 220px" @change="() => loadCards()">
           <el-option v-for="s in cardSkus" :key="s.id" :label="`${s.skuCode}（${cardAvailableLabel} ${s.cardAvailable ?? 0}）`" :value="s.id" />

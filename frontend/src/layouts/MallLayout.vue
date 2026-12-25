@@ -318,6 +318,10 @@ onUnmounted(() => {
       <div class="footer-brand">🐱 喵喵购物 MiaoMiao Shopping · 多商家综合电商平台</div>
       <div class="footer-sub">平台自营 + 第三方商家 · 实体商品与虚拟商品统一购物车</div>
       <div class="footer-links">
+        <router-link to="/agreement">用户协议</router-link>
+        <router-link to="/privacy">隐私政策</router-link>
+        <router-link to="/help">帮助中心</router-link>
+        <router-link to="/about">关于我们</router-link>
         <router-link v-if="!store.isMerchant && !store.isPlatformUser" to="/merchant/apply">商家入驻</router-link>
         <router-link v-if="store.isMerchant" to="/merchant/shops">进入商家工作台</router-link>
         <a v-if="store.isPlatformUser" href="/admin" class="plain-portal-link">进入平台后台</a>

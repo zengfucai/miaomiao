@@ -68,8 +68,9 @@ public class ChatController {
         Long userId = AuthContext.currentUserId();
         Long shopId = longVal(body, "shopId");
         Long contextId = longVal(body, "contextId");
+        Long subOrderId = longVal(body, "subOrderId");
         String contextType = body == null || body.get("contextType") == null ? null : body.get("contextType").toString();
-        Map<String, Object> saved = chatService.ensureContext(userId, shopId, contextId, contextType);
+        Map<String, Object> saved = chatService.ensureContext(userId, shopId, contextId, contextType, subOrderId);
         if (saved != null) chatWebSocketHandler.pushChat(saved);
         return ApiResponse.ok(saved);
     }

@@ -3,12 +3,13 @@ import { onMounted, reactive, ref } from 'vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index'
-import { adminApi, riskApi, appealApi } from '../../api'
+import { adminApi, adminOperationApi, riskApi, appealApi } from '../../api'
 import { resolveFileUrl } from '../../config'
 
 const loading = ref(true)
 const list = ref([])
 const total = ref(0)
+const openCount = ref(0)
 const query = reactive({ status: '', keyword: '', page: 1, size: 10 })
 const governanceVisible = ref(false)
 const governanceLoading = ref(false)
@@ -54,9 +55,13 @@ const statusMap = {
 async function load () {
   loading.value = true
   try {
-    const data = await adminApi.shops({ ...query })
+    const [data, stats] = await Promise.all([
+      adminApi.shops({ ...query }),
+      adminOperationApi.stats().catch(() => null)
+    ])
     list.value = data.list
     total.value = data.total
+    if (stats && stats.shopCount != null) openCount.value = stats.shopCount
   } finally {
     loading.value = false
   }
@@ -137,6 +142,7 @@ onMounted(load)
 <template>
   <div class="mm-card">
     <h2 class="mm-title">店铺管理</h2>
+    <div class="mm-muted" style="margin:-4px 0 12px">营业中店铺 {{ openCount }} 家（与总览、运营、前台「品质好店」同一口径：营业中且有在售商品）；本页列表为全部店铺 {{ total }} 家（含待审、暂停、关闭）。</div>
     <div class="mm-toolbar">
       <el-input v-model="query.keyword" placeholder="店铺名称" clearable style="width: 200px" @keyup.enter="search" />
       <el-select v-model="query.status" placeholder="店铺状态" clearable style="width: 140px" @change="search">

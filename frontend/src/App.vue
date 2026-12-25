@@ -32,16 +32,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="routeLoading" class="route-progress" aria-hidden="true"><span /></div>
-  <div v-if="routeLoading" class="route-loading-page" role="status" aria-live="polite">
-    <div class="route-loading-card">
-      <span class="route-spinner" aria-hidden="true" />
-      <strong>页面加载中…</strong>
-      <span class="route-loading-hint">正在读取账号与页面数据，请稍候</span>
-      <i class="route-skeleton w80" />
-      <i class="route-skeleton w60" />
-      <i class="route-skeleton w90" />
-    </div>
-  </div>
   <el-config-provider :locale="zhCn">
     <router-view />
   </el-config-provider>
@@ -126,7 +116,8 @@ onBeforeUnmount(() => {
 }
 
 /* 通用表格/弹窗适配：窄屏不裁切右侧关键列，表格横向滚动条常显 */
-.el-dialog { max-width: calc(100vw - 24px); }
+.el-dialog { max-width: calc(100vw - 24px); margin-left: auto !important; margin-right: auto !important; }
+.el-descriptions__content { white-space: pre-wrap; word-break: break-word; }
 .el-dialog__body { overflow-x: auto; }
 .el-table .cell { word-break: break-word; }
 .el-table .el-scrollbar__bar.is-horizontal { height: 8px; opacity: 1; }

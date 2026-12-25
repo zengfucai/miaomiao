@@ -23,10 +23,14 @@ async function contactService (order) {
   }
   try {
     const c = await chatApi.shopContact(shop.shopId)
-    router.push({
-      path: '/chat',
-      query: { shopId: shop.shopId, peerId: c.userId, name: c.nickname, orderId: order.id }
+    const q = new URLSearchParams({
+      shopId: String(shop.shopId),
+      peerId: String(c.userId),
+      name: String(c.nickname || ''),
+      orderId: String(order.id),
+      subOrderId: String(shop.subOrderId)
     })
+    router.replace(`/chat?${q.toString()}`)
   } catch (e) {
     ElMessage.error(e.message || '暂时无法联系客服')
   }

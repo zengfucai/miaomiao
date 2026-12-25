@@ -342,6 +342,19 @@ public class PlatformUpgradeInitializer implements ApplicationRunner {
         grantPermission("SUPER_ADMIN", "admin:sensitive-word:manage");
         grantPermission("PLATFORM_OPERATOR", "admin:sensitive-word:manage");
         grantPermission("SUPER_ADMIN", "admin:exception:manage");
+        ensurePermission("admin:chat:manage", "平台客服接待", "admin");
+        try {
+            jdbc.update("""
+                    INSERT INTO coupon_template(name, type, shop_id, amount, min_amount, total_count, claimed_count,
+                                               per_user_limit, start_at, end_at, status, description)
+                    SELECT '新人专享券', 'NEW_USER', NULL, 10.00, 50.00, 10000, 0, 1, NOW(),
+                           DATE_ADD(NOW(), INTERVAL 365 DAY), 'ACTIVE', '新用户首单可用，满 50 减 10'
+                    FROM DUAL
+                    WHERE NOT EXISTS (SELECT 1 FROM coupon_template WHERE type = 'NEW_USER' AND status = 'ACTIVE')
+                    """);
+        } catch (Exception ignored) { }
+        grantPermission("SUPER_ADMIN", "admin:chat:manage");
+        grantPermission("PLATFORM_OPERATOR", "admin:chat:manage");
         for (String role : new String[]{"ADMIN", "PLATFORM_OPERATOR", "PLATFORM_FINANCE"}) {
             grantPermission(role, "admin:exception:manage");
         }

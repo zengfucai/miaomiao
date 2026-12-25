@@ -222,6 +222,9 @@ onBeforeUnmount(() => {
           <div class="stat-sub">已打款金额</div>
         </div>
       </div>
+      <div class="commission-note">
+        佣金口径：按实付金额（商品金额 − 优惠券）乘以适用佣金比例计算；平台标准比例为 5%，店铺或类目有专属规则时以规则为准。结算金额 = 商品金额 − 退款 + 运费 − 优惠券 − 佣金。
+      </div>
     </div>
 
     <div class="mm-card">
@@ -483,6 +486,18 @@ onBeforeUnmount(() => {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.commission-note {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: #606266;
+  font-size: 13px;
+  line-height: 1.6;
+}
+</style>
 
 <style scoped>
 .finance-head {

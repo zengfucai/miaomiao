@@ -81,6 +81,9 @@ public class MerchantService {
         if (reused != null && reused > 0) {
             throw new BusinessException("资质照片疑似站内商品图片，不能作为证件原件；请上传与证件类型对应的清晰照片，否则将转人工复核");
         }
+        if (isSampleId(licenseNo)) {
+            throw new BusinessException("该证件号是公开示例号，不能用于真实入驻；请填写本人/本企业真实证件号");
+        }
         if (shopName.length() < 2 || shopName.length() > 60) {
             throw new BusinessException("请填写 2~60 个字符的店铺名称");
         }
@@ -105,6 +108,21 @@ public class MerchantService {
             throw new BusinessException(409, "店铺名称「" + shopName + "」已被使用，请更换店名");
         }
 
+        String combined = (merchantName + " " + shopName + " " + (req.getDescription() == null ? "" : req.getDescription()) + " " + licenseImage).toLowerCase();
+        String licenseLower = licenseImage.toLowerCase();
+        boolean enterprise = "ENTERPRISE".equals(merchantType);
+        boolean licenseNoLooksIdCard = licenseNo != null && licenseNo.toUpperCase().matches("^\\d{17}[0-9X]$");
+        boolean imageLooksIdCard = containsAny(licenseLower, "idcard", "id-card", "shenfenzheng", "identity", "身份证");
+        boolean imageLooksBusinessLicense = containsAny(licenseLower, "business-license", "businesslicense", "yyzz", "营业执照");
+        boolean manualReview = containsAny(combined, "测试", "示例", "demo", "test", "sample", "随便一张", "伪造", "假证")
+                // 证件类型与资料明显不符：企业提交身份证号/身份证图，或个人提交营业执照图，转人工
+                || (enterprise && (licenseNoLooksIdCard || imageLooksIdCard))
+                || (!enterprise && imageLooksBusinessLicense)
+                || licenseLower.endsWith(".svg")
+                // 证件图与店铺 Logo 相同、明显占位图、或不是 jpg/png/webp 位图，无法自动核验，转人工
+                || licenseImage.equals(shopLogo)
+                || containsAny(licenseLower, "placeholder", "noimage", "no-image", "avatar", "logo-default")
+                || (!licenseLower.matches(".*\\.(jpg|jpeg|png|webp)(\\?.*)?$"));
         MerchantApplication app = new MerchantApplication();
         app.setUserId(userId);
         app.setMerchantName(merchantName);
@@ -116,8 +134,17 @@ public class MerchantService {
         app.setDescription(blankToNull(req.getDescription()));
         app.setShopName(shopName);
         app.setShopLogo(shopLogo);
-        app.setStatus("APPROVED");
+        app.setStatus(manualReview ? "PENDING" : "APPROVED");
         applicationMapper.insert(app);
+        if (manualReview) {
+            riskService.notifyUser(userId, "入驻资料进入人工复核",
+                    "「" + shopName + "」的证件或资质照片需要人工核对，店铺暂未开通；复核结果会通知你。",
+                    "MERCHANT_APPLICATION", app.getId());
+            auditService.record("MERCHANT_MANUAL_REVIEW", "MERCHANT_APPLICATION", app.getId(),
+                    "merchantName=" + merchantName + ", shopName=" + shopName + ", reason=资料含测试/示例标记或资质图存疑",
+                    WebUtils.currentIp());
+            return app;
+        }
         jdbcTemplate.update("UPDATE merchant_application SET reviewed_by = 0, reviewed_at = NOW() WHERE id = ?", app.getId());
 
         Merchant merchant = new Merchant();
@@ -251,6 +278,7 @@ public class MerchantService {
         for (Long id : ids) {
             MerchantApplication app = applicationMapper.findById(id);
             if (app == null || !"PENDING".equals(app.getStatus())) continue;
+            if (needsManualReview(app)) continue;
             if (merchantMapper.findByUserId(app.getUserId()) != null) continue;
             try {
                 approve(0L, id);
@@ -400,4 +428,43 @@ public class MerchantService {
         for (int i = 0; i < 17; i++) sum += (v.charAt(i) - '0') * weights[i];
         return check[sum % 11] == v.charAt(17);
     }
+    private boolean isSampleId(String no) {
+        if (no == null || no.isBlank()) return false;
+        String v = no.trim().toUpperCase();
+        // 常见公开示例号、重复/顺序假号
+        if (v.startsWith("11010119900307") || v.startsWith("11010519491231")
+                || v.equals("110101199003076187") || v.equals("11010519491231002X")
+                || v.matches("^(\\d)\\1{16}[0-9X]$")
+                || v.matches("^1234567890.*") || v.matches("^0+$")) {
+            return true;
+        }
+        // 18 位身份证做校验位校验，示例号/随手编的号大多无法通过
+        if (v.matches("^\\d{17}[0-9X]$")) {
+            int[] w = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
+            char[] check = {'1','0','X','9','8','7','6','5','4','3','2'};
+            int sum = 0;
+            for (int i = 0; i < 17; i++) sum += (v.charAt(i) - '0') * w[i];
+            if (v.charAt(17) != check[sum % 11]) return true;
+        }
+        return false;
+    }
+
+    private boolean containsAny(String text, String... keys) {
+        if (text == null) return false;
+        for (String k : keys) if (text.contains(k)) return true;
+        return false;
+    }
+
+    private boolean needsManualReview(MerchantApplication app) {
+        String text = ((app.getMerchantName() == null ? "" : app.getMerchantName()) + " "
+                + (app.getShopName() == null ? "" : app.getShopName()) + " "
+                + (app.getDescription() == null ? "" : app.getDescription()) + " "
+                + (app.getLicenseImage() == null ? "" : app.getLicenseImage())).toLowerCase();
+        String img = app.getLicenseImage() == null ? "" : app.getLicenseImage().toLowerCase();
+        return containsAny(text, "测试", "示例", "demo", "test", "sample", "随便一张", "伪造", "假证")
+                || img.endsWith(".svg")
+                || containsAny(img, "placeholder", "noimage", "no-image", "avatar", "logo-default")
+                || (!img.isEmpty() && !img.matches(".*\\.(jpg|jpeg|png|webp)(\\?.*)?$"));
+    }
+
 }

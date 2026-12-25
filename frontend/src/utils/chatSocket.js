@@ -39,6 +39,9 @@ function openSocket () {
   if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return
   let url
   try { url = resolveWsUrl('/ws/chat') } catch (e) { scheduleReconnect(); return }
+  // 同一浏览器可能同时登录买家与后台账号，握手时明确当前门户，后端据此选择对应令牌
+  const portal = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin') ? 'admin' : 'mall'
+  url += (url.includes('?') ? '&' : '?') + 'portal=' + portal
   socketState.value = 'connecting'
   let ws
   try { ws = new WebSocket(url) } catch (e) { scheduleReconnect(); return }

@@ -708,6 +708,9 @@ export const adminFinanceApi = {
   settle (id) {
     return http.post(`/admin/finance/settlements/${id}/settle`)
   },
+  reviewSettlementReversal (id, note) {
+    return http.post(`/admin/finance/settlements/${id}/reversal-review`, { note })
+  },
   freezeSettlement (id, reason) {
     return http.post(`/admin/finance/settlements/${id}/freeze`, { reason })
   },

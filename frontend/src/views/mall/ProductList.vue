@@ -22,6 +22,7 @@ const list = ref([])
 const total = ref(0)
 const loading = ref(false)
 const suggestions = ref([])
+const correctionWord = ref('')
 const metaLoading = ref(true)
 const error = ref(false)
 const drawerOpen = ref(false)
@@ -156,7 +157,13 @@ function pushQuery (patch = {}) {
     ...(filters.page > 1 ? { page: filters.page } : {}),
     ...patch
   }
-  router.replace({ path: '/products', query: next })
+  // 用字符串地址替换，避免对象 query 在当前浏览器里只更新内存路由、不写地址栏
+  const qs = new URLSearchParams()
+  Object.entries(next).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+  })
+  const search = qs.toString()
+  router.replace(`/products${search ? `?${search}` : ''}`)
 }
 
 async function load () {
@@ -193,19 +200,52 @@ async function load () {
   }
 }
 
+function editDistance (a, b) {
+  const s1 = String(a || ''), s2 = String(b || '')
+  const dp = Array.from({ length: s1.length + 1 }, (_, i) => [i, ...Array(s2.length).fill(0)])
+  for (let j = 0; j <= s2.length; j++) dp[0][j] = j
+  for (let i = 1; i <= s1.length; i++) {
+    for (let j = 1; j <= s2.length; j++) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (s1[i - 1] === s2[j - 1] ? 0 : 1))
+    }
+  }
+  return dp[s1.length][s2.length]
+}
+
 async function loadSuggestions () {
   try {
     const home = await mallApi.home()
     const kw = (filters.keyword || '').trim()
     suggestions.value = (home?.hotKeywords || []).filter((w) => w && w !== kw).slice(0, 6)
-  } catch (e) { suggestions.value = [] }
+    const pool = [...new Set([
+      ...(home?.hotKeywords || []),
+      ...(home?.hotProducts || []).map((x) => x?.name || x?.spuName).filter(Boolean),
+      ...flatCategories.value.map((c) => c.name).filter(Boolean),
+      ...shops.value.map((x) => x.shopName).filter(Boolean),
+      ...brands.value.map((x) => x.name).filter(Boolean)
+    ])]
+    let best = ''
+    let bestScore = 0
+    for (const word of pool) {
+      if (!word || word === kw) continue
+      const d = editDistance(kw, word)
+      const maxLen = Math.max(kw.length, String(word).length)
+      const score = 1 - d / Math.max(1, maxLen)
+      if (d <= Math.max(1, Math.floor(maxLen / 3)) && score >= 0.5 && score > bestScore) {
+        best = word
+        bestScore = score
+      }
+    }
+    correctionWord.value = best
+  } catch (e) { suggestions.value = []; correctionWord.value = '' }
 }
 
-function searchBySuggestion (word) {
+async function searchBySuggestion (word) {
   filters.keyword = word
   filters.page = 1
-  pushQuery({ keyword: word, page: undefined })
-  load()
+  // 直接写字符串地址，确保地址栏与新关键词一致；路由 watch 会触发重新查询
+  await router.replace(`/products?keyword=${encodeURIComponent(word)}`)
+  if (route.path !== '/products' || String(route.query.keyword || '') !== word) load()
 }
 
 function normalizePrice () {
@@ -631,6 +671,10 @@ onMounted(async () => {
               title="没有找到符合条件的商品"
               description="可能是关键词有错别字，试试下面的热门搜索或清空筛选"
             >
+              <div v-if="correctionWord" class="search-suggest correction">
+                <span>你是不是想搜：</span>
+                <button type="button" class="quick-chip" @click="searchBySuggestion(correctionWord)">{{ correctionWord }}</button>
+              </div>
               <div v-if="suggestions.length" class="search-suggest">
                 <span>猜你想搜：</span>
                 <button v-for="w in suggestions" :key="w" type="button" class="quick-chip" @click="searchBySuggestion(w)">{{ w }}</button>
@@ -1347,5 +1391,6 @@ onMounted(async () => {
 </style>
 
 <style scoped>
+.search-suggest.correction { color: var(--mm-color-primary); font-weight: 600; }
 .search-suggest { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin: 8px 0 14px; color: var(--mm-text-2); font-size: 13px; }
 </style>

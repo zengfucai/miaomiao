@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus/es/components/message/index'
 import { adminApi } from '../../api'
-import { User, CircleCheck, Document, Shop, House, DataLine, Grid } from '@element-plus/icons-vue'
+import { User, CircleCheck, Document, Shop, House, DataLine } from '@element-plus/icons-vue'
 import MmSkeleton from '../../components/ui/MmSkeleton.vue'
 import { useUserStore } from '../../stores/user'
 
@@ -28,8 +28,7 @@ const cards = computed(() => [
   { label: '待审核商家申请', value: data.value.pendingMerchantApplications ?? 0, icon: Document, color: '#f59e0b', perm: 'admin:merchant:review', to: '/admin/merchants' },
   { label: '已合作商家主体', value: data.value.totalMerchants ?? 0, icon: Shop, color: '#3b82f6', perm: 'admin:merchant:review', to: '/admin/merchants' },
   { label: '待审核店铺', value: data.value.pendingShops ?? 0, icon: House, color: '#f59e0b', perm: 'admin:shop:manage', to: '/admin/shops' },
-  { label: '营业中店铺（含无在售商品）', value: data.value.openShops ?? 0, icon: DataLine, color: '#22c55e', perm: 'admin:shop:manage', to: '/admin/shops' },
-  { label: '店铺总数（含已关闭/待审核）', value: data.value.totalShops ?? 0, icon: Grid, color: '#8b5cf6', perm: 'admin:shop:manage', to: '/admin/shops' }
+  { label: '营业中店铺（有在售商品，与前台一致）', value: data.value.openShops ?? 0, icon: DataLine, color: '#22c55e', perm: 'admin:shop:manage', to: '/admin/shops' }
 ])
 const visibleCards = computed(() => cards.value.filter((c) => store.hasPermission(c.perm)))
 

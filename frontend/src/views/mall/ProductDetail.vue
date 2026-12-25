@@ -30,7 +30,13 @@ async function contactShop () {
   if (!shop.value?.id) return
   try {
     const c = await chatApi.shopContact(shop.value.id)
-    router.push({ path: '/chat', query: { peerId: c.userId, name: c.nickname, shopId: shop.value.id, productId: product.value?.id || route.params.id } })
+    const q = new URLSearchParams({
+      peerId: String(c.userId),
+      name: String(c.nickname || ''),
+      shopId: String(shop.value.id),
+      productId: String(spu.value?.id || route.params.id)
+    })
+    router.replace(`/chat?${q.toString()}`)
   } catch (e) { ElMessage.error(e.message || '暂时无法联系客服') }
 }
 
@@ -100,6 +106,13 @@ const virtualDeliveryText = computed(() => {
 })
 
 const coupons = ref([])
+const couponGroups = computed(() => {
+  const all = coupons.value || []
+  return [
+    { key: 'platform', title: '平台优惠券', sub: '平台券可与店铺券叠加，结算时自动抵扣', list: all.filter((c) => String(c.type || 'PLATFORM') !== 'SHOP') },
+    { key: 'shop', title: '店铺优惠券', sub: '仅限本店铺商品使用，结算时自动抵扣', list: all.filter((c) => String(c.type || '') === 'SHOP') }
+  ].filter((g) => g.list.length)
+})
 const couponLoading = ref(false)
 const claimingCouponId = ref(null)
 const claimedTemplateIds = ref(new Set())
@@ -685,27 +698,29 @@ onMounted(load)
           </div>
 
           <!-- 领券 -->
-          <div v-if="coupons.length" class="coupon-box" v-loading="couponLoading">
-            <div class="coupon-head">
-              <span class="coupon-title">店铺优惠券</span>
-              <span class="coupon-sub">先领券再下单，结算时自动抵扣</span>
-            </div>
-            <div class="coupon-list">
-              <div v-for="c in coupons" :key="c.id" class="coupon-card">
-                <div class="coupon-value">¥<b>{{ Number(c.amount || 0).toFixed(0) }}</b></div>
-                <div class="coupon-info">
-                  <div class="coupon-name">{{ c.name }}</div>
-                  <div class="coupon-rule">满 ¥{{ Number(c.minAmount || 0).toFixed(2) }} 可用 · 至 {{ String(c.endAt || '').slice(0, 10) }}</div>
+          <div v-if="couponGroups.length" class="coupon-box" v-loading="couponLoading">
+            <div v-for="g in couponGroups" :key="g.key" class="coupon-group">
+              <div class="coupon-head">
+                <span class="coupon-title">{{ g.title }}</span>
+                <span class="coupon-sub">{{ g.sub }}</span>
+              </div>
+              <div class="coupon-list">
+                <div v-for="c in g.list" :key="c.id" class="coupon-card">
+                  <div class="coupon-value">¥<b>{{ Number(c.amount || 0).toFixed(0) }}</b></div>
+                  <div class="coupon-info">
+                    <div class="coupon-name">{{ c.name }}</div>
+                    <div class="coupon-rule">满 ¥{{ Number(c.minAmount || 0).toFixed(2) }} 可用 · 至 {{ String(c.endAt || '').slice(0, 10) }}</div>
+                  </div>
+                  <el-button
+                    size="small"
+                    type="danger"
+                    plain
+                    round
+                    :loading="claimingCouponId === c.id"
+                    :disabled="claimedTemplateIds.has(Number(c.id))"
+                    @click="claimCoupon(c)"
+                  >{{ claimedTemplateIds.has(Number(c.id)) ? '已领取' : '领取' }}</el-button>
                 </div>
-                <el-button
-                  size="small"
-                  type="danger"
-                  plain
-                  round
-                  :loading="claimingCouponId === c.id"
-                  :disabled="claimedTemplateIds.has(Number(c.id))"
-                  @click="claimCoupon(c)"
-                >{{ claimedTemplateIds.has(Number(c.id)) ? '已领取' : '领取' }}</el-button>
               </div>
             </div>
           </div>
@@ -1262,6 +1277,7 @@ onMounted(load)
   padding: var(--mm-space-3);
 }
 
+.coupon-group + .coupon-group { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--mm-border); }
 .coupon-head {
   display: flex;
   align-items: baseline;

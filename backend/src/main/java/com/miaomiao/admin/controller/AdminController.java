@@ -58,7 +58,11 @@ public class AdminController {
         data.put("totalMerchants", count("SELECT COUNT(DISTINCT s.merchant_id) FROM shop s WHERE s.status='OPEN' AND s.merchant_id IS NOT NULL AND s.shop_name NOT LIKE '%测试%' AND s.shop_name NOT LIKE '%阶段%' AND s.shop_name NOT LIKE '%冒烟%' AND s.shop_name NOT LIKE '%验收%'"));
         data.put("pendingShops", count("SELECT COUNT(*) FROM shop WHERE status='PENDING' AND shop_name NOT LIKE '%测试%' AND shop_name NOT LIKE '%阶段%' AND shop_name NOT LIKE '%冒烟%' AND shop_name NOT LIKE '%验收%'"));
         data.put("totalShops", count("SELECT COUNT(*) FROM shop WHERE shop_name NOT LIKE '%测试%' AND shop_name NOT LIKE '%阶段%' AND shop_name NOT LIKE '%冒烟%' AND shop_name NOT LIKE '%验收%'"));
-        data.put("openShops", count("SELECT COUNT(*) FROM shop WHERE status='OPEN' AND shop_name NOT LIKE '%测试%' AND shop_name NOT LIKE '%阶段%' AND shop_name NOT LIKE '%冒烟%' AND shop_name NOT LIKE '%验收%'"));
+        data.put("openShops", count("""
+                SELECT COUNT(*) FROM shop s
+                WHERE s.status='OPEN'
+                  AND EXISTS (SELECT 1 FROM product_spu p WHERE p.shop_id = s.id AND p.status='ON_SALE')
+                """));
         return ApiResponse.ok(data);
     }
 
